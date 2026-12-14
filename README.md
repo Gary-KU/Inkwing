@@ -1,38 +1,54 @@
-# 小乌鸦翻译 · Crow Overlay
+# 小乌鸦 · Crow Overlay
 
-Windows x64 截图翻译浮窗。基于 Crow Translate 4.1.0 附带的 Tesseract 运行库开发的独立辅助程序。
+[**下载 Windows x64 安装包（v1.1.0，约 34 MB）**](https://github.com/Gary-KU/crow-overlay/releases/download/v1.1.0/Crow-Overlay-Setup-1.1.0-x64.exe)　·　[全部版本与校验值](https://github.com/Gary-KU/crow-overlay/releases)
 
-## 下载与安装
+在 Windows 11 上框选屏幕翻译文字，或给代码加一层临时中文注释。无需修改编辑器、安装插件或写入源文件。
 
-1. 登录 GitHub，在 [Releases](https://github.com/Gary-KU/crow-overlay/releases/latest) 下载 Crow-Overlay-Windows-x64.zip 并完整解压。
-2. 使用 Windows 11 x64 和 [Python 3.12 x64](https://www.python.org/downloads/windows/)，安装 Python 时保留 Tcl/Tk、pip 和启动器。
-3. 如小乌鸦正在运行，先在浮条的「···」菜单中退出。双击 Setup.cmd。安装需要联网，请保留解压后的全部文件直到安装结束。
-4. 开始菜单搜索「Crow Overlay」。不用同时启动 Crow Translate 主程序。若按键冲突，请在其他应用中释放对应快捷键。
+![透明行尾注释效果示意，使用应用的行尾渲染器绘制](inline-preview.png)
 
-程序复用当前用户 LocalAppData 下 Programs\Crow Translate\bin 中的运行库。缺少整个程序目录时，安装脚本从 KDE 下载便携包，校验 SHA-256 后解压，补齐缺失的中英文 OCR 数据和独立 Python 环境。不会创建桌面图标或设置开机自启。
+## 安装与升级
 
-## 使用
+1. 下载上方的 EXE，双击安装。内含 Python 运行环境、识别库及中英文语言包，无需另装 Crow Translate。安装包未签名，请核对来源和发布页的 SHA-256。
+2. 如已运行旧版，从翻译浮条「···」或右键菜单退出旧版，再启动新版，避免同一组快捷键被占用。
+3. 开始菜单搜索「小乌鸦翻译」或「小乌鸦代码解读」。两个入口可单独启动。安装到当前用户目录，不创建桌面图标，不设开机自启。
+
+**翻译无需 AI 账号。** 生成新注释需要已登录的 Codex CLI，或在「模型设置」里填写自己的 OpenAI 兼容接口完整地址、模型名和密钥。接口路径须以 `/chat/completions` 结尾，除本机外要求 HTTPS。设置只在本次运行生效，服务费用和限额由相应提供方决定。内置示例可离线查看。
+
+## 读代码
+
+在翻译浮条上右键，选择「代码解读」，也可以直接从开始菜单打开。
+
+1. 点「框选代码」，尽量避开行号。识别后校对缩进、数字和标点。可以复制源码时，「粘贴代码」更准确。
+2. 确认内容适合发给所选服务，点「生成注释」。每次最多 300 行、12000 字符。原码由本机保留，模型只返回概括和按行排列的解释。
+3. 框选结果可点「贴回行尾」。透明注释显示在有空位的行尾，鼠标点击和滚轮可以穿透。顶部滑块可调节不透明度。代码滚动或画面明显变化后注释自动收起，从任务栏回到解读窗口。若增删行或更换选区，请重新框选。
+4. 在注释正文按住空格看原码，双击复制解读。复制的文本可能含说明标记，使用前请核对语法。粘贴模式没有原屏幕坐标，只显示窗口解读。
+
+`Alt + C` 框选默认关闭，在解读窗口勾选后仅本次运行生效。没有为解读注册全局 Esc。框选时可右键取消。系统支持时，解读窗口和注释层会从截图中排除，避免实时翻译重复识别，屏幕分享也可能看不到它们。
+
+## 翻译快捷操作
 
 | 操作 | 效果 |
 | --- | --- |
 | Alt + X | 框选单次翻译 |
 | Alt + Shift + X | 实时翻译，画面改变时更新 |
 | Esc | 结束当前翻译 |
-| 按住小乌鸦、浮条、结果标题或正文拖动 | 移动整组窗口，间距保持 16 像素 |
-| 移动鼠标至浮条，点击固定 | 保持位置，避免点击外部关闭 |
+| 拖动小乌鸦、浮条、结果标题或正文 | 整组移动，间距保持 16 像素 |
+| 鼠标移至浮条，点击固定 | 保持位置，避免点击外部关闭 |
 | 双击正文 | 复制当前显示的文字 |
 | 结果卡获得焦点时按住空格 | 暂看原文 |
 | 语言菜单、⇄ | 选择方向或切换方向 |
 | 覆盖 | 在选区原位显示译文，再点取消 |
 
-## 数据和限制
+## 数据与限制
 
-截图由本机识别。识别出的文字发往 Google 翻译，连接失败时可能经 mozhi.ducks.party 转发。请避免框选敏感信息。在线服务可能限流或超时。实时翻译只在选区活动时工作。最近 20 条记录保存在内存中，退出清空。Windows 朗读依赖已安装的本地语音。
+- 截图在本机由 Tesseract 识别。翻译模式将识别出的文字发给 Google 翻译，连接失败时可能经 mozhi.ducks.party 转发。最近 20 条翻译记录留在内存中，退出清空。
+- 代码模式只在点击「生成注释」时向选定服务发送当前代码文本。取消请求无法撤回已发送内容。不要选择密钥或未经授权的源码，尤其注意屏幕上已有的实时翻译选区。
+- 解读和识别都可能出错。注释基于截图位置，不追踪滚动后的代码。语言切换、断行、行尾空间不足或动态画面可能导致部分注释省略。
 
-## 验证与卸载
+## 卸载与源码运行
 
-安装后在解压目录执行 py -3.12 -B install.py --check，可以用内置测试窗口做离线验证。该检查使用固定译文，不验证互联网连接。
+安装版从 Windows「设置 → 应用 → 安装的应用」卸载「小乌鸦 Crow Overlay」。不会删除旧版 Crow Translate。
 
-卸载时退出浮窗，移除开始菜单中的Crow Overlay.cmd、bin\crow_overlay.pyw 和本安装包的 overlay-env 文件夹。保留原有 Crow Translate 和语言包。
+源码方式使用 Python 3.12 x64（含 Tk），双击 `Setup.cmd` 联网安装依赖。此入口沿用旧版的 Crow Translate 目录，和 EXE 安装版二选一即可。已有源码版运行库时也可用 `Crow Code.cmd` 单独试用解读。使用 `py -3.12 -B install.py --check` 校验语言包和翻译离线示例，使用 `py -3.12 -B test_code.py` 检查注释、行框与输入校验。离线测试不验证外部翻译或模型服务。
 
-本仓库仅提供辅助程序及安装脚本。上游项目为 [Crow Translate](https://apps.kde.org/crowtranslate/) 和 [Tesseract 语言包](https://github.com/tesseract-ocr/tessdata_fast)。
+安装包随附 `notices` 目录。OCR 组件来自 [Crow Translate 4.1.0](https://download.kde.org/stable/crow-translate/4.1.0/) 的 Tesseract 运行库及 [Tesseract 语言包](https://github.com/tesseract-ocr/tessdata_fast)。

@@ -1,10 +1,15 @@
 import os,sys,ctypes as C,ctypes.wintypes as W,threading,time,queue,tkinter as tk,requests,re,functools
 from pathlib import Path
+if '--code' in sys.argv:
+ import runpy
+ runpy.run_path(str(Path(__file__).with_name('crow_code.pyw')),run_name='__main__')
+ sys.exit()
 from PIL import Image,ImageTk,ImageFont,ImageGrab,ImageDraw,ImageOps,ImageChops
 U=C.windll.user32
 U.SetProcessDpiAwarenessContext(C.c_void_p(-4))
 B=Path(__file__).resolve().parent
-if not (B/'tesseract54.dll').is_file():B=Path(os.environ['LOCALAPPDATA'])/'Programs'/'Crow Translate'/'bin'
+if getattr(sys,'frozen',False):B=Path(sys.executable).parent/'runtime'
+elif not (B/'tesseract54.dll').is_file():B=Path(os.environ['LOCALAPPDATA'])/'Programs'/'Crow Translate'/'bin'
 os.environ['OMP_THREAD_LIMIT']='2'
 dll=os.add_dll_directory(str(B))
 lib=C.CDLL(str(B/'tesseract54.dll'))
@@ -476,10 +481,21 @@ def click(e):
   elif x>=337:menu.tk_popup(e.x_root,e.y_root)
 
 cv.configure(cursor='hand2')
+code_app=Path(__file__).with_name('crow_code.pyw')
+def open_code():
+ # The reader owns its own Tk loop, OCR instance and model process.
+ try:
+  pythonw=Path(sys.executable).with_name('pythonw.exe')
+  args=[sys.executable,'--code'] if getattr(sys,'frozen',False) else [str(pythonw if pythonw.exists() else sys.executable),'-B',str(code_app)]
+  subprocess.Popen(args,creationflags=subprocess.CREATE_NO_WINDOW)
+ except OSError:
+  from tkinter import messagebox
+  messagebox.showerror('小乌鸦','无法启动代码解读，请检查安装目录。',parent=bar)
 menu=tk.Menu(root,tearoff=0,font=('Microsoft YaHei UI',10))
 menu.add_command(label='单次翻译     Alt + X',command=lambda:begin(False))
 menu.add_command(label='实时翻译     Alt + Shift + X',command=lambda:begin(True))
 menu.add_command(label='最近翻译',command=recent)
+if code_app.is_file():menu.add_command(label='代码解读…',command=open_code)
 menu.add_command(label='结束本次     Esc',command=stop)
 menu.add_command(label='退出小乌鸦',command=root.quit)
 cv.bind('<Button-3>',lambda e:(menu.tk_popup(e.x_root,e.y_root),'break')[1])
