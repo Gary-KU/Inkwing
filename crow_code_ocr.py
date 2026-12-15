@@ -1,8 +1,10 @@
 """Local, in-memory code capture for Crow Overlay. No shared translation state."""
 
+import atexit
 import ctypes as ct
 import os
 import sys
+import threading
 from pathlib import Path
 from statistics import median
 from unicodedata import east_asian_width
@@ -13,9 +15,28 @@ _PADDING = 16
 _Box = tuple[int, int, int, int]
 
 
-def _read_tsv(image: Image.Image, folder: Path) -> str:
-    with os.add_dll_directory(str(folder)):
-        lib = ct.CDLL(str(folder / "tesseract54.dll"))
+# Loading both language models on every capture costs more than a short read.
+# Keep one native engine per reader process, never a cache of screenshots/text.
+_IDLE_SECONDS = 180
+_lock = threading.Lock()
+_engine = None
+_exiting = False
+
+
+def _folder() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent / "runtime"
+    return Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Crow Translate" / "bin"
+
+
+class _Engine:
+    """All calls, including expiry, must hold _lock."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        self.api = self.timer = None
+        with os.add_dll_directory(str(folder)):
+            lib = ct.CDLL(str(folder / "tesseract54.dll"))
         ptr, num, string = ct.c_void_p, ct.c_int, ct.c_char_p
 
         def bind(name, result, *args):
@@ -23,34 +44,101 @@ def _read_tsv(image: Image.Image, folder: Path) -> str:
             fn.argtypes, fn.restype = args, result
             return fn
 
-        create = bind("BaseAPICreate", ptr)
-        delete = bind("BaseAPIDelete", None, ptr)
-        init = bind("BaseAPIInit3", num, ptr, string, string)
-        segment = bind("BaseAPISetPageSegMode", None, ptr, num)
-        set_image = bind("BaseAPISetImage", None, ptr, string, num, num, num, num)
-        get_tsv = bind("BaseAPIGetTsvText", ptr, ptr, num)
-        free_text = bind("DeleteText", None, ptr)
+        self.create = bind("BaseAPICreate", ptr)
+        self.delete = bind("BaseAPIDelete", None, ptr)
+        self.init = bind("BaseAPIInit3", num, ptr, string, string)
+        self.segment = bind("BaseAPISetPageSegMode", None, ptr, num)
+        self.set_image = bind("BaseAPISetImage", None, ptr, string, num, num, num, num)
+        self.get_tsv = bind("BaseAPIGetTsvText", ptr, ptr, num)
+        self.free_text = bind("DeleteText", None, ptr)
+        self.clear = bind("BaseAPIClear", None, ptr)
+        self.clear_adaptive = bind("BaseAPIClearAdaptiveClassifier", None, ptr)
 
-        data = folder / "tessdata"
+    def start(self):
+        if self.api:
+            return
+        data = self.folder / "tessdata"
         languages = b"eng+chi_sim" if (data / "chi_sim.traineddata").is_file() else b"eng"
-        api = create()
-        if not api:
+        self.api = self.create()
+        if not self.api:
             raise RuntimeError("无法创建 OCR 实例，请改用粘贴。")
+        if self.init(self.api, str(data).encode("utf-8"), languages):
+            raise RuntimeError("请检查小乌鸦的 OCR 语言包，或改用粘贴。")
+        self.segment(self.api, 6)  # One block, including indents and punctuation-only rows.
+
+    def read(self, image: Image.Image) -> str:
+        pixels = image.tobytes()
         try:
-            if init(api, str(data).encode("utf-8"), languages):
-                raise RuntimeError("请检查小乌鸦的 OCR 语言包，或改用粘贴。")
-            segment(api, 6)  # One block, including indented and punctuation-only rows.
-            pixels = image.tobytes()
-            set_image(api, pixels, image.width, image.height, 1, image.width)
-            text = get_tsv(api, 0)
+            self.set_image(self.api, pixels, image.width, image.height, 1, image.width)
+            text = self.get_tsv(self.api, 0)
             if not text:
                 raise RuntimeError("本地识别失败，请缩小选区或粘贴代码。")
             try:
                 return ct.string_at(text).decode("utf-8", errors="replace")
             finally:
-                free_text(text)
+                self.free_text(text)
         finally:
-            delete(api)
+            self.clear(self.api)
+            self.clear_adaptive(self.api)
+
+    def standby(self):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = threading.Timer(_IDLE_SECONDS, self.expire)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def expire(self):
+        with _lock:
+            # A timer that already fired can be waiting behind a new capture.
+            if self.timer is threading.current_thread():
+                self.close()
+
+    def close(self):
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+        if self.api:
+            self.delete(self.api)
+            self.api = None
+
+
+@atexit.register
+def _shutdown():
+    global _exiting
+    with _lock:
+        _exiting = True
+        if _engine:
+            _engine.close()
+
+
+def _read_tsv(image: Image.Image | None, folder: Path) -> str:
+    global _engine
+    with _lock:
+        if _exiting:
+            raise RuntimeError("代码解读正在关闭。")
+        if _engine is None or _engine.folder != folder:
+            if _engine:
+                _engine.close()
+            _engine = _Engine(folder)
+        try:
+            _engine.start()
+            result = _engine.read(image) if image is not None else ""
+            _engine.standby()
+            return result
+        except BaseException:
+            # Retry a failed or partially initialized API from scratch next time.
+            _engine.close()
+            raise
+
+
+def prewarm() -> bool:
+    """Best effort, for a background worker. A later capture retries on failure."""
+    try:
+        _read_tsv(None, _folder())
+        return True
+    except (OSError, AttributeError, RuntimeError):
+        return False
 
 
 def _layout(tsv: str) -> tuple[str, dict[int, _Box]]:
@@ -112,9 +200,7 @@ def recognize_layout(im: Image.Image) -> tuple[str, dict[int, _Box]]:
     """
     if min(im.size) < 3:
         return "", {}
-    folder = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Crow Translate" / "bin"
-    if getattr(sys, "frozen", False):
-        folder = Path(sys.executable).parent / "runtime"
+    folder = _folder()
     scale = min(1.75, 3600 / max(im.size))
     image = im.convert("L")
     if image.resize((1, 1)).getpixel((0, 0)) < 125:

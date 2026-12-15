@@ -1,8 +1,11 @@
 """小乌鸦代码解读。只收发文本，注释和源代码始终分开。"""
 
+import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import shutil
 import subprocess
@@ -10,9 +13,6 @@ import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
-
-import requests
-
 
 _TIMEOUT = 100
 _DISABLED = (
@@ -26,7 +26,8 @@ _INSTRUCTIONS = """你是阅读代码的中文讲解员。只分析输入的 JSO
 返回 language（标准语言名称，如 C、C++、Python、JavaScript、Bash，无法判定填 Unknown）、
 summary（用一两句简体中文概括整体作用及关键限制，不超过 100 字）和 comments（按行号排列的简体中文注释）。
 每条注释含 line（JSON 数组中行的编号，从 1 开始），text（单行纯文本，不带注释符、行号或 Markdown）。
-选 1 到 18 个关键位置，每条注释不超过 26 字，便于放在行尾。优先解释意图、边界条件和副作用，避免逐字复述。
+像身旁的同事一样提示读者最值得留意的细节。短选段选 1 到 3 个关键位置，长段最多 8 个。
+每条注释尽量在 18 个汉字以内，适合直接贴在行尾。解释意图、边界条件或副作用，避免复述语法和泛泛建议。
 不能选空行、续行、字符串内部、shebang、编码声明或已有注释。无法判断的语义标明推测，疑似 OCR 错误请在概括里指出。
 不输出源代码、敏感值或额外说明。"""
 
@@ -55,7 +56,7 @@ def _executable():
     return path
 
 
-def _request(payload, cancel, directory):
+def _request(payload, cancel, directory, model, effort, publish, fast=False):
     schema = directory / "response.schema.json"
     schema.write_text(json.dumps(_SCHEMA), encoding="utf-8")
     args = [
@@ -63,9 +64,13 @@ def _request(payload, cancel, directory):
         "--sandbox", "read-only", "--skip-git-repo-check",
         "--enable", "skip_host_skill_discovery",
         "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
-        "-c", 'model_reasoning_effort="low"', "-c", "project_doc_max_bytes=0",
-        "--output-schema", str(schema), "--color", "never",
+        "-c", f'model_reasoning_effort="{effort}"', "-c", "project_doc_max_bytes=0",
+        "--output-schema", str(schema), "--color", "never", "--json",
     ]
+    if model != "CLI 默认":
+        args.extend(("--model", model))
+    if fast:
+        args.extend(("-c", 'service_tier="fast"'))
     for feature in _DISABLED:
         args.extend(("--disable", feature))
     if cancel.is_set():
@@ -86,11 +91,38 @@ def _request(payload, cancel, directory):
 
         watcher = threading.Thread(target=monitor, daemon=True)
         watcher.start()
+        diagnostic = bytearray()
+        def drain_errors():
+            for line in process.stderr:
+                diagnostic.extend(line)
+                del diagnostic[:-16384]
+
+        errors = threading.Thread(target=drain_errors, daemon=True)
+        errors.start()
+        output = None
         try:
-            output, diagnostic = process.communicate(payload)
+            process.stdin.write(payload)
+            process.stdin.close()
+            for raw in process.stdout:
+                try:
+                    event = json.loads(raw)
+                except (TypeError, ValueError):
+                    continue
+                item = event.get("item", {})
+                if event.get("type") == "item.completed" and item.get("type") == "agent_message":
+                    output = item.get("text")
+                elif event.get("type") == "turn.completed" and output and not cancel.is_set():
+                    publish(output)
+                    deadline = min(deadline, time.monotonic()+3)
+                elif event.get("type") in ("error", "turn.failed"):
+                    diagnostic.extend(raw[:2048])
+            process.wait()
         finally:
+            if process.poll() is None:
+                process.kill()
             done.set()
             watcher.join()
+            errors.join(timeout=1)
     if cancel.is_set():
         raise InterruptedError("已取消。")
     if process.returncode:
@@ -98,6 +130,8 @@ def _request(payload, cancel, directory):
             raise TimeoutError("解读超时，请缩短选段或检查网络后重试。")
         # stderr 可能含有输入内容，绝不透传到界面。
         message = diagnostic.lower()
+        if b"model_not_found" in message or b"model is not supported" in message:
+            raise RuntimeError("当前账号不支持该模型，请在模型设置中选择 CLI 默认或其他模型。")
         if any(key in message for key in (b"401 unauthorized", b"not logged in", b"please log in")):
             raise RuntimeError("请先在终端运行 codex login 登录，再重试。")
         if any(key in message for key in (b"429 too many requests", b"usage limit", b"quota exceeded")):
@@ -160,12 +194,152 @@ def validate_service(service):
     return url, model, key
 
 
-def _chat(numbered, cancel, service):
+# Lowest supported reasoning is first. Unknown gateways get no extra arguments
+# until explicitly selected by the user.
+CODEX_MODELS = ("gpt-6.2-sol", "gpt-6-luna", "gpt-6.3-astra", "CLI 默认")
+DEEP_URL = "https://api.deepseek.com/chat/completions"
+QWEN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+LOCAL_URL = "http://localhost:11434/v1/chat/completions"
+LEVELS = {"none": "关闭", "low": "低", "medium": "中", "high": "高", "xhigh": "很高",
+          "max": "最高", "on": "开启", "default": "跟随服务"}
+
+
+def levels(url, model):
+    if not url:
+        return ("low", "medium", "high", "xhigh")
+    if url == DEEP_URL:
+        return ("none", "low", "high", "max")
+    if url == QWEN_URL and model.startswith(("qwen-plus", "qwen-flash", "qwen4-max")):
+        return ("none", "on")
+    if url == LOCAL_URL:
+        return ("none", "low", "medium", "high", "default")
+    return ("default", "none", "low", "medium", "high")
+
+
+def options(url, model, effort):
+    choices = levels(url, model)
+    effort = effort if effort in choices else choices[0]
+    if url == DEEP_URL:
+        return {"response_format": {"type": "json_object"},
+                "thinking": {"type": "disabled" if effort == "none" else "enabled"},
+                **({} if effort == "none" else {"reasoning_effort": effort})}
+    if url == QWEN_URL and "on" in choices:
+        return {"enable_thinking": effort == "on"}
+    if effort == "default":
+        return {}
+    return {"reasoning_effort": effort}
+
+
+# One idle HTTP connection pool, exclusively checked out for one request.
+# Credentials are per-request. Never carry cookies between user requests.
+_idle = queue.LifoQueue(maxsize=1)
+
+
+@contextlib.contextmanager
+def connection(url, key):
+    import requests
+    marker = (url, hashlib.sha256(key.encode()).digest())
+    try:
+        previous, client = _idle.get_nowait()
+        if previous != marker:
+            client.close()
+            client = None
+    except queue.Empty:
+        client = None
+    if client is None:
+        client = requests.Session()
+        client.trust_env = False
+    try:
+        yield client
+    except BaseException:
+        client.close()
+        raise
+    else:
+        client.cookies.clear()
+        try:
+            _idle.put_nowait((marker, client))
+        except queue.Full:
+            client.close()
+
+
+def partial_json(raw, lines):
+    """Only publish complete strings and complete validated annotations."""
+    decoder = json.JSONDecoder()
+    def field(key):
+        match = re.search(r'"'+key+r'"\s*:\s*', raw)
+        if match:
+            try:
+                value, _ = decoder.raw_decode(raw, match.end())
+                return _plain(value)
+            except (ValueError, TypeError):
+                pass
+        return ""
+    summary = field("summary")[:100]
+    language = field("language")[:40]
+    match = re.search(r'"comments"\s*:\s*\[', raw)
+    items = []
+    if match and language:
+        pos = match.end()
+        while pos < len(raw) and len(items) < 18:
+            while pos < len(raw) and raw[pos] in " \r\n\t,":
+                pos += 1
+            try:
+                item, pos = decoder.raw_decode(raw, pos)
+            except ValueError:
+                break
+            if isinstance(item, dict) and "line" in item and "text" in item:
+                items.append(item)
+    if items:
+        try:
+            return _parse(json.dumps(dict(language=language, summary=summary or "正在解读…",
+                                          comments=items)), lines)
+        except RuntimeError:
+            pass
+    return {"summary": summary, "language": language, "comments": {}}
+
+
+def stream_content(response, lines, partial, cancel, done):
+    fragments = []
+    size = 0
+    last = None
+    # Keep latency low for tiny JSON deltas. Do not expose reasoning traces.
+    for line in response.iter_lines(chunk_size=256):
+        if cancel.is_set() or done.is_set():
+            return ""
+        size += len(line)
+        if size > 8_000_000:
+            raise ValueError
+        if not line.startswith(b"data:"):
+            continue
+        packet = line[5:].strip()
+        if packet == b"[DONE]":
+            break
+        if not packet:
+            continue
+        choices = json.loads(packet).get("choices")
+        if not choices:
+            continue
+        piece = choices[0].get("delta", {}).get("content")
+        if not isinstance(piece, str) or not piece:
+            continue
+        fragments.append(piece)
+        if partial and ('"' in piece or "}" in piece):
+            current = partial_json("".join(fragments), lines)
+            if current["summary"] and current != last:
+                partial(current)
+                last = current
+    return "".join(fragments)
+
+
+def _chat(numbered, cancel, service, effort=None, partial=None, lines=None):
+    import requests
     url, model, key = validate_service(service)
-    body = {"model": model, "stream": False, "messages": [
+    streaming = bool(partial and url in (DEEP_URL, QWEN_URL, LOCAL_URL))
+    body = {"model": model, "stream": streaming, "messages": [
         {"role": "system", "content": _INSTRUCTIONS},
         {"role": "user", "content": numbered},
     ]}
+    body.update(options(url, model, effort))
     headers = {"Authorization": "Bearer " + key} if key else {}
     done = threading.Event()
     result = None
@@ -174,9 +348,7 @@ def _chat(numbered, cancel, service):
     def send():
         nonlocal result, failure
         try:
-            with requests.Session() as session:
-                # 不继承系统代理或 .netrc 凭据，不跟随重定向。
-                session.trust_env = False
+            with connection(url, key) as session:
                 if cancel.is_set():
                     return
                 with session.post(url, json=body, headers=headers, timeout=(8, 85),
@@ -187,19 +359,27 @@ def _chat(numbered, cancel, service):
                             failure = "已阻止 API 重定向，请填写目标服务的完整网址。"
                         elif status in (401, 403):
                             failure = "API 拒绝访问，请检查密钥和模型权限。"
+                        elif status == 402:
+                            failure = "当前模型账户余额不足，请检查服务商账户。"
+                        elif status in (400, 404, 422):
+                            failure = "请核对接口地址和模型名称，选择支持对话的模型。"
                         elif status == 429:
                             failure = "API 请求过多或额度不足，请稍后重试。"
                         else:
                             failure = f"API 请求失败（HTTP {status}），请检查网址和模型名称。"
                         return
-                    raw = bytearray()
-                    for chunk in response.iter_content(16384):
-                        if cancel.is_set() or done.is_set():
-                            return
-                        raw.extend(chunk)
-                        if len(raw) > 1024 * 1024:
-                            raise ValueError
-                    content = json.loads(raw)["choices"][0]["message"]["content"]
+                    mime = response.headers.get("Content-Type", "")
+                    if "text/event-stream" in mime.lower():
+                        content = stream_content(response, lines, partial, cancel, done)
+                    else:
+                        raw = bytearray()
+                        for chunk in response.iter_content(16384):
+                            if cancel.is_set() or done.is_set():
+                                return
+                            raw.extend(chunk)
+                            if len(raw) > 1024 * 1024:
+                                raise ValueError
+                        content = json.loads(raw)["choices"][0]["message"]["content"]
                     if not isinstance(content, str):
                         raise ValueError
                     result = re.sub(r"^```(?:json)?\s*|```$", "", content.strip(), flags=re.I)
@@ -207,7 +387,7 @@ def _chat(numbered, cancel, service):
             failure = "API 请求超时，请缩短选段或检查网络后重试。"
         except (requests.RequestException, OSError):
             pass
-        except (ValueError, KeyError, TypeError, IndexError, RecursionError):
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
             failure = "无法读取 API 返回的内容，请确认服务兼容 Chat Completions。"
         finally:
             done.set()
@@ -228,7 +408,8 @@ def _chat(numbered, cancel, service):
     return result
 
 
-def explain(code: str, cancel: threading.Event, service=None) -> dict:
+def explain(code: str, cancel: threading.Event, service=None, effort=None, model=None,
+            partial=None, *, fast=False) -> dict:
     """返回概括、语言和从 1 开始的行号到解释的映射。请在工作线程调用。"""
     if cancel.is_set():
         raise InterruptedError("已取消。")
@@ -237,17 +418,34 @@ def explain(code: str, cancel: threading.Event, service=None) -> dict:
     lines = code.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if len(code) > 12000 or len(lines) > 300:
         raise ValueError("请选择不超过 300 行、12000 字符的代码。")
-    numbered = json.dumps(list(enumerate(lines, 1)), ensure_ascii=False)
+    numbered = json.dumps(list(enumerate(lines, 1)), ensure_ascii=False, separators=(",", ":"))
     if service is not None:
-        return _parse(_chat(numbered, cancel, service), lines)
+        return _parse(_chat(numbered, cancel, service, effort, partial, lines), lines)
+    model = model if model in CODEX_MODELS else CODEX_MODELS[0]
+    effort = effort if effort in levels("", model) else "low"
     payload = (_INSTRUCTIONS + "\n" + numbered).encode("utf-8")
     root = Path(os.environ["LOCALAPPDATA"]) / "Temp/eda_work"
-    try:
-        root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="crow-code-", dir=root) as path:
-            output = _request(payload, cancel, Path(path))
-    except (InterruptedError, TimeoutError):
-        raise
-    except OSError:
-        raise RuntimeError("无法运行 Codex CLI，请检查安装和临时目录权限。") from None
-    return _parse(output, lines)
+    ready = queue.Queue()
+    def launch():
+        # Return the completed answer without waiting for CLI shutdown and cleanup.
+        delivered = False
+        def publish(output):
+            nonlocal delivered
+            if not delivered:
+                ready.put(_parse(output, lines))
+                delivered = True
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix="crow-code-", dir=root) as path:
+                publish(_request(payload, cancel, Path(path), model, effort, publish, fast))
+        except (InterruptedError, TimeoutError, RuntimeError) as exc:
+            ready.put(exc)
+        except Exception:
+            ready.put(RuntimeError("无法运行 Codex CLI，请检查安装和临时目录权限。"))
+    threading.Thread(target=launch, daemon=False).start()
+    result = ready.get()
+    if cancel.is_set():
+        raise InterruptedError("已取消。")
+    if isinstance(result, Exception):
+        raise result
+    return result

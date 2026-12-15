@@ -69,7 +69,9 @@ def install(tmp):
         run(sys.executable, '-B', '-m', 'venv', env.parent)
     run(env/'python.exe', '-B', '-m', 'pip', 'install', '--no-cache-dir',
         '--only-binary=:all:', '-r', src/'requirements.txt')
-    for name in ('crow_code_engine.py', 'crow_code_ocr.py', 'crow_inline.py', 'crow.ico',
+    for name in ('crow_code_engine.py', 'crow_code_ocr.py', 'crow_inline.py', 'crow_shortcut.py',
+                 'crow_controls.py', 'crow_models.py', 'crow_vault.py', 'crow_style.py', 'crow_hud.py',
+                 'crow_quick.py', 'crow.ico',
                  'crow_code.pyw', 'crow_overlay.pyw'):
         shutil.copyfile(src/name, bin_dir/name)
     launcher = Path(os.environ['APPDATA'])/'Microsoft/Windows/Start Menu/Programs/Crow Overlay.cmd'

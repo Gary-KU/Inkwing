@@ -9,6 +9,44 @@ user = c.windll.user32
 gdi = c.windll.gdi32
 gdi.CreateCompatibleDC.restype = gdi.SelectObject.restype = gdi.CreateDIBSection.restype = w.HANDLE
 user.CreateWindowExW.restype = w.HWND
+user.GetDC.restype = w.HDC
+
+
+def grab_region(area):
+    """Read only the rectangle, not a full virtual desktop followed by a crop."""
+    x, y, right, bottom = area
+    width, height = right-x, bottom-y
+    if width < 1 or height < 1:
+        raise ValueError("选区为空")
+    desktop = w.HDC(user.GetDC(None))
+    dc = bmp = old = None
+    try:
+        dc = w.HDC(gdi.CreateCompatibleDC(desktop)) if desktop else None
+        if dc:
+            header = (c.c_uint32 * 10)(40, width, -height, 1 | (32 << 16))
+            pixels = c.c_void_p()
+            bmp = w.HBITMAP(gdi.CreateDIBSection(dc, header, 0, c.byref(pixels), None, 0))
+            if bmp and pixels:
+                old = w.HANDLE(gdi.SelectObject(dc, bmp))
+                # SRCCOPY, without CAPTUREBLT. Keep layered annotations out.
+                if old and gdi.BitBlt(dc, 0, 0, width, height, desktop, x, y, 0x00CC0020):
+                    gdi.GdiFlush()
+                    buffer = c.string_at(pixels, width * height * 4)
+                    return Image.frombytes("RGB", (width, height), buffer, "raw", "BGRX")
+    finally:
+        if old:
+            gdi.SelectObject(dc, old)
+        if bmp:
+            gdi.DeleteObject(bmp)
+        if dc:
+            gdi.DeleteDC(dc)
+        if desktop:
+            user.ReleaseDC(None, desktop)
+    return ImageGrab.grab(bbox=area, all_screens=True, include_layered_windows=False)
+
+
+class RegionChanged(RuntimeError):
+    """The user has moved on since selecting the code."""
 
 
 def draw_rgba(hwnd, image, left, top):
@@ -45,15 +83,28 @@ def changed(before, after):
     return sum(diff.histogram()[32:]) > 70
 
 
+def moved(before, after, boxes):
+    """Look at recognized glyphs, not the entire editor or adjacent panes."""
+    diff = ImageChops.difference(before, after)
+    for left, top, right, bottom in boxes.values():
+        pixels = (right-left)*(bottom-top)
+        # A narrow caret or one antialiased edge is not a scroll.
+        if sum(diff.crop((left, top, right, bottom)).histogram()[40:]) > max(60, pixels * .045):
+            return True
+    return False
+
+
 def render(background, boxes, comments, prefix, opacity):
     """Draw only on the empty part of a line, leaving original glyphs untouched."""
     layer = Image.new("RGBA", background.size)
     draw = ImageDraw.Draw(layer)
     gray = background.convert("L")
+    if not boxes:
+        return layer, 0
     heights = [b-y for _, y, _, b in boxes.values()]
     mids = sorted((y+b)//2 for _, y, _, b in boxes.values())
     pitch = median([b-a for a, b in zip(mids, mids[1:]) if b-a > 6] or [24])
-    size = max(11, min(21, round(min(pitch*.78, median(heights)*1.12))))
+    size = max(11, min(20, round(min(pitch*.74, median(heights)*1.04))))
     font = ImageFont.truetype("msyh.ttc", size)
     last = -100
     count = 0
@@ -76,7 +127,7 @@ def render(background, boxes, comments, prefix, opacity):
                 break
         if limit < size*5:
             continue
-        color = (117, 231, 184) if base < 135 else (0, 107, 78)
+        color = (135, 208, 174) if base < 135 else (26, 112, 84)
         text = prefix + comments[n]
         if font.getlength(text) > limit:
             lo, hi = 0, len(text)
@@ -98,6 +149,7 @@ class Inline:
         self.root = root
         self.window = None
         self.timer = None
+        self.on_change = None
 
     def hide(self):
         if self.timer is not None:
@@ -107,18 +159,22 @@ class Inline:
             user.DestroyWindow(self.window)
             self.window = None
         self.original = None
+        self.footprint = None
 
-    def show(self, area, snapshot, boxes, comments, prefix, opacity):
+    def show(self, area, snapshot, boxes, comments, prefix, opacity, pending=False):
         self.hide()
         x, y, right, bottom = area
         screen_right = user.GetSystemMetrics(76) + user.GetSystemMetrics(78)
         self.region = (x, y, min(screen_right, right+540), bottom)
-        view = ImageGrab.grab(bbox=self.region, all_screens=True, include_layered_windows=False)
+        view = grab_region(self.region)
         self.original = view.convert("L")
-        if changed(snapshot, self.original.crop((0, 0, right-x, bottom-y))):
-            raise RuntimeError("原代码位置或内容已变化，请重新框选。")
+        if moved(snapshot, self.original.crop((0, 0, right-x, bottom-y)), boxes):
+            raise RegionChanged("原代码位置或内容已变化，请重新框选。")
+        self.boxes = boxes
+        self.misses = 0
         image, count = render(view, boxes, comments, prefix, opacity)
-        if not count:
+        self.footprint = image.getchannel("A").point(lambda a: 255 if a else 0)
+        if not count and not pending:
             raise RuntimeError("行尾空间不足，请缩短选段或留出右侧空白。")
         # WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW
         hwnd = w.HWND(user.CreateWindowExW(0x080800A0, "STATIC", None, 0x80000000,
@@ -132,17 +188,33 @@ class Inline:
         user.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
         if not user.SetWindowPos(hwnd, w.HWND(-1), x, y, image.width, image.height, 0x50):
             raise RuntimeError("无法定位行尾注释。")
-        self.timer = self.root.after(380, self.check)
+        self.timer = self.root.after(220, self.check)
+        return count
+
+    def refresh(self, boxes, comments, prefix, opacity):
+        if not self.window:
+            return 0
+        image, count = render(self.original, boxes, comments, prefix, opacity)
+        if count:
+            draw_rgba(self.window, image, *self.region[:2])
+            self.footprint = image.getchannel("A").point(lambda a: 255 if a else 0)
         return count
 
     def check(self):
         self.timer = None
         try:
-            current = ImageGrab.grab(bbox=self.region, all_screens=True,
-                                     include_layered_windows=False).convert("L")
-            if not changed(self.original, current):
-                self.timer = self.root.after(380, self.check)
+            current = grab_region(self.region).convert("L")
+            # Only a sustained change under the code or drawn hints detaches
+            # them. A blinking caret, minimap or animated sidebar is harmless.
+            obstruction = ImageChops.difference(self.original, current)
+            displaced = (moved(self.original, current, self.boxes)
+                         or sum(obstruction.histogram(self.footprint)[40:]) > 70)
+            self.misses = self.misses + 1 if displaced else 0
+            if self.misses < 2:
+                self.timer = self.root.after(220, self.check)
                 return
         except OSError:
             pass
         self.hide()
+        if self.on_change:
+            self.on_change()

@@ -1,20 +1,198 @@
 """Offline smoke tests. Run on Windows x64 with py -3.12 -B test_code.py."""
 import json
 from pathlib import Path
+import queue
 import runpy
 import threading
 import unittest
+from unittest.mock import MagicMock, patch
 
 from PIL import Image, ImageDraw, ImageFont
 
+import crow_code_engine as engine
+import crow_models as models
+from crow_quick import preview as local_preview
 from crow_code_engine import _parse, explain, validate_service
 from crow_code_ocr import recognize_layout
-from crow_inline import render, changed
+from crow_inline import render, changed, moved
 
 reader = runpy.run_path(str(Path(__file__).with_name("crow_code.pyw")))
 
 
+class ModelTests(unittest.TestCase):
+    @patch.object(models, "winreg")
+    def test_fast_is_opt_in_and_model_specific(self, registry):
+        registry.QueryValueEx.return_value = ('{"model":"gpt-6.2-sol","effort":"low"}', 1)
+        self.assertFalse(models.fast_enabled("gpt-6.2-sol"))
+        models.save_speed(models.CODEX, "gpt-6.2-sol", "low", fast=True)
+        registry.QueryValueEx.return_value = (registry.SetValueEx.call_args.args[-1], 1)
+        self.assertTrue(models.fast_enabled("gpt-6.2-sol"))
+        self.assertFalse(models.fast_enabled("gpt-6.3-astra"))
+        self.assertFalse(models.fast_enabled("CLI 默认"))
+
+    @patch.object(models, "winreg")
+    def test_default_speed_and_saved_choice(self, registry):
+        registry.QueryValueEx.side_effect = FileNotFoundError()
+        self.assertEqual(models.speed(models.CODEX), ("gpt-6.2-sol", "low"))
+        self.assertEqual(models.speed(models.DEEPSEEK), ("deepseek-flash", "none"))
+        self.assertEqual(models.speed(models.QWEN), ("qwen-flash", "none"))
+        self.assertEqual(models.speed(models.CUSTOM), ("", "default"))
+        registry.QueryValueEx.side_effect = None
+        registry.QueryValueEx.return_value = ('{"model":"gpt-6-luna","effort":"high"}', 1)
+        self.assertEqual(models.speed(models.CODEX), ("gpt-6-luna", "high"))
+        registry.QueryValueEx.return_value = ('{"model":"old","effort":"unsupported"}', 1)
+        self.assertEqual(models.speed(models.CODEX), ("gpt-6.2-sol", "low"))
+
+    @patch.object(models, "winreg")
+    def test_inline_opt_in_is_bound_to_endpoint_and_model(self, registry):
+        service = (engine.DEEP_URL, "deepseek-flash", "fake")
+        models.set_hud(service, service[1], True)
+        saved = registry.SetValueEx.call_args.args[-1]
+        registry.QueryValueEx.return_value = (saved, 1)
+        self.assertTrue(models.hud_enabled(service, service[1]))
+        self.assertFalse(models.hud_enabled(service, "deepseek-v4-pro"))
+        self.assertFalse(models.hud_enabled((engine.LOCAL_URL, service[1], ""), service[1]))
+        self.assertFalse(models.hud_enabled(None, "gpt-6.2-sol"))
+
+    def test_provider_options(self):
+        deep = engine.options(engine.DEEP_URL, "deepseek-flash", "max")
+        self.assertEqual(deep["thinking"], {"type": "enabled"})
+        self.assertEqual(deep["reasoning_effort"], "max")
+        self.assertEqual(engine.options(engine.QWEN_URL, "qwen-flash", None),
+                         {"enable_thinking": False})
+        self.assertEqual(engine.options(engine.QWEN_URL, "qwen-plus", "on"),
+                         {"enable_thinking": True})
+        self.assertEqual(engine.options(engine.LOCAL_URL, "local", None),
+                         {"reasoning_effort": "none"})
+        self.assertEqual(engine.options("https://example.org/chat/completions", "other", None), {})
+
+    @patch.object(engine, "_idle", new_callable=queue.LifoQueue)
+    @patch("requests.Session")
+    def test_stream_previews_and_cancel(self, session, idle):
+        def packet(**delta):
+            return b"data: " + json.dumps({"choices": [{"delta": delta}]}).encode()
+
+        response = session.return_value.post.return_value.__enter__.return_value
+        response.status_code = 200
+        response.headers = {"Content-Type": "text/event-stream; charset=utf-8"}
+        response.iter_lines.return_value = [
+            b": keepalive", packet(reasoning_content="private"),
+            packet(content='{"language":"Python","summary":"求'),
+            packet(content='和","comments":[{"line":9,"text":"越界"},'),
+            packet(content='{"line":1,"text":"# 初'), packet(content='始值"},'),
+            packet(content='{"line":2,"text":"累加"}]}'), b"data: [DONE]",
+        ]
+        service = (engine.DEEP_URL, "deepseek-flash", "fake")
+        previews = []
+        result = explain("s = 0\ns += n", threading.Event(), service, partial=previews.append)
+        body = session.return_value.post.call_args.kwargs["json"]
+        self.assertTrue(body["stream"])
+        self.assertEqual(body["thinking"], {"type": "disabled"})
+        self.assertNotIn("reasoning_effort", body)
+        self.assertEqual([p["summary"] for p in previews], ["求和"] * 3)
+        self.assertEqual([p["comments"] for p in previews],
+                         [{}, {1: "初始值"}, {1: "初始值", 2: "累加"}])
+        self.assertEqual(previews[-1], result)
+
+        cancel = threading.Event()
+        previews.clear()
+        def stop(preview):
+            previews.append(preview)
+            cancel.set()
+        with self.assertRaises(InterruptedError):
+            explain("s = 0\ns += n", cancel, service, partial=stop)
+        self.assertEqual(len(previews), 1)
+        session.assert_called_once()  # Same endpoint and key reuse the idle session.
+
+    @patch.object(engine, "_executable", return_value="codex.exe")
+    @patch.object(engine.subprocess, "Popen")
+    def test_codex_rejects_unconfirmed_answer_on_failure(self, popen, executable):
+        process = popen.return_value.__enter__.return_value
+        process.stdout = [b'{"type":"item.completed","item":{"type":"agent_message","text":"draft"}}',
+                          b'{"type":"turn.failed"}']
+        process.returncode = 1
+        previews = []
+        with self.assertRaises(RuntimeError):
+            engine._request(b"example", threading.Event(), MagicMock(),
+                            "gpt-6.2-sol", "low", previews.append, fast=True)
+        self.assertIn('service_tier="fast"', popen.call_args.args[0])
+        self.assertFalse(previews)
+
+    @patch.object(engine, "_executable", return_value="codex.exe")
+    @patch.object(engine, "Path")
+    @patch.object(engine.tempfile, "TemporaryDirectory")
+    @patch.object(engine.subprocess, "Popen")
+    def test_codex_publishes_before_process_exit(self, popen, temp, path, executable):
+        answer = json.dumps(dict(language="Python", summary="求和",
+                                 comments=[dict(line=1, text="累加")]))
+        process = popen.return_value.__enter__.return_value
+        process.stdout = [
+            json.dumps(dict(type="item.completed",
+                            item=dict(type="agent_message", text=answer))).encode(),
+            b'{"type":"turn.completed"}',
+        ]
+        process.returncode = 0
+        release, cleaned = threading.Event(), threading.Event()
+        process.wait.side_effect = lambda: release.wait(3)
+        temp.return_value.__exit__.side_effect = lambda *_: cleaned.set()
+        try:
+            self.assertEqual(explain("s += n", threading.Event())["comments"], {1: "累加"})
+            self.assertFalse(cleaned.is_set())
+            args = popen.call_args.args[0]
+            self.assertIn('model_reasoning_effort="low"', args)
+            self.assertNotIn('service_tier="fast"', args)
+            self.assertEqual(args[args.index("--model") + 1], "gpt-6.2-sol")
+        finally:
+            release.set()
+            self.assertTrue(cleaned.wait(2))
+
+
 class CodeTests(unittest.TestCase):
+    def test_local_hints_are_labelled_and_keep_line_numbers(self):
+        res = local_preview("def avg(items):\n\n    return sum(items) / len(items)")
+        self.assertTrue(res["local"])
+        self.assertEqual(list(res["comments"]), [3])
+        self.assertIn("空序列", res["comments"][3])
+        res = local_preview("if (ptr == NULL)\n    return -EINVAL;\nflags |= BIT(4);")
+        self.assertEqual(list(res["comments"]), [1, 2, 3])
+        self.assertIn("掩码", local_preview("x &= ~mask;")["comments"][1])
+        self.assertIn("JSON", local_preview("data = JSON.parse(text);")["comments"][1])
+
+    def test_local_hints_skip_unrecognized_code_strings_and_comments(self):
+        for sample in ("", "x = lookup(key)", "a" * 12001, "/* malloc(5); */",
+                       "/*\n    return -EINVAL;\n*/", "# ret = readl(dev)",
+                       'print("await fetch(url)")', 'const char *s = "malloc(30)";'):
+            self.assertIsNone(local_preview(sample), sample)
+
+    def test_sidebar_animation_does_not_detach_code(self):
+        initial = Image.new("L", (940, 130), 22)
+        boxes = {1: (20, 16, 260, 42)}
+        frame = initial.copy()
+        ImageDraw.Draw(frame).rectangle((800, 48, 813, 61), fill=210)
+        self.assertFalse(moved(initial, frame, boxes))
+        ImageDraw.Draw(frame).rectangle((20, 16, 21, 41), fill=220)
+        self.assertFalse(moved(initial, frame, boxes))
+        ImageDraw.Draw(frame).rectangle((22, 18, 172, 32), fill=190)
+        self.assertTrue(moved(initial, frame, boxes))
+
+    def test_lose_anchor_keeps_request_and_visible_result(self):
+        r = reader["Reader"].__new__(reader["Reader"])
+        r.job, r.hud_pending = threading.Event(), True
+        r.hud_area, r.hud_result = (100, 120, 350, 210), None
+        r.companion, r.inline = MagicMock(), MagicMock()
+        r.detach_hud()
+        self.assertTrue(r.hud_pending)
+        self.assertFalse(r.job.is_set())
+        r.capture_info = (r.hud_area, None, {}, 2)
+        r.alpha = MagicMock()
+        r.inline.refresh.return_value = 0
+        r.update_hud(dict(language="Python", summary="示例", comments={2: "把数值翻倍"}), final=True)
+        self.assertIn("把数值翻倍", r.companion.display.call_args.args[-1])
+        self.assertFalse(r.job.is_set())
+        self.assertFalse(r.hud_pending)
+        r.dismiss_hud()
+        r.companion.hide.assert_called_once()
+
     def test_source_is_preserved(self):
         source = "def f(a):\n\treturn a + 1\n\n"
         raw = dict(language="Python", summary="返回后继值", comments=[

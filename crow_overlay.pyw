@@ -1,10 +1,12 @@
 import os,sys,ctypes as C,ctypes.wintypes as W,threading,time,queue,tkinter as tk,requests,re,functools
+import crow_shortcut
 from pathlib import Path
 if '--code' in sys.argv:
  import runpy
  runpy.run_path(str(Path(__file__).with_name('crow_code.pyw')),run_name='__main__')
  sys.exit()
 from PIL import Image,ImageTk,ImageFont,ImageGrab,ImageDraw,ImageOps,ImageChops
+from crow_style import THEMES, theme_name, save_theme, palette
 U=C.windll.user32
 U.SetProcessDpiAwarenessContext(C.c_void_p(-4))
 B=Path(__file__).resolve().parent
@@ -103,20 +105,31 @@ sel=window();sel.attributes('-transparentcolor','');sel.attributes('-alpha',.29)
 sc=tk.Canvas(sel,bg='#0c1833',cursor='crosshair',highlightthickness=0);sc.pack(fill='both',expand=True)
 jobs=queue.Queue();done=queue.Queue()
 epoch=0;region=None;live=False;pause=False;show=True;busy=False;last=None;answer='';phase='idle'
-bw=408;bh=50;gap=16
+bw=554;bh=62;gap=16
+# Pixel edges shared by drawing, hover and click dispatch.
+home_tools=(('bird',65),('single',174),('live',319),('code',427),('history',469),('menu',509),('close',bw))
+run_tools=(('bird',60),('lang',196),('swap',239),('retry',310),('pin',367),('code',427),*home_tools[-3:])
+def tool_at(x):
+ if not 0<=x<bw:return ''
+ if phase=='pick':return 'close' if x>=509 else ''
+ return next(tool for tool,right in (home_tools if phase=='idle' else run_tools) if x<right)
 
 card=window()
 card.attributes('-transparentcolor','')
-card.attributes('-alpha',.996)
-card.configure(bg='#dadfed')
-box=tk.Frame(card,bg='#ffffff');box.pack(fill='both',expand=True,padx=1,pady=1)
-cap=tk.Frame(box,bg='#ffffff');cap.pack(fill='x',padx=14,pady=(9,0))
-title=tk.Label(cap,text='译文',font=('Microsoft YaHei UI',-13,'bold'),bg='white',fg=blue)
+card.attributes('-alpha',.98)
+box=tk.Frame(card);box.pack(fill='both',expand=True,padx=1,pady=1)
+cap=tk.Frame(box);cap.pack(fill='x',padx=15,pady=(9,7))
+title=tk.Label(cap,text='译文',font=('Microsoft YaHei UI',-16,'bold'),bd=0,padx=3)
 title.pack(side='left')
-metric=tk.Label(cap,bg='white',fg='#70778e',font=('Segoe UI',-12))
-metric.pack(side='right')
-body=tk.Text(box,font=('Microsoft YaHei UI',-18,'bold'),fg=ink,bg='white',bd=0,highlightthickness=0,wrap='char',spacing3=4,selectbackground='#c7e7ff',cursor='xterm',width=1,height=1)
-body.pack(fill='both',expand=True,padx=14,pady=(5,10))
+divider=tk.Frame(box,height=1);divider.pack(fill='x',padx=15)
+preview=tk.Label(box,font=('Microsoft YaHei UI',-15),anchor='w',bd=0,padx=13,pady=7)
+foot=tk.Frame(box);foot.pack(side='bottom',fill='x',padx=14,pady=(6,8))
+metric=tk.Label(foot,font=('Microsoft YaHei UI',-12))
+metric.pack(side='right',padx=4)
+panel=tk.Frame(box);panel.pack(fill='both',expand=True,padx=13,pady=(9,0))
+body=tk.Text(panel,font=('Microsoft YaHei UI',-19,'bold'),bd=0,highlightthickness=0,wrap='char',
+             spacing3=3,padx=13,pady=7,cursor='xterm',width=1,height=1)
+body.pack(fill='both',expand=True)
 
 pinned=None;dragging=None;cover=False;cached=None;direction=0
 options=[('中英互译','auto',''),('英文 → 中文','en','zh-CN'),('中文 → 英文','zh-CN','en'),('自动 → 中文','auto','zh-CN'),('自动 → 英文','auto','en')]
@@ -139,7 +152,7 @@ def dock(rect,w,h,area):
  return min([clamp(*pt) for pt in pts],key=overlap)
 def grab(e):
  global dragging
- if e.widget in buttons:return
+ if e.widget in buttons or e.widget in icon_buttons.values():return
  if phase!='run' or (e.widget==body and e.state & 1):return
  if dragging:release(None)
  dragging=[e.widget,e.x_root,e.y_root,*actual(bar)[:2],False,e.x]
@@ -189,7 +202,7 @@ def barpress(e):
  if phase=='run':return grab(e)
  click(e)
  return 'break'
-for widget in (cap,title,metric,cv,body,box,card):
+for widget in (cap,title,metric,cv,body,box,card,preview,panel,divider,foot):
  widget.bind('<ButtonPress-1>',barpress if widget==cv else grab)
  widget.bind('<B1-Motion>',move);widget.bind('<ButtonRelease-1>',release)
  if widget not in (cv,card):widget.configure(cursor='fleur')
@@ -217,25 +230,57 @@ def language_menu():
  langs.tk_popup(bar.winfo_rootx()+45,bar.winfo_rooty()+bh)
 
 
-import subprocess,winreg
-locked=False;expanded=False;hover=-1;peeking=False;history=[];speech=None;mouseWas=False;notice='';tipjob=None
+import subprocess
+locked=False;expanded=False;hover='';peeking=False;history=[];speech=None;mouseWas=False;notice='';tipjob=None
 dark=None;hint='';popup=None
+appearance=None
+theme_choice=tk.StringVar(root)
+def apply_theme(name):
+ global appearance,dark,fg,bg,plate,accent,soft,muted,colors
+ appearance=name;theme_choice.set(name)
+ colors=palette(name);dark=name==THEMES[1]
+ fg,bg,plate,accent,soft,muted=(colors[k] for k in ('ink','bg','paper','accent','hover','mute'))
+ glass=name==THEMES[0]
+ card.configure(bg='#ffffff' if glass else colors['line'])
+ bar.attributes('-alpha',.965 if glass else .99)
+ if card.winfo_ismapped():card.attributes('-alpha',.965 if glass else .99)
+ for w in (box,cap,metric,title,foot):w.configure(bg=bg)
+ divider.configure(bg='#f7fbff' if glass else colors['line'])
+ title.configure(fg=fg);metric.configure(fg=muted)
+ preview.configure(fg=fg,bg=colors['hint'] if glass or dark else '#f8e9e2')
+ paper='#d0e2ff' if glass else plate if dark else '#dcefd8'
+ panel.configure(bg=paper)
+ body.configure(bg=paper,fg=accent if glass else fg,selectbackground=colors['active'],
+                selectforeground=colors['on_primary'])
+ for w in buttons:w.configure(bg=bg,fg=accent)
+ for w in (menu,langs,style_menu):
+  w.configure(bg=plate,fg=fg,activebackground=soft,activeforeground=fg)
+ for name,w in icon_buttons.items():paint_icon(w,name)
+ paint()
+
+def choose_theme(name):
+ try:save_theme(name)
+ except OSError:
+  from tkinter import messagebox
+  messagebox.showwarning('小乌鸦','无法保存外观设置。',parent=bar)
+  theme_choice.set(appearance);return
+ apply_theme(name)
+
 def theme():
- global dark,fg,bg,plate,accent,soft,muted
- try:
-  with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') as k:
-   value=not winreg.QueryValueEx(k,'AppsUseLightTheme')[0]
- except OSError:value=False
- if value!=dark:
-  dark=value
-  fg,bg,plate,accent,soft,muted=('#f5f6ff','#22242d','#303340','#adc2ff','#394567','#adb3c5') if dark else ('#1d2031','#ffffff','#f4f6fb','#294dd9','#e6edff','#697288')
-  card.configure(bg='#474955' if dark else '#d5d9e6')
-  for w in (box,cap,body,metric,title,foot):w.configure(bg=bg)
-  title.configure(fg=accent);metric.configure(fg=muted)
-  body.configure(fg=fg,selectbackground=soft,selectforeground=fg)
-  for w in buttons:w.configure(bg=bg,fg=accent)
-  paint()
- root.after(4000,theme)
+ if not dragging and phase!='pick':
+  name=theme_name()
+  if appearance!=name:apply_theme(name)
+ root.after(1400,theme)
+
+def clip_panel(e):
+ if e.width<2 or e.height<2:return
+ g=C.windll.gdi32;g.CreateRoundRectRgn.restype=P
+ d=20 if appearance!=THEMES[1] else 12
+ if getattr(e.widget,'clip_size',None)==(e.width,e.height,d):return
+ e.widget.clip_size=(e.width,e.height,d)
+ shape=g.CreateRoundRectRgn(0,0,e.width+1,e.height+1,d,d)
+ if not U.SetWindowRgn(W.HWND(e.widget.winfo_id()),P(shape),True):g.DeleteObject(P(shape))
+for w in (preview,panel):w.bind('<Configure>',clip_panel)
 def roundcard(w,h):
  g=C.windll.gdi32
  g.CreateRoundRectRgn.restype=P
@@ -245,7 +290,7 @@ def roundcard(w,h):
  C.windll.dwmapi.DwmSetWindowAttribute(handle(card),33,C.byref(corner),4)
 def fade(n=0):
  if not card.winfo_ismapped():return
- card.attributes('-alpha',(.76,.86,.94,.996)[n])
+ card.attributes('-alpha',(.76,.86,.94,.965 if appearance==THEMES[0] else .99)[n])
  if n<3:root.after(22,fade,n+1)
 def saytip(text=''):
  global tipjob,notice
@@ -320,13 +365,45 @@ def peek(on):
   peeking=False
   if not show:compare()
  return 'break'
-foot=tk.Frame(box);foot.pack(before=body,side='bottom',fill='x',padx=12,pady=(0,9))
 buttons=[]
-for text,cmd in [('朗读',speak),('原文',compare),('覆盖',toggle),('最近',recent),('复制译文',copytext)]:
- w=tk.Label(foot,text=text,font=('Microsoft YaHei UI',-13,'bold'),cursor='hand2',padx=8,pady=4)
- w.pack(side='right' if text=='复制译文' else 'left',padx=2);buttons.append(w)
+for text,cmd in [('原文',compare),('覆盖',toggle),('最近翻译',recent)]:
+ w=tk.Label(foot,text=text,font=('Microsoft YaHei UI',-13,'bold'),cursor='hand2',padx=8,pady=4,bd=0)
+ w.pack(side='left',padx=2);buttons.append(w)
  w.bind('<Button-1>',lambda e,c=cmd:c())
  w.bind('<Enter>',lambda e:e.widget.configure(bg=soft));w.bind('<Leave>',lambda e:e.widget.configure(bg=bg))
+
+@functools.lru_cache(36)
+def card_icon(name,color,fill):
+ im=Image.new('RGB',(96,90),fill);d=ImageDraw.Draw(im)
+ def line(*points):
+  d.line([(x*3,y*3) for x,y in points],fill=color,width=5,joint='curve')
+ if name=='voice':
+  line((6,12),(10,12),(15,7),(15,23),(10,18),(6,18),(6,12))
+  for r in (6,10):d.arc(((15-r)*3,(15-r)*3,(15+r)*3,(15+r)*3),-43,43,fill=color,width=5)
+ elif name=='pin':
+  line((18,6),(25,13),(22,14),(17,19),(16,23),(8,15),(12,14),(17,9),(18,6))
+  line((12,19),(6,25))
+ elif name=='copy':
+  line((10,18),(7,18),(7,7),(18,7),(18,10))
+  d.rounded_rectangle((34,33,71,70),radius=7,outline=color,width=5)
+ else:
+  line((10,9),(22,21));line((22,9),(10,21))
+ return ImageTk.PhotoImage(im.resize((32,30),Image.Resampling.LANCZOS))
+
+def paint_icon(w,name,over=False):
+ selected=name=='pin' and locked
+ fill=soft if over or selected else bg
+ color=accent if selected or over else fg
+ if name=='close' and over:color='#b63748';fill='#ffe0e3'
+ w.photo=card_icon(name,color,fill);w.configure(image=w.photo,bg=fill)
+
+icon_buttons={}
+for name,cmd in [('close',lambda:stop()),('copy',copytext),('pin',pin),('voice',speak)]:
+ w=tk.Label(cap,bd=0,padx=0,pady=0,cursor='hand2');w.pack(side='right',padx=3)
+ icon_buttons[name]=w
+ w.bind('<Button-1>',lambda e,c=cmd:c())
+ w.bind('<Enter>',lambda e,n=name:paint_icon(e.widget,n,True))
+ w.bind('<Leave>',lambda e,n=name:paint_icon(e.widget,n))
 
 body.bind('<Double-Button-1>',lambda e:copytext())
 for w in (bar,card):
@@ -342,10 +419,10 @@ def interaction():
   around=inside(bar,x,y) or inside(card,x,y)
   if card.winfo_ismapped() and actual(bar)[0]<=x<actual(bar)[2] and actual(bar)[3]<=y<actual(card)[1]:around=True
   over=inside(bar,x,y)
-  h=next((j for j,k in enumerate([48,165,211,276,337,370,409]) if x-actual(bar)[0]<k),-1) if over else -1
+  h=tool_at(x-actual(bar)[0]) if over else ''
   if (expanded,hover)!=(around,h):
    expanded=around;hover=h;paint()
-  if down and not mouseWas and not around and not dragging and not live and not locked and not test and not menu.winfo_ismapped() and not langs.winfo_ismapped() and not (popup and popup.winfo_exists()):
+  if down and not mouseWas and not around and not dragging and not live and not locked and not test and not menu.winfo_ismapped() and not langs.winfo_ismapped() and not style_menu.winfo_ismapped() and not (popup and popup.winfo_exists()):
    stop()
   mouseWas=down
  root.after(45 if phase=='run' else 140,interaction)
@@ -354,15 +431,34 @@ def drawcard(text,heading):
  if not region or not text:
   card.withdraw();return
  x,y,r,b=region
- width=max(370,min(620,max(bw,r-x)))
- f=font(18);count=sum(max(1,int(f.getlength(s)/(width-38))+1) for s in text.splitlines())
- height=min(324,99+count*32)
+ width=max(bw,min(672,r-x))
+ size=22 if len(text)<=42 and '\n' not in text else 18
+ f=font(size);count=sum(max(1,int(f.getlength(s)/(width-58))+1) for s in text.splitlines())
+ # Show a short source preview without sacrificing the full original view.
+ compact='  '.join(original.splitlines()).strip() if show and answer and original else ''
+ if compact:
+  available=width-58
+  if font(15).getlength(compact[:140])>available or len(compact)>140:
+   lo,hi=0,min(140,len(compact))
+   while lo<hi:
+    mid=(lo+hi+1)//2
+    if font(15).getlength(compact[:mid]+'…')<=available:lo=mid
+    else:hi=mid-1
+   compact=compact[:lo].rstrip()+'…'
+  preview.configure(text=compact)
+  preview.pack(before=panel,fill='x',padx=13,pady=(9,0))
+ else:preview.pack_forget()
+ height=min(356,125+(46 if compact else 0)+count*(size+11))
  area=workarea(region)
  left,top=dock(region,width,height+bh+gap,area)
  position(left,top)
- title.configure(text=heading+('   ·   滚动查看更多' if height>=324 else ''))
- metric.configure(text=notice or f'{elapsed:.2f} s')
- body.configure(state='normal');body.delete('1.0','end');body.insert('1.0',text);body.configure(state='disabled')
+ direction_text=options[direction][0]
+ if not direction:
+  direction_text='中文 → 英文' if len(re.findall('[一-鿿]',original))>len(re.findall('[A-Za-z]',original)) else '自动 → 中文'
+ title.configure(text=direction_text if heading=='译文' else heading)
+ metric.configure(text=notice or ('滚动查看更多    ' if height>=356 else '')+f'{elapsed:.2f} s')
+ body.configure(state='normal',font=('Microsoft YaHei UI',-size,'bold'))
+ body.delete('1.0','end');body.insert('1.0',text);body.configure(state='disabled')
  fresh=not card.winfo_ismapped()
  if fresh:card.attributes('-alpha',.76)
  place(card,left,actual(bar)[3]+gap,width,height);roundcard(width,height);card.lift();bar.lift()
@@ -374,61 +470,148 @@ def hideall():
  card.withdraw();overlay.withdraw()
 
 elapsed=0;original='';began=0
-def pill(x,y,w,h,color):
- cv.create_line(x+h//2,y+h//2,x+w-h//2,y+h//2,fill=color,width=h,capstyle='round')
-def label(x,y,text,color=ink,n=13):
- cv.create_text(x,y,text=text,fill=color,font=('Microsoft YaHei UI',-n,'bold'))
+@functools.lru_cache(18)
+def barface(size,bold):
+ return ImageFont.truetype('msyhbd.ttc' if bold else 'msyh.ttc',size*3)
+
+@functools.lru_cache(40)
+def toolbar_image(name,state,hot,over,lang,is_live,paused,fixed,status,available):
+ # Paint at 3x for crisp shortcut caps and strokes on the transparent toolbar.
+ p=palette(name);glass=name==THEMES[0];editor=name==THEMES[1];warm=name==THEMES[2]
+ ink=p['ink'];mark=p['accent'];muted=p['mute']
+ w,h=bw*3,bh*3
+ light,shade=('#eef6ff','#c9dfff') if glass else (('#252c30','#171d21') if editor else ('#fffdf9','#fff3e9'))
+ im=ImageOps.colorize(Image.linear_gradient('L').resize((w,h)),light,shade)
+ d=ImageDraw.Draw(im)
+ def box(a,b,c,e,r,fill,edge=None):
+  d.rounded_rectangle((a*3,b*3,c*3,e*3),r*3,fill=fill,outline=edge,width=3)
+ def stroke(points,color,width=5):
+  d.line([(x*3,y*3) for x,y in points],fill=color,width=width,joint='curve')
+ def text(x,y,s,size=14,color=ink,bold=True):
+  face=barface(size,bold);a,b,c,e=d.textbbox((0,0),s,font=face)
+  d.text((round(x*3-(a+c)/2),round(y*3-(b+e)/2)),s,fill=color,font=face)
+ radius=17 if editor else 30
+ box(.5,.5,bw-1,bh-1,radius,None,'#ffffff' if glass else '#68777c' if editor else '#eddfd5')
+ if editor:box(11,10,53,52,12,'#6ee5a1')
+ if hot=='bird' and not editor:box(9,8,55,54,22,p['hover'])
+ tools=home_tools if state=='idle' else run_tools
+ bounds={k:(a,b) for (_,a),(k,b) in zip((('',0),*tools),tools)}
+ if state=='idle':
+  if glass:box(64,10,427,52,14,'#eaf2ff','#f9fdff')
+  for idx,(tool,label,keys) in enumerate((('single','单次','Alt X'),('live','实时','Alt Shift X'),('code','代码','Alt C'))):
+   a,b=bounds[tool];center=(a+b)/2
+   if warm:box(a+3,11,b-3,51,14,('#deecdd','#ffdfce','#e8e2fa')[idx])
+   if hot==tool:box(a+3,11,b-3,51,12,p['hover'])
+   if not warm and idx:
+    stroke([(a,20),(a,42)],p['line'],3)
+   if tool=='code' and not available:
+    text(center,31,'代码解读',14,muted);continue
+   caps=keys.split() if warm else [keys]
+   cap_widths=[round(barface(12 if warm else 13,False).getlength(key)/3)+ (9 if warm else 14) for key in caps]
+   x=center-(39+sum(cap_widths)+3*(len(caps)-1))/2
+   text(x+15,31,label,15)
+   x+=39
+   for key,size in zip(caps,cap_widths):
+    box(x,19,x+size,44,6,'#30383d' if editor else '#fffdf9' if warm else '#d8e7ff',
+        '#657076' if editor else '#dfd5cf' if warm else '#ffffff')
+    text(x+size/2,31,key,12 if warm else 13,ink,False);x+=size+3
+ elif state=='pick':
+  text(bw/2,31,('实时' if is_live else '单次')+'   ·   框住文字，松手开译',15)
+ else:
+  for tool in ('lang','swap','retry','pin','code'):
+   a,b=bounds[tool]
+   if hot==tool or tool=='lang' or (tool=='pin' and fixed and over):
+    box(a+2,12,b-2,50,11,p['hover'] if hot==tool else p['tile'])
+  text(119,31,lang,14,mark)
+  stroke([(172,29),(176,33),(180,29)],mark)
+  for dy,sign in ((-4,1),(4,-1)):
+   end=217+sign*9
+   stroke([(217-sign*9,31+dy),(end,31+dy),(end-sign*4,31+dy-sign*4)],mark)
+  if over:
+   text(275,31,('继续' if paused else '暂停') if is_live else '重译',14)
+   text(339,31,'已固定' if fixed else '固定',13,mark if fixed else ink)
+  elif status:text(303,31,status,13,muted,False)
+  else:
+   d.ellipse((784,82,808,106),fill='#efab49' if paused else '#18b785')
+   text(310,31,'已固定' if fixed else '已暂停' if paused else '实时' if is_live else '单次',13,muted)
+  text(397,31,'代码',14,ink if available else muted)
+ for tool in ('history','menu','close'):
+  if state=='pick' and tool!='close':continue
+  a,b=bounds[tool];x=round((a+b)/2)
+  color=ink
+  if hot==tool:
+   box(x-17,14,x+17,48,17,'#ffdbdf' if tool=='close' else p['hover'])
+   if tool=='close':color='#ad2c3b'
+  elif warm:box(x-16,15,x+16,47,16,'#eef1e7' if tool=='history' else '#f6ece5')
+  if tool=='history':
+   d.ellipse(((x-9)*3,66,(x+9)*3,120),outline=color,width=5)
+   stroke([(x,25),(x,31),(x+5,34)],color)
+  elif tool=='menu':
+   for dx in (-6,0,6):d.ellipse(((x+dx)*3-5,88,(x+dx)*3+5,98),fill=color)
+  else:
+   stroke([(x-6,25),(x+6,37)],color,6);stroke([(x+6,25),(x-6,37)],color,6)
+ im=im.resize((bw,bh),Image.Resampling.LANCZOS)
+ mask=Image.new('1',(bw,bh))
+ ImageDraw.Draw(mask).rounded_rectangle((0,0,bw-1,bh-1),radius,fill=1)
+ im.putalpha(mask.convert('L'))
+ return im
+
+@functools.lru_cache(18)
+def mascot(name,blink,mood):
+ im=Image.new('RGBA',(174,174));d=ImageDraw.Draw(im)
+ fur='#36302f' if name==THEMES[2] else '#252635'
+ def oval(a,b,c,e,fill):d.ellipse((3*a,3*b,3*c,3*e),fill=fill)
+ oval(19,6,25,17,fur);oval(24,5,31,16,fur)
+ oval(8,11,50,50,fur);oval(6,29,15,43,'#343442')
+ oval(11,32,47,50,fur)
+ for x in (23,39):
+  if blink:d.line(((x-4)*3,85,(x+4)*3,85),fill='white',width=5)
+  else:
+   oval(x-5,22,x+5,33,'#fffefa')
+   y=23 if mood=='busy' else 26
+   oval(x-1,y,x+4,y+6,'#10111a')
+ oval(16,34,21,37,'#f4979c');oval(42,33,47,36,'#f4979c')
+ oval(28,30,35,36,'#ffb73d')
+ d.polygon([(84,99),(108,101),(94,109)],fill='#ea9224')
+ if mood=='busy':oval(41,8,50,17,'#21bc86')
+ if mood=='error':
+  oval(41,5,53,17,'#ffbd57')
+  d.text((141,32),'?',font=barface(11,True),anchor='mm',fill='#402701')
+ return im.resize((54,54),Image.Resampling.LANCZOS)
+
 def bird(blink=False):
  cv.delete('bird')
- def oval(x,y,a,b,c):cv.create_oval(x,y,a,b,fill=c,outline='',tags='bird')
- oval(9,9,43,42,ink);oval(14,7,23,16,ink)
- cv.create_polygon(33,25,47,27,34,31,fill='#ffb943',outline='',tags='bird')
- for x in (21,32):
-  if blink:cv.create_line(x-3,22,x+3,22,fill='white',width=2,tags='bird')
-  else:oval(x-4,17,x+4,26,'white');oval(x-1,16 if busy else 19,x+3,21 if busy else 24,ink)
- oval(15,27,21,30,'#ff899b')
- if phase=='run' and busy:
-  cv.create_oval(36,7,43,14,fill='#52e3b3',outline='',tags='bird')
- if phase=='run' and ('失败' in hint or '没看清' in hint or '小差' in hint):
-  cv.create_text(40,12,text='?',fill='#ffa436',font=('Segoe UI',-16,'bold'),tags='bird')
+ mood='busy' if busy else 'error' if phase=='run' and any(s in hint for s in ('失败','没看清','小差')) else ''
+ cv.bird=ImageTk.PhotoImage(mascot(appearance,blink,mood))
+ cv.create_image(5,4,image=cv.bird,anchor='nw',tags='bird')
 def wink():
  bird(True);root.after(130,bird);root.after(4100,wink)
 def paint(msg=None):
  global hint
  if msg is not None:hint=msg
- cv.delete('all');pill(0,0,bw,bh,plate);bird()
- if phase=='idle':
-  pill(51,7,111,36,blue);label(106,25,'单次  Alt X','white')
-  pill(168,7,151,36,mint);label(243,25,'实时  Alt Shift X')
-  label(345,25,'最近',accent,12)
- elif phase=='pick':
-  label(207,25,('实时' if live else '单次')+'  ·  框住文字，松手开译',fg,14)
- else:
-  if hover>0:
-   a,b=[(0,0),(48,165),(165,211),(211,276),(276,337),(337,370),(370,408)][hover]
-   if hover>1:pill(a+1,8,b-a-2,34,soft)
-  pill(48,8,115,34,soft);label(105,25,options[direction][0]+' ▾',accent,12)
-  label(187,24,'⇄',accent,22)
-  status=hint if hint in ('读字中…','翻译中…','没看清，再框大点','网络开小差了','识别失败') else ''
-  if status and not expanded:label(266,25,status,fg,12)
-  elif expanded:
-   label(243,25,('继续' if pause else '暂停') if live else '重译',fg)
-   label(305,25,'已固定' if locked else '固定',accent if locked else fg,12)
-  else:
-   cv.create_oval(224,21,232,29,fill='#ffbb47' if pause else '#27bf91',outline='')
-   label(280,25,'已固定' if locked else ('已暂停' if pause else '实时' if live else '单次'),muted,12)
-  label(353,24,'···',fg,16)
- label(387,24,'×',fg,21)
- buttons[1].configure(text='原文' if show else '译文')
- buttons[2].configure(text='取消覆盖' if cover else '覆盖')
- buttons[4].configure(text='复制译文' if show else '复制原文')
+ cv.delete('all')
+ image=toolbar_image(appearance,phase,hover,expanded,options[direction][0],live,pause,locked,hint,code_ready)
+ cv.toolbar=ImageTk.PhotoImage(image)
+ cv.create_image(0,0,image=cv.toolbar,anchor='nw')
+ bird()
+ buttons[0].configure(text='原文' if show else '译文')
+ buttons[1].configure(text='取消覆盖' if cover else '覆盖')
+ paint_icon(icon_buttons['pin'],'pin')
+
+def over_toolbar(e):
+ global hover
+ if phase=='run':return
+ target=tool_at(e.x) if e.type!=tk.EventType.Leave else ''
+ if hover!=target:
+  hover=target;paint()
+cv.bind('<Motion>',over_toolbar);cv.bind('<Leave>',over_toolbar)
 def position(x,y):
  place(bar,max(X,min(x,X+Wd-bw)),max(Y,min(y,Y+H-bh)),bw,bh);exclude(bar)
 def stop(idle=False):
  global epoch,region,phase,busy,answer,cached,original
  global peeking,expanded,hover
  if dragging:release(None)
- peeking=False;expanded=False;hover=-1;quiet();cached=None;original=''
+ peeking=False;expanded=False;hover='';quiet();cached=None;original=''
  epoch+=1;region=None;busy=False;phase='idle';answer=''
  sel.withdraw();hideall();bar.withdraw()
  if idle:home()
@@ -461,32 +644,41 @@ sc.bind('<ButtonPress-1>',down);sc.bind('<B1-Motion>',drag);sc.bind('<ButtonRele
 for w in (sel,bar,overlay,card):w.bind('<Button-3>',lambda e:stop())
 def click(e):
  global pause,last,epoch,busy
- x=e.x
- if x>=370:
+ tool=tool_at(e.x)
+ if tool=='close':
   if phase=='idle':bar.withdraw()
   else:stop()
- elif phase=='idle':
-  if x<48:menu.tk_popup(e.x_root,e.y_root)
-  elif x>=320:recent()
-  else:begin(x>=165)
- elif phase=='run':
-  if 48<=x<165:language_menu()
-  elif 165<=x<211:swap()
-  elif 211<=x<276:
-   if not live and cached:choose(direction);return
-   pause=not pause if live else False
-   epoch+=1;busy=False;last=None;paint('')
-   if not pause:scan(epoch)
-  elif 276<=x<337:pin()
-  elif x>=337:menu.tk_popup(e.x_root,e.y_root)
+ elif tool in ('bird','menu'):menu.tk_popup(e.x_root,e.y_root)
+ elif tool=='history':recent()
+ elif tool=='code' and code_ready:
+  if phase=='idle':bar.withdraw()
+  open_code(True)
+ elif tool in ('single','live'):begin(tool=='live')
+ elif tool=='lang':language_menu()
+ elif tool=='swap':swap()
+ elif tool=='retry':
+  if not live and cached:choose(direction);return
+  pause=not pause if live else False
+  epoch+=1;busy=False;last=None;paint('')
+  if not pause:scan(epoch)
+ elif tool=='pin':pin()
 
 cv.configure(cursor='hand2')
 code_app=Path(__file__).with_name('crow_code.pyw')
-def open_code():
+code_ready=code_app.is_file() or getattr(sys,'frozen',False)
+def open_code(capture=False):
  # The reader owns its own Tk loop, OCR instance and model process.
  try:
+  if capture:
+   K.OpenEventW.restype=P
+   request=K.OpenEventW(2,False,r'Local\CrowCodeReaderCapture')
+   if request:
+    sent=K.SetEvent(P(request))
+    K.CloseHandle(P(request))
+    if sent:return
   pythonw=Path(sys.executable).with_name('pythonw.exe')
   args=[sys.executable,'--code'] if getattr(sys,'frozen',False) else [str(pythonw if pythonw.exists() else sys.executable),'-B',str(code_app)]
+  if capture:args.append('--capture')
   subprocess.Popen(args,creationflags=subprocess.CREATE_NO_WINDOW)
  except OSError:
   from tkinter import messagebox
@@ -495,7 +687,12 @@ menu=tk.Menu(root,tearoff=0,font=('Microsoft YaHei UI',10))
 menu.add_command(label='单次翻译     Alt + X',command=lambda:begin(False))
 menu.add_command(label='实时翻译     Alt + Shift + X',command=lambda:begin(True))
 menu.add_command(label='最近翻译',command=recent)
-if code_app.is_file():menu.add_command(label='代码解读…',command=open_code)
+if code_ready:menu.add_command(label='代码解读…',command=open_code)
+style_menu=tk.Menu(menu,tearoff=0,font=('Microsoft YaHei UI',10))
+for name in THEMES:
+ style_menu.add_radiobutton(label=name,variable=theme_choice,value=name,command=lambda n=name:choose_theme(n))
+menu.add_cascade(label='外观',menu=style_menu)
+menu.add_separator()
 menu.add_command(label='结束本次     Esc',command=stop)
 menu.add_command(label='退出小乌鸦',command=root.quit)
 cv.bind('<Button-3>',lambda e:(menu.tk_popup(e.x_root,e.y_root),'break')[1])
@@ -567,6 +764,7 @@ def poll():
   k=keys.get()
   if k==3:stop()
   elif k in (1,2):begin(k==2)
+  elif k==4 and phase!='pick':open_code(True)
  while not done.empty():
   t,layer,txt,note,*src=done.get()
   if t!=epoch or not region:continue
@@ -647,12 +845,15 @@ else:
   from tkinter import messagebox
   messagebox.showerror("小乌鸦","快捷键被占用，请检查 Alt + X 和 Alt + Shift + X。")
   os._exit(2)
+ code_key=crow_shortcut.Shortcut(lambda:keys.put(4))
+ code_key.start()
  home()
  def hidehome():
   if phase=='idle':bar.withdraw()
  root.after(6500,hidehome)
 threading.Thread(target=worker,daemon=True).start()
 root.after(2400,wink);root.after(35,poll);root.mainloop();quiet()
+if not test:code_key.close()
 if test and not busy:func('BaseAPIDelete',None,P)(api)
 os._exit(0 if not test or stage==2 else 1)
 
