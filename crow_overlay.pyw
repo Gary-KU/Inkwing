@@ -30,47 +30,55 @@ def prepare():
 def read(im):
  prepare()
  w,h=im.size
- z=min(2.4,3200/max(w,h))
- a=im.convert('L').resize((round(w*z),round(h*z)),Image.Resampling.LANCZOS)
- if a.resize((1,1)).getpixel((0,0))<120:a=ImageOps.invert(a)
- a=ImageOps.expand(ImageOps.autocontrast(a),16,255)
- psm(api,7 if h<54 and w>h*3 else 3 if h>180 else 6)
- setimg(api,a.tobytes(),a.width,a.height,1,a.width)
- p=tsv(api,0)
- if not p:return []
- try:rows=C.string_at(p).decode('utf8','replace').splitlines()
- finally:free(p)
- groups={}
- for row in rows:
-  v=row.split('\t',11)
-  if len(v)!=12 or v[0]!='5' or not v[11].strip() or float(v[10])<22:continue
-  x,y,b,d=map(int,v[6:10])
-  groups.setdefault(tuple(v[1:4]),[]).append(((x-16)/z,(y-16)/z,(x+b-16)/z,(y+d-16)/z,v[11]))
- result=[]
- for g in groups.values():
-  txt=re.sub(r'(?<=[一-鿿]) +(?=[一-鿿])','',' '.join(q[4] for q in g))
-  if re.search(r'[a-zA-Z一-鿿ぁ-ヿ가-힣]',txt):
-   result.append((tuple(round(f(q[i] for q in g)) for i,f in enumerate([min,min,max,max])),txt))
- return result
-session=requests.Session()
-direct=requests.Session()
-@functools.lru_cache(256)
-def translate(text,mode=0):
+ gray=im.convert('L')
+ if gray.resize((1,1)).getpixel((0,0))<128:gray=ImageOps.invert(gray)
+ gray=ImageOps.autocontrast(gray)
+ # Find separated ink bands before deciding a short crop is a single line.
+ rows=gray.point(lambda n:255 if n<155 else 0).getprojection()[1]
+ bands=[];start=None
+ for j,inked in enumerate(rows+[0]):
+  if inked and start is None:start=j
+  if not inked and start is not None:
+   if j-start>=4:bands.append(j-start)
+   start=None
+ single=len(bands)==1 and h<120 and w>h
+ scale=min(3.6 if bands and max(bands)<=13 else 2.4,3200/max(w,h))
+ mode=7 if single else 3 if h>180 and len(bands)>3 else 6
+ def attempt(z,layout):
+  a=gray.resize((max(1,round(w*z)),max(1,round(h*z))),Image.Resampling.LANCZOS)
+  a=ImageOps.expand(a,16,255)
+  psm(api,layout)
+  setimg(api,a.tobytes(),a.width,a.height,1,a.width)
+  p=tsv(api,0)
+  if not p:return [],0
+  try:lines=C.string_at(p).decode('utf8','replace').splitlines()
+  finally:free(p)
+  groups={};scores=[]
+  for row in lines:
+   v=row.split('\t',11)
+   if len(v)!=12 or v[0]!='5' or not v[11].strip() or float(v[10])<22:continue
+   x,y,b,d=map(int,v[6:10])
+   groups.setdefault(tuple(v[1:4]),[]).append(((x-16)/z,(y-16)/z,(x+b-16)/z,(y+d-16)/z,v[11]))
+   scores.append(float(v[10]))
+  result=[]
+  for g in groups.values():
+   txt=re.sub(r'(?<=[一-鿿]) +(?=[一-鿿])','',' '.join(q[4] for q in g))
+   if any(c.isalnum() for c in txt):
+    result.append((tuple(round(f(q[i] for q in g)) for i,f in enumerate([min,min,max,max])),txt))
+  return result,sum(scores)/max(1,len(scores)) if result else 0
+ best,confidence=attempt(scale,mode)
+ if not best or confidence<74:
+  alt,score=attempt(min(3200/max(w,h),2.4 if scale>3 else 3.4),6 if mode!=6 else 11)
+  if score>confidence:best=alt
+ return best
+
+import crow_translate as tr
+translator=tr.Translator()
+engine=tr.load_engine()
+def translate(text,mode=0,provider=None,active=lambda:True):
  if '--offline' in sys.argv and test:return {'Good morning':'早上好','Hello world':'你好世界'}[text]
- target='en' if len(re.findall('[一-鿿]',text))>len(re.findall('[A-Za-z]',text)) else 'zh-CN'
- source='auto'
- if mode:_,source,target=options[mode]
- try:
-  g=direct.get('https://translate.googleapis.com/translate_a/single',params={'client':'gtx','sl':source,'tl':target,'dt':'t','q':text},timeout=(2.2,3.5))
-  g.raise_for_status()
-  value=''.join(v[0] for v in g.json()[0] if v and v[0]).strip()
-  if value:return value
- except (requests.RequestException,ValueError,KeyError,TypeError,IndexError):pass
- r=session.get('https://mozhi.ducks.party/api/translate',params={'engine':'google','from':source,'to':target,'text':text},timeout=(3,5))
- r.raise_for_status()
- ans=r.json()['translated-text'].strip()
- if not ans:raise ValueError()
- return ans
+ source,target=options[mode][1:] if mode else ('auto','')
+ return translator.translate(text,source,target,provider or engine,active)[0]
 if '--test' in sys.argv:
  for txt in ['Good morning','Hello world']:
   im=Image.new('RGB',(340,80),'white')
@@ -221,7 +229,7 @@ def choose(i):
  direction=i;paint()
  if phase!='run' or not cached:return
  epoch+=1;busy=True;answer='';show=True;began=time.perf_counter()
- overlay.withdraw();jobs.put((epoch,*cached,direction));paint('翻译中…')
+ overlay.withdraw();jobs.put((epoch,*cached,direction,engine));paint('翻译中…')
 langs=tk.Menu(root,tearoff=0,font=('Microsoft YaHei UI',11))
 def language_menu():
  langs.delete(0,'end')
@@ -253,7 +261,7 @@ def apply_theme(name):
  body.configure(bg=paper,fg=accent if glass else fg,selectbackground=colors['active'],
                 selectforeground=colors['on_primary'])
  for w in buttons:w.configure(bg=bg,fg=accent)
- for w in (menu,langs,style_menu):
+ for w in (menu,langs,style_menu,engine_menu):
   w.configure(bg=plate,fg=fg,activebackground=soft,activeforeground=fg)
  for name,w in icon_buttons.items():paint_icon(w,name)
  paint()
@@ -366,7 +374,7 @@ def peek(on):
   if not show:compare()
  return 'break'
 buttons=[]
-for text,cmd in [('原文',compare),('覆盖',toggle),('最近翻译',recent)]:
+for text,cmd in [('原文',compare),('覆盖',toggle),('最近翻译',recent),('引擎 · '+engine,lambda:engine_popup())]:
  w=tk.Label(foot,text=text,font=('Microsoft YaHei UI',-13,'bold'),cursor='hand2',padx=8,pady=4,bd=0)
  w.pack(side='left',padx=2);buttons.append(w)
  w.bind('<Button-1>',lambda e,c=cmd:c())
@@ -422,7 +430,7 @@ def interaction():
   h=tool_at(x-actual(bar)[0]) if over else ''
   if (expanded,hover)!=(around,h):
    expanded=around;hover=h;paint()
-  if down and not mouseWas and not around and not dragging and not live and not locked and not test and not menu.winfo_ismapped() and not langs.winfo_ismapped() and not style_menu.winfo_ismapped() and not (popup and popup.winfo_exists()):
+  if down and not mouseWas and not around and not dragging and not live and not locked and not test and not menu.winfo_ismapped() and not langs.winfo_ismapped() and not style_menu.winfo_ismapped() and not engine_menu.winfo_ismapped() and not (popup and popup.winfo_exists()):
    stop()
   mouseWas=down
  root.after(45 if phase=='run' else 140,interaction)
@@ -435,7 +443,7 @@ def drawcard(text,heading):
  size=22 if len(text)<=42 and '\n' not in text else 18
  f=font(size);count=sum(max(1,int(f.getlength(s)/(width-58))+1) for s in text.splitlines())
  # Show a short source preview without sacrificing the full original view.
- compact='  '.join(original.splitlines()).strip() if show and answer and original else ''
+ compact='  '.join(original.splitlines()).strip() if show and answer and original and engine!=tr.LOCAL else ''
  if compact:
   available=width-58
   if font(15).getlength(compact[:140])>available or len(compact)>140:
@@ -455,7 +463,7 @@ def drawcard(text,heading):
  direction_text=options[direction][0]
  if not direction:
   direction_text='中文 → 英文' if len(re.findall('[一-鿿]',original))>len(re.findall('[A-Za-z]',original)) else '自动 → 中文'
- title.configure(text=direction_text if heading=='译文' else heading)
+ title.configure(text=('离线识别' if engine==tr.LOCAL else direction_text) if heading=='译文' else heading)
  metric.configure(text=notice or ('滚动查看更多    ' if height>=356 else '')+f'{elapsed:.2f} s')
  body.configure(state='normal',font=('Microsoft YaHei UI',-size,'bold'))
  body.delete('1.0','end');body.insert('1.0',text);body.configure(state='disabled')
@@ -686,6 +694,31 @@ def open_code(capture=False):
 menu=tk.Menu(root,tearoff=0,font=('Microsoft YaHei UI',10))
 menu.add_command(label='单次翻译     Alt + X',command=lambda:begin(False))
 menu.add_command(label='实时翻译     Alt + Shift + X',command=lambda:begin(True))
+engine_choice=tk.StringVar(value=engine)
+def change_engine(name):
+ global engine,epoch,busy,last,mouseWas
+ mouseWas=True
+ if name==engine:
+  if phase=='run' and cached and not busy:choose(direction)
+  return
+ try:tr.save_engine(name)
+ except OSError:
+  engine_choice.set(engine);saytip('无法保存引擎设置');return
+ engine=name
+ engine_choice.set(name)
+ buttons[3].configure(text='引擎 · '+name)
+ if phase=='run':
+  if cached:choose(direction)
+  else:
+   epoch+=1;busy=False;last=None;scan(epoch)
+def engine_popup():
+ w=buttons[3]
+ engine_menu.tk_popup(w.winfo_rootx(),w.winfo_rooty()+w.winfo_height())
+engine_menu=tk.Menu(menu,tearoff=0,font=('Microsoft YaHei UI',10))
+for name in tr.ENGINES:
+ label={'增强自动':'增强自动（另含 MyMemory）','自动切换':'自动切换（Google / Mozhi）','MyMemory':'MyMemory（第三方在线）','仅识别文字':'仅识别文字（离线）'}.get(name,name)
+ engine_menu.add_radiobutton(label=label,variable=engine_choice,value=name,command=lambda n=name:change_engine(n))
+menu.add_cascade(label='翻译引擎',menu=engine_menu)
 menu.add_command(label='最近翻译',command=recent)
 if code_ready:menu.add_command(label='代码解读…',command=open_code)
 style_menu=tk.Menu(menu,tearoff=0,font=('Microsoft YaHei UI',10))
@@ -705,7 +738,7 @@ def scan(token):
   if last is not None and ImageChops.difference(thumb,last).getextrema()[1]<22:
    if live:root.after(650,scan,token)
    return
-  last=thumb;busy=True;began=time.perf_counter();jobs.put((token,im,None,direction))
+  last=thumb;busy=True;began=time.perf_counter();jobs.put((token,im,None,direction,engine))
  except Exception:
   paint('截图失败');last=None
   if live:root.after(2000,scan,token)
@@ -737,7 +770,7 @@ def worker():
  try:prepare()
  except Exception:pass
  while True:
-  t,im,data,mode=jobs.get()
+  t,im,data,mode,provider=jobs.get()
   if t!=epoch:continue
   try:
    if data is None:data=read(im)
@@ -745,15 +778,23 @@ def worker():
    if test and [s for _,s in data] not in (['Hello world'],['Good morning']):raise RuntimeError('unexpected test image')
    if not data:done.put((t,None,'','没看清，再框大点'));continue
    done.put((t,None,None,'翻译中…','\n'.join(s for _,s in data),(im,data)))
-   out=[]
+   out=[];used=[]
+   def convert(text):
+    if test and '--offline' in sys.argv:return translate(text,mode)
+    value,backend=translator.translate(text,*options[mode][1:],provider,lambda:t==epoch)
+    if backend not in used:used.append(backend)
+    return value
    for i in range(0,len(data),8):
     if t!=epoch:break
     group=data[i:i+8]
-    translated=translate('\n'.join(s for _,s in group),mode).splitlines()
+    translated=convert('\n'.join(s for _,s in group)).splitlines()
     if len(translated)!=len(group):
-     translated=[translate(s,mode) for _,s in group if t==epoch]
+     translated=[convert(s) for _,s in group if t==epoch]
     out.extend((p,z) for (p,_),z in zip(group,translated))
-   if t==epoch:done.put((t,render(im,out),'\n'.join(s for _,s in out),''))
+   if t==epoch:done.put((t,render(im,out),'\n'.join(s for _,s in out),'',used))
+  except InterruptedError:continue
+  except tr.Unavailable as ex:
+   done.put((t,None,'','网络 · '+str(ex)))
   except Exception as ex:
    if test:print(repr(ex),flush=True)
    done.put((t,None,'','网络开小差了' if isinstance(ex,(requests.RequestException,KeyError,ValueError)) else '识别失败'))
@@ -771,17 +812,19 @@ def poll():
   paint(note)
   if txt is None:
    original,cached=src
+   buttons[3].configure(text='引擎 · '+engine)
    if not answer:
-    elapsed=time.perf_counter()-began;drawcard(original,'原文  ·  正在翻译')
+    elapsed=time.perf_counter()-began;drawcard(original,'离线识别' if engine==tr.LOCAL else '原文  ·  正在翻译')
    continue
   busy=False;answer=txt;elapsed=time.perf_counter()-began
   if layer is not None:
    pane.image=ImageTk.PhotoImage(layer);pane.configure(image=pane.image)
+   if src and src[0] and engine in (tr.AUTO,tr.ENHANCED):buttons[3].configure(text='引擎 · '+src[0][-1])
    remember();display();drawlayer();bird(True);root.after(145,bird)
   else:
    hideall()
    if note.startswith('没看清'):cached=None
-   if note.startswith('网络') and original:drawcard(original,'原文  ·  联网失败')
+   if note.startswith('网络') and original:drawcard(original,note+'  ·  可切换引擎')
    if note.startswith('网络'):last=None
   if test:
    print('rects',region,actual(bar),actual(card),'layer',overlay.winfo_ismapped(),flush=True)

@@ -1,6 +1,6 @@
 # 小乌鸦 · Crow Overlay
 
-[**下载 Windows x64 安装包（v1.1.5，约 34 MB）**](https://github.com/Gary-KU/crow-overlay/releases/download/v1.1.5/Crow-Overlay-Setup-1.1.5-x64.exe)　·　[全部版本与校验值](https://github.com/Gary-KU/crow-overlay/releases)
+[**下载 Windows x64 安装包（v1.1.6，约 34 MB）**](https://github.com/Gary-KU/crow-overlay/releases/download/v1.1.6/Crow-Overlay-Setup-1.1.6-x64.exe)　·　[全部版本与校验值](https://github.com/Gary-KU/crow-overlay/releases)
 
 在 Windows 11 上框选屏幕翻译文字，或给代码加一层临时中文注释。无需修改编辑器、安装插件或写入源文件。
 
@@ -14,7 +14,7 @@
 
 **翻译无需 AI 账号。** 内置示例可离线查看。生成新注释需选择解读服务，费用和限额由相应提供方决定。
 
-### v1.1.5 的外观与模型设置
+### v1.1.6 的外观与模型设置
 
 点击「代码解读」标题旁的外观按钮，或在翻译浮条上右键选择「外观」，可切换冰蓝玻璃、深色编辑器和奶油暖色。浮条、翻译卡片、代码解读和模型设置共用这项偏好。冰蓝玻璃采用浅蓝配色和半透明窗口。
 
@@ -53,6 +53,17 @@ Codex 的 Sol 和 Astra 预设可单独开启「Fast 加速」，默认关闭。
 
 `Alt + C` 开关变绿表示注册成功。设置按 Windows 用户保存，翻译或解读任一进程运行时都能框选。若提示「已占用」，释放冲突键后会自动重试。框选时可用 Esc、右键或再按一次 Alt + C 取消。系统支持时，解读窗口和注释层会从截图中排除，避免实时翻译重复识别，屏幕分享也可能看不到它们。
 
+## 翻译引擎
+
+在浮条右键菜单选择「翻译引擎」，也可以点结果卡片底部的「引擎」直接重译当前文字。单次翻译和实时翻译共享这项偏好，代码解读的模型设置独立保存。
+
+- 「自动切换」在 Google 和 Mozhi 转发服务之间切换。
+- 「增强自动」增加 MyMemory 作为备用，原服务失败时会将识别出的文字发送给 MyMemory。服务限流时会暂停访问该线路一分钟。
+- 固定 Google、Mozhi 或 MyMemory 后只向所选服务请求。MyMemory 更适合中英互译。
+- 「仅识别文字」在本机提取文本，不请求在线翻译。不要将敏感信息发给在线服务。
+
+识别时会根据文字行数和大小选择排版方式，低置信度时尝试第二种识别方式。翻译失败时可复制原文，或点「引擎」换服务。
+
 ## 翻译快捷操作
 
 | 操作 | 效果 |
@@ -69,7 +80,7 @@ Codex 的 Sol 和 Astra 预设可单独开启「Fast 加速」，默认关闭。
 
 ## 数据与限制
 
-- 截图在本机由 Tesseract 识别。翻译模式将识别出的文字发给 Google 翻译，连接失败时可能经 mozhi.ducks.party 转发。最近 20 条翻译记录留在内存中，退出清空。
+- 截图在本机由 Tesseract 识别。默认翻译模式将识别出的文字发给 Google 翻译，连接失败时可能经 mozhi.ducks.party 转发。选择「增强自动」或 MyMemory 时还可能发送给 MyMemory。最近 20 条翻译记录留在内存中，退出清空。
 - 代码模式在点击「生成注释」或启用「原位提示」后用快捷键框选松手时发送代码文本。截图只在本机用于识别和检测画面变化。取消请求无法撤回已发送内容。不要选择密钥或未经授权的源码，尤其注意屏幕上已有的实时翻译选区。
 - 同一解读进程会在内存中复用最近 12 个请求的结果。点「清空」、应用模型设置或退出解读进程可清除缓存。
 - 解读和识别都可能出错。注释基于截图位置，不追踪滚动后的代码。语言切换、断行、行尾空间不足或动态画面可能导致部分注释省略。
@@ -78,6 +89,6 @@ Codex 的 Sol 和 Astra 预设可单独开启「Fast 加速」，默认关闭。
 
 安装版从 Windows「设置 → 应用 → 安装的应用」卸载「小乌鸦 Crow Overlay」。不会删除旧版 Crow Translate。
 
-源码方式使用 Python 3.12 x64（含 Tk），双击 `Setup.cmd` 联网安装依赖。此入口沿用旧版的 Crow Translate 目录，和 EXE 安装版二选一即可。已有源码版运行库时也可用 `Crow Code.cmd` 单独试用解读。使用 `py -3.12 -B install.py --check` 校验语言包和翻译离线示例，使用 `py -3.12 -B test_code.py` 检查注释、行框与输入校验。离线测试不验证外部翻译或模型服务。
+源码方式使用 Python 3.12 x64（含 Tk），双击 `Setup.cmd` 联网安装依赖。此入口沿用旧版的 Crow Translate 目录，和 EXE 安装版二选一即可。已有源码版运行库时也可用 `Crow Code.cmd` 单独试用解读。使用 `py -3.12 -B install.py --check` 校验语言包和翻译离线示例，使用 `py -3.12 -B test_code.py` 检查注释、行框与输入校验。使用 `py -3.12 -B test_translation.py` 检查翻译引擎切换与限流处理。离线测试不验证外部翻译或模型服务。
 
 安装包随附 `notices` 目录。OCR 组件来自 [Crow Translate 4.1.0](https://download.kde.org/stable/crow-translate/4.1.0/) 的 Tesseract 运行库及 [Tesseract 语言包](https://github.com/tesseract-ocr/tessdata_fast)。
