@@ -19,6 +19,12 @@ class SettingsTests(TestCase):
         self.registry = self.enterContext(patch.object(settings, "winreg"))
         self.vault = self.enterContext(patch.object(profiles, "vault"))
 
+    def test_old_automatic_choice_uses_all_three_without_rewriting_preferences(self):
+        self.registry.QueryValueEx.return_value = ("增强自动", self.registry.REG_SZ)
+        self.assertEqual(translation.load_engine(), translation.AUTO)
+        self.assertNotIn("增强自动", translation.ENGINES)
+        self.registry.SetValueEx.assert_not_called()
+
     def test_original_path_and_names(self):
         for write, read, name, value in (
             (theme.save_theme, theme.theme_name, "Appearance", theme.THEMES[-1]),
@@ -27,7 +33,7 @@ class SettingsTests(TestCase):
                 translation.save_engine,
                 translation.load_engine,
                 "TranslationEngine",
-                translation.ENHANCED,
+                translation.AUTO,
             ),
             (
                 projection.save_capture,

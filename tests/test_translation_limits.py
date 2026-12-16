@@ -82,7 +82,7 @@ class CombinedFailureTests(TestCase):
     def test_only_rate_limits_stay_rate_limits(self):
         self.client.cached = Mock(side_effect=tr.Unavailable("服务限流"))
         for _ in range(2):
-            self.assertTrue(50 < self.failed("服务限流", tr.ENHANCED) <= 60)
+            self.assertTrue(50 < self.failed("服务限流", tr.AUTO) <= 60)
         self.assertEqual(self.client.cached.call_count, 3)
 
     def test_quota_is_not_conflated_with_rate_limiting(self):
@@ -93,18 +93,24 @@ class CombinedFailureTests(TestCase):
 
     def test_retries_report_both_causes_including_cooling_routes(self):
         self.client.cached = Mock(
-            side_effect=[tr.Unavailable("服务限流"), tr.requests.Timeout("sensitive")]
+            side_effect=[
+                tr.Unavailable("服务限流"),
+                tr.requests.Timeout("sensitive"),
+                tr.Unavailable("服务限流"),
+            ]
         )
         for _ in range(2):
             self.assertTrue(0 < self.failed("部分服务限流 · 连接超时") <= 6)
-        self.assertEqual(self.client.cached.call_count, 2)
+        self.assertEqual(self.client.cached.call_count, 3)
 
     def test_previously_blocked_service_is_reported_only_for_selected_engines(self):
         self.client._pause((tr.GOOGLE, tr._ROUTES[tr.GOOGLE][0]), "服务限流")
         self.client.cached = Mock(side_effect=tr.requests.Timeout())
         self.failed("部分服务限流 · 连接超时")
         self.failed("连接超时", tr.MOZHI)
-        self.client.cached.assert_called_once()
+        self.assertEqual(
+            [c.args[0] for c in self.client.cached.call_args_list], [tr.MOZHI, tr.MEMORY]
+        )
 
     def test_deadline_does_not_hide_early_rate_limit(self):
         release = Event()

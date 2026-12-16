@@ -34,14 +34,13 @@ class TranslationTests(unittest.TestCase):
             self.worker.translate("原文", "auto", "", tr.AUTO, lambda: False)
         self.worker.cached.assert_not_called()
 
-    def test_enhanced_fallback_only_when_enabled(self):
-        self.worker.cached = MagicMock(side_effect=tr.Unavailable())
-        with self.assertRaises(tr.Unavailable):
-            self.worker.translate("test", "auto", "", tr.AUTO)
-        self.assertNotIn(tr.MEMORY, [c.args[0] for c in self.worker.cached.call_args_list])
-        self.worker.cached.side_effect = [tr.Unavailable()] * 3 + ["测试"]
-        self.worker.cooldown.clear()
-        self.assertEqual(self.worker.translate("test", "auto", "", tr.ENHANCED)[1], tr.MEMORY)
+    def test_auto_tries_all_three_providers_in_order(self):
+        self.worker.cached = MagicMock(side_effect=[tr.Unavailable()] * 3 + ["测试"])
+        self.assertEqual(self.worker.translate("test", "auto", "", tr.AUTO)[1], tr.MEMORY)
+        self.assertEqual(
+            [call.args[0] for call in self.worker.cached.call_args_list],
+            [tr.GOOGLE, tr.GOOGLE, tr.MOZHI, tr.MEMORY],
+        )
 
     def test_rate_limit_stops_repeated_requests(self):
         self.worker.cached = MagicMock(side_effect=tr.Unavailable("服务限流"))

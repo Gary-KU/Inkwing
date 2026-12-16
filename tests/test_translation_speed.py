@@ -19,7 +19,7 @@ class RoutingTests(TestCase):
         )
         self.enterContext(patch.object(transport, "HEDGE_SECONDS", 0.025))
 
-    def translate(self, text="Hello", engine=tr.ENHANCED):
+    def translate(self, text="Hello", engine=tr.AUTO):
         return self.client.translate(text, "auto", "", engine)
 
     def test_late_primary_cannot_overwrite_accepted_reply_or_start_more_segments(self):
@@ -40,7 +40,7 @@ class RoutingTests(TestCase):
         release.set()
         self.assertTrue(done.wait(1))
         self.assertEqual(self.translate(text), ("新新", tr.MOZHI))
-        self.assertEqual(self.client.last[tr.ENHANCED][0], tr.MOZHI)
+        self.assertEqual(self.client.last[tr.AUTO][0], tr.MOZHI)
         self.assertEqual(
             [c.args[0] for c in self.client.cached.call_args_list], [tr.GOOGLE, tr.MOZHI, tr.MOZHI]
         )
@@ -60,9 +60,9 @@ class RoutingTests(TestCase):
         self.assertTrue(other.is_set())
         self.assertEqual(self.client.cached.call_count, 2)
 
-    def test_no_parallel_requests_without_opt_in_or_outside_enhanced(self):
+    def test_no_parallel_requests_without_opt_in_or_outside_auto(self):
         self.early.return_value = False
-        for engine in (tr.ENHANCED, tr.AUTO, tr.GOOGLE, tr.MOZHI, tr.MEMORY):
+        for engine in (tr.AUTO, tr.GOOGLE, tr.MOZHI, tr.MEMORY):
             with self.subTest(engine=engine):
                 seen = Event()
 
@@ -143,7 +143,7 @@ class RoutingTests(TestCase):
 
         self.client.cached = Mock(side_effect=fetch)
         with self.assertRaises(InterruptedError):
-            self.client.translate("Hello", "auto", "", tr.ENHANCED, lambda: not cancelled.is_set())
+            self.client.translate("Hello", "auto", "", tr.AUTO, lambda: not cancelled.is_set())
         self.client.cached.assert_called_once()
         self.assertFalse(self.client.last)
 
@@ -165,14 +165,14 @@ class RoutingTests(TestCase):
 
     def test_local_terms_and_accepted_cache_do_not_cross_directions_or_providers(self):
         self.client.cached = Mock(side_effect=["指定引擎", "正文", "另一方向", "指定服务"])
-        for engine in (tr.AUTO, tr.ENHANCED):
+        for engine in (tr.AUTO, tr.OFFLINE):
             self.assertEqual(self.translate("Open file", engine), ("打开文件", "本地词条"))
         self.client.cached.assert_not_called()
         self.assertEqual(self.translate("Open file", tr.GOOGLE), ("指定引擎", tr.GOOGLE))
         self.assertEqual(self.translate()[0], "正文")
         self.client._pause((tr.GOOGLE, tr._ROUTES[tr.GOOGLE][0]), "服务限流")
         self.assertEqual(self.translate()[0], "正文")
-        self.assertEqual(self.client.translate("Hello", "auto", "en", tr.ENHANCED)[0], "另一方向")
+        self.assertEqual(self.client.translate("Hello", "auto", "en", tr.AUTO)[0], "另一方向")
         self.assertEqual(self.translate(engine=tr.MOZHI)[0], "指定服务")
         self.assertEqual(self.client.cached.call_count, 4)
 
@@ -197,12 +197,14 @@ class RoutingTests(TestCase):
         self.early.return_value = False
         with patch.object(settings, "_read", return_value=None):
             self.assertFalse(settings.read_flag(settings.EARLY_MOZHI))
-        actions = SimpleNamespace(session=SimpleNamespace(engine=tr.AUTO))
+        actions = SimpleNamespace(session=SimpleNamespace(engine=tr.GOOGLE))
         self.assertFalse(
             any(row.get("kind") == "check" for row in OverlayActions.engine_rows(actions))
         )
-        actions.session.engine = tr.ENHANCED
-        check = OverlayActions.engine_rows(actions)[-1]
+        actions.session.engine = tr.AUTO
+        check = next(
+            r for r in OverlayActions.engine_rows(actions) if r.get("label") == "慢时并行发送"
+        )
         self.assertFalse(check["selected"])
         with patch.object(settings, "write_flag") as save:
             check["command"]()

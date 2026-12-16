@@ -11,8 +11,8 @@ import requests
 from PIL import Image
 
 from crow_overlay_app.config import settings
+from crow_overlay_app.translate import custom, offline, paragraph
 from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate import offline, paragraph
 
 OPTIONS = (
     ("中英互译", "auto", ""),
@@ -46,6 +46,7 @@ class _Task:
     direction: int
     engine: str
     token: CancellationToken
+    service: custom.Service | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +95,7 @@ class WorkerPool:
             translator if translator is not None else tr.Translator(offline=self._offline)
         )
         self._recognize = recognize
+        self.service: custom.Service | None = None
         self._ready = Condition()
         self._closed = False
         self._preparing = False
@@ -116,11 +118,11 @@ class WorkerPool:
 
     def prepare_translation(self, engine: str) -> None:
         """Overlap first model load with picking, without capturing or sending text."""
-        if self._offline is None or self._preparing or engine not in (tr.ENHANCED, tr.OFFLINE):
+        if self._offline is None or self._preparing or engine not in (tr.AUTO, tr.OFFLINE):
             return
 
         def warm() -> None:
-            if engine == tr.ENHANCED and not settings.read_flag(settings.OFFLINE_FIRST):
+            if engine == tr.AUTO and not settings.read_flag(settings.OFFLINE_FIRST):
                 self._preparing = False
                 return
             try:
@@ -148,7 +150,15 @@ class WorkerPool:
             token = CancellationToken()
             self._token = token
             lines = None if data is None else _freeze(data)
-            self._pending = _Task(task_id, im.copy(), lines, direction, engine, token)
+            self._pending = _Task(
+                task_id,
+                im.copy(),
+                lines,
+                direction,
+                engine,
+                token,
+                self.service if engine == tr.CUSTOM else None,
+            )
             self._ready.notify_all()
 
     def _discard(self) -> None:
@@ -277,6 +287,7 @@ class WorkerPool:
                 *OPTIONS[task.direction][1:],
                 task.engine,
                 task.token.active,
+                **({"service": task.service} if task.engine == tr.CUSTOM else {}),
             )
             if provider not in used:
                 used.append(provider)

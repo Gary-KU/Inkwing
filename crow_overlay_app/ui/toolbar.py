@@ -298,6 +298,7 @@ class ToolbarController:
             and not self.session.locked
             and self.policy.dismiss_on_click
             and not self.menu.visible()
+            and not getattr(self, "translator_settings", None)
             and not (self.popup and self.popup.winfo_exists())
         ):
             self.stop()

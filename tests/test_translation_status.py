@@ -75,7 +75,7 @@ class LiveStatusTests(unittest.TestCase):
     def setUp(self):
         app = self.app = OverlayController.__new__(OverlayController)
         app.session = TranslationSession(
-            tr.ENHANCED, pr.DUAL, region=(0, 0, 80, 16), phase="run", busy=True, live=True
+            tr.AUTO, pr.DUAL, region=(0, 0, 80, 16), phase="run", busy=True, live=True
         )
         self.image = Image.new("RGB", (80, 16), "white")
         app.session.last = self.image.convert("L")

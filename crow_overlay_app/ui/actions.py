@@ -29,11 +29,14 @@ class OverlayActions:
             if ticket != self.captures.current():
                 return
             self.stop()
-        elif self.session.phase == "run" and self.session.view_mode == pr.DUAL:
-            # Keep live translations running without shading the code reader.
-            self.allow_shade = False
-            self.veil.withdraw()
-            self.rim.withdraw()
+        else:
+            if self.translator_settings is not None:
+                self.translator_settings.close()
+            if self.session.phase == "run" and self.session.view_mode == pr.DUAL:
+                # Keep live translations running without shading the code reader.
+                self.allow_shade = False
+                self.veil.withdraw()
+                self.rim.withdraw()
         try:
             if capture:
                 if win32.notify(r"Local\CrowCodeReaderCapture"):
@@ -102,15 +105,23 @@ class OverlayActions:
 
     def change_engine(self, name: str) -> None:
         self.mouse_was_down = True
+        if name == tr.CUSTOM and not self.workers.service:
+            self.open_translator()
+            return
         if name == self.session.engine:
             if self.session.phase == "run" and self.session.cached and not self.session.busy:
                 self.choose(self.session.direction)
             return
         try:
-            tr.save_engine(name)
+            if self.policy.persist:
+                tr.save_engine(name)
         except OSError:
             self.show_tip("无法保存引擎设置")
             return
+        self.activate_engine(name)
+
+    def activate_engine(self, name: str) -> None:
+        """Change the selected destination and supersede any previous request."""
         self.session.engine = name
         self.buttons[3].configure(text="引擎 · " + name)
         if self.session.phase == "run":
@@ -121,6 +132,15 @@ class OverlayActions:
                 self.session.busy = False
                 self.session.last = None
                 self.scan(self.session.epoch)
+
+    def open_translator(self) -> None:
+        from crow_overlay_app.ui.translator import TranslatorSettings
+
+        if self.translator_settings is not None:
+            self.translator_settings.win.lift()
+            self.translator_settings.win.focus_force()
+            return
+        self.translator_settings = TranslatorSettings(self)
 
     def engine_popup(self) -> None:
         button = self.buttons[3]
@@ -134,23 +154,40 @@ class OverlayActions:
     def engine_rows(self) -> list[dict]:
         available = offline.installed()
         labels = {
-            "增强自动": "增强自动（另含 MyMemory）",
+            tr.CUSTOM: "自定义翻译器",
             tr.OFFLINE: "仅本机翻译（中英）" if available else "仅本机翻译（未安装）",
-            "自动切换": "自动切换（Google / Mozhi）",
+            tr.AUTO: "自动切换",
             "MyMemory": "MyMemory（第三方在线）",
             "仅识别文字": "仅识别文字（离线）",
         }
+        profile = getattr(getattr(self, "workers", None), "service", None)
+        details = {tr.AUTO: "Google / Mozhi / MyMemory"}
+        if profile:
+            details[tr.CUSTOM] = profile.kind
         rows = [
             dict(
                 kind="radio",
                 label=labels.get(n, n),
+                detail=details.get(n, ""),
                 disabled=n == tr.OFFLINE and not available,
                 selected=n == self.session.engine,
                 command=lambda n=n: self.change_engine(n),
             )
             for n in tr.ENGINES
+            if n != tr.CUSTOM or profile or self.session.engine == tr.CUSTOM
         ]
-        if self.session.engine == tr.ENHANCED:
+        rows.extend(
+            [
+                dict(kind="separator"),
+                dict(
+                    label="接入翻译器…",
+                    detail="本地模型 / API",
+                    icon="engine",
+                    command=lambda: self.open_translator(),
+                ),
+            ]
+        )
+        if self.session.engine == tr.AUTO:
             enabled = tr.early_fallback_enabled()
 
             def toggle() -> None:
@@ -169,7 +206,7 @@ class OverlayActions:
                     except OSError:
                         self.show_tip("无法保存本机优先设置")
                         return
-                    self.change_engine(tr.ENHANCED)
+                    self.change_engine(tr.AUTO)
 
                 rows.append(
                     dict(
@@ -374,6 +411,9 @@ class OverlayActions:
         self.session.direction = index
         self.paint()
         if self.session.phase != "run" or not self.session.cached:
+            return
+        if not self.current_translation():
+            self.stop()
             return
         self.invalidate()
         self.session.busy = True

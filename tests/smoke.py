@@ -165,6 +165,17 @@ class SmokeOverlay(OverlayController):
             self.recent()
             assert self.popup.winfo_exists()
             self.popup.destroy()
+            # Also exercise the dynamic translator import in the frozen Windows build.
+            assert not self.policy.persist
+            self.open_translator()
+            dialog = self.translator_settings
+            for index in (1, 2, 0):
+                dialog.provider._select(index)
+                dialog.win.update_idletasks()
+                assert dialog.combo.winfo_ismapped() == (index != 2)
+                assert dialog.key_entry.winfo_ismapped() == (index != 0)
+            dialog.close()
+            assert self.translator_settings is None
             print(
                 "ux",
                 self.dark,
@@ -278,6 +289,7 @@ def verify_local_pack() -> None:
         ):
             answer, provider = translator.translate(text, "auto", "", tr.OFFLINE)
             assert expected in answer.lower() and provider == "本机翻译", answer
+        assert translator.translate("Good night", "auto", "", tr.OFFLINE) == ("晚安", "本地词条")
     finally:
         client.close()
 

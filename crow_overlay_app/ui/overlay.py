@@ -20,6 +20,7 @@ from crow_overlay_app.platform.hotkeys import (
     StartupSignal,
 )
 from crow_overlay_app.translate import engine as tr
+from crow_overlay_app.translate import saved
 from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool
 from crow_overlay_app.ui import projection as pr
@@ -83,6 +84,7 @@ class OverlayController(
         self.dark = None
         self.hint = ""
         self.popup = None
+        self.translator_settings = None
         self.appearance = None
         self.tokens = tokens(theme_name())
         self.theme_watch = None
@@ -106,6 +108,12 @@ class OverlayController(
         self._retry_at = 0.0
         self.session.advance()
         self.workers.cancel()
+
+    def stop(self, idle: bool = False, keep_capture: bool = False) -> None:
+        """A settings dialog may retranslate only the selection that opened it."""
+        if self.translator_settings is not None:
+            self.translator_settings.close()
+        super().stop(idle, keep_capture)
 
     def on_result(self, text: str, note: str) -> None:
         """One quiet cue per successful command, or the first result of a live selection."""
@@ -166,6 +174,8 @@ class OverlayController(
             self.quiet()
             if self.hotkeys:
                 self.hotkeys.close()
+            if self.translator_settings is not None:
+                self.translator_settings.close()
             self.workers.close()
             self.captures.release()
             # The app owns the Tcl interpreter. Drop delayed UI work before teardown.
@@ -205,6 +215,10 @@ class OverlayController(
                     return
             else:
                 self._retry_at = 0.0
+                # The worker has not supplied OCR for this frame yet. An engine
+                # switch during recognition must not forward the previous frame.
+                self.session.cached = None
+                self.session.original = ""
             if (
                 not unchanged
                 and self.session.live
@@ -306,7 +320,9 @@ class OverlayController(
             if ticket is not None and ticket != self.captures.current():
                 continue
             if key == ESCAPE:
-                if self.menu.visible():
+                if self.translator_settings is not None:
+                    self.translator_settings.close()
+                elif self.menu.visible():
                     self.menu.back()
                 elif (
                     self.session.phase in ("waiting", "pick")
@@ -376,7 +392,7 @@ class OverlayController(
             self.session.elapsed = time.perf_counter() - self.session.started
             if layers is not None:
                 self.session.layers = layers
-                if result.providers and self.session.engine in (tr.AUTO, tr.ENHANCED):
+                if result.providers and self.session.engine in (tr.AUTO, tr.CUSTOM):
                     self.buttons[3].configure(text="引擎 · " + result.providers[-1])
                 self.session.remember()
                 self.display()
@@ -416,11 +432,13 @@ def main() -> int:
             return 0
         root = tk.Tk()
         root.withdraw()
+        workers = WorkerPool(pr.render)
+        workers.service = saved.load()
         app = OverlayController(
             root,
             captures=crow_shortcut.captures,
             session=TranslationSession(tr.load_engine(), pr.preferred()),
-            workers=WorkerPool(pr.render),
+            workers=workers,
         )
         return app.run(signal)
     finally:

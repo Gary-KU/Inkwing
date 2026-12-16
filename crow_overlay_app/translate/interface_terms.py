@@ -156,6 +156,31 @@ _LABELS = {
 }
 
 
+# The small OPUS en→zh model sometimes loops on isolated greetings without
+# punctuation, or appends a question that isn't in the source. Only match
+# entire phrases in its own translation path, never substrings of prose.
+_GREETINGS = {
+    "good morning": "早上好",
+    "good afternoon": "下午好",
+    "good evening": "晚上好",
+    "good night": "晚安",
+    "hello there": "你好",
+    "hello world": "你好，世界",
+    "welcome back": "欢迎回来",
+    "thank you": "谢谢",
+}
+
+
+def offline_greeting(text: str) -> str | None:
+    match = re.fullmatch(r"([A-Za-z]+ [A-Za-z]+)([.!]?)", text.strip())
+    if not match or not all(word.islower() or word.istitle() for word in match[1].split()):
+        return None
+    value = _GREETINGS.get(match[1].lower())
+    if not value:
+        return None
+    return value + {"": "", ".": "。", "!": "！"}[match[2]]
+
+
 # Keep a clipped identifier's separator with its adjective. A bare word in
 # running text can have a different meaning and is left to the model.
 _PREFIX = {

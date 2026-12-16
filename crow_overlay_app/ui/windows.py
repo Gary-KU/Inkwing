@@ -157,6 +157,7 @@ class OverlayWindows:
             and not self.dragging
             and not self.adjusting
             and not self.menu.visible()
+            and not getattr(self, "translator_settings", None)
             and not (self.popup and self.popup.winfo_exists())
         ):
             self.stop()

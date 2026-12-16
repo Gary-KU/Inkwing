@@ -11,7 +11,11 @@ from collections.abc import Callable, Iterator
 import requests
 
 from crow_overlay_app.config import settings
-from crow_overlay_app.translate.interface_terms import translate_labels
+from crow_overlay_app.translate import custom
+from crow_overlay_app.translate.interface_terms import (
+    offline_greeting,
+    translate_labels,
+)
 from crow_overlay_app.translate.offline import OfflineClient, language_pair
 from crow_overlay_app.translate.transport import (
     LIMITS,
@@ -24,13 +28,13 @@ from crow_overlay_app.translate.transport import (
 )
 
 AUTO = "自动切换"
-ENHANCED = "增强自动"
+CUSTOM = "自定义翻译器"
 GOOGLE = "Google"
 MOZHI = "Mozhi · Google"
 MEMORY = "MyMemory"
 LOCAL = "仅识别文字"
 OFFLINE = "仅本机翻译"
-ENGINES = (AUTO, ENHANCED, OFFLINE, GOOGLE, MOZHI, MEMORY, LOCAL)
+ENGINES = (AUTO, OFFLINE, GOOGLE, MOZHI, MEMORY, CUSTOM, LOCAL)
 _ROUTES = {
     GOOGLE: (
         "https://translate.google.com/translate_a/single",
@@ -42,7 +46,8 @@ _ROUTES = {
 
 
 def load_engine() -> str:
-    return settings.read_choice(settings.TRANSLATION_ENGINE, ENGINES)
+    choice = settings.read_choice(settings.TRANSLATION_ENGINE, (*ENGINES, "增强自动"))
+    return AUTO if choice == "增强自动" else choice
 
 
 def save_engine(name: str) -> None:
@@ -50,7 +55,7 @@ def save_engine(name: str) -> None:
 
 
 def early_fallback_enabled() -> bool:
-    """Parallel text sharing is opt-in, independent of choosing Enhanced."""
+    """Parallel text sharing is opt-in, even in automatic mode."""
     return settings.read_flag(settings.EARLY_MOZHI)
 
 
@@ -94,6 +99,9 @@ class Translator:
     def __init__(self, *, offline: OfflineClient | None = None):
         self._offline = offline
         self._transport = Transport()
+        # Cancelled model requests may still occupy their sockets during a long
+        # cold start. They must never exhaust the built-in providers' slots.
+        self._custom_transport = Transport()
         self._lock = threading.Lock()
         self.cooldown: dict[Route, float] = {}
         self._reasons: dict[Route, str] = {}
@@ -166,9 +174,7 @@ class Translator:
             return value.strip()
 
     def _plan(self, engine: str, failure: Unavailable | None = None) -> dict[str, list[Route]]:
-        providers = {AUTO: (GOOGLE, MOZHI), ENHANCED: (GOOGLE, MOZHI, MEMORY)}.get(
-            engine, (engine,)
-        )
+        providers = (GOOGLE, MOZHI, MEMORY) if engine == AUTO else (engine,)
         now = time.monotonic()
         plan: dict[str, list[Route]] = {}
         blocked = []
@@ -262,6 +268,8 @@ class Translator:
         target: str,
         engine: str,
         active: Callable[[], bool] = lambda: True,
+        *,
+        service: custom.Service | None = None,
     ) -> tuple[str, str]:
         """Try only the selected providers, checking cancellation before each segment."""
         if engine == LOCAL:
@@ -276,16 +284,30 @@ class Translator:
             )
         if not active():
             raise InterruptedError
-        automatic = engine in (AUTO, ENHANCED)
+        if engine == CUSTOM:
+            # A fixed user endpoint never joins the built-in failover chain.
+            # Even identical text must not reuse a previous endpoint's reply.
+            if service is None:
+                raise Unavailable("请先配置自定义翻译器")
+
+            def send(
+                name: str, current: Callable[[], bool], _progress: Callable[[], None]
+            ) -> Reply:
+                value = custom.translate(service, text, source, target, current)
+                return value, (name, service.url)
+
+            value, _ = self._custom_transport.first_success(
+                (service.kind,), send, active, overlap=False, budget=65.0
+            )
+            return value, service.kind
+        automatic = engine == AUTO
         if automatic or engine == OFFLINE:
             local = translate_labels(text, source, target)
             if local is not None:
                 return local, "本地词条"
 
         use_local = engine == OFFLINE or (
-            engine == ENHANCED
-            and self._offline is not None
-            and settings.read_flag(settings.OFFLINE_FIRST)
+            automatic and self._offline is not None and settings.read_flag(settings.OFFLINE_FIRST)
         )
         key = text, source, target, engine, "local-first" if use_local else "online"
         with self._lock:
@@ -299,6 +321,8 @@ class Translator:
                     raise Unavailable("请安装中英离线包")
                 if pair is None:
                     raise Unavailable("本机仅支持中英互译")
+                if pair == "en_zh" and (greeting := offline_greeting(text)):
+                    return greeting, "本地词条"
                 value = self._offline.translate(text, pair, active)
             except Unavailable:
                 if engine == OFFLINE:
@@ -310,9 +334,7 @@ class Translator:
         if not active():
             raise InterruptedError
         plan = self._plan(engine)
-        overlap = (
-            engine == ENHANCED and GOOGLE in plan and MOZHI in plan and early_fallback_enabled()
-        )
+        overlap = automatic and GOOGLE in plan and MOZHI in plan and early_fallback_enabled()
 
         def attempt(name: str, current: Callable[[], bool], progress: Callable[[], None]) -> Reply:
             return self._attempt(plan[name], text, source, target, current, progress, automatic)

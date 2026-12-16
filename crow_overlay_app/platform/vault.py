@@ -1,4 +1,4 @@
-"""Per-user Windows Credential Manager storage for explicitly remembered API keys."""
+"""Per-user Windows Credential Manager storage for explicitly remembered secrets."""
 
 import ctypes as ct
 from ctypes import wintypes as wt
@@ -8,6 +8,8 @@ from hashlib import sha256
 _GENERIC = 1
 _LOCAL_MACHINE = 2  # Current user, on this machine only. No roaming.
 _NOT_FOUND = 1168
+_TRANSLATION = "CrowOverlay/Translation/v1"
+_MAX_BLOB = 5 * 512  # CRED_MAX_CREDENTIAL_BLOB_SIZE in wincred.h, in bytes.
 
 
 class _Credential(ct.Structure):
@@ -51,11 +53,17 @@ def _target(url: str) -> str:
 
 
 def read_key(url: str) -> str:
-    if not url:
-        return ""
+    return _read(_target(url)) if url else ""
+
+
+def read_translation() -> str:
+    return _read(_TRANSLATION)
+
+
+def _read(target: str) -> str:
     api = _api()
     result = _PCredential()
-    if not api.CredReadW(_target(url), _GENERIC, 0, ct.byref(result)):
+    if not api.CredReadW(target, _GENERIC, 0, ct.byref(result)):
         error = ct.get_last_error()
         if error == _NOT_FOUND:
             return ""
@@ -65,9 +73,11 @@ def read_key(url: str) -> str:
         size = result.contents.CredentialBlobSize
         if not size:
             return ""
-        if not data or size % 2:
+        if not data or size > _MAX_BLOB:
             raise OSError("保存的 API 密钥格式无效，请重新保存。")
         try:
+            if size % 2:
+                raise OSError("保存的 API 密钥格式无效，请重新保存。")
             return ct.wstring_at(data, size // 2)
         finally:
             ct.memset(data, 0, size)
@@ -79,10 +89,20 @@ def save_key(url: str, key: str) -> None:
     """Call only after the user explicitly opts in to remembering this key."""
     if not url or not key:
         raise ValueError("请填写 API 地址和密钥。")
+    _save(_target(url), key)
+
+
+def save_translation(value: str) -> None:
+    if not value or len(value.encode("utf-16-le")) > _MAX_BLOB:
+        raise ValueError("翻译配置过长，无法保存到 Windows 凭据管理器。")
+    _save(_TRANSLATION, value)
+
+
+def _save(target: str, value: str) -> None:
     item = _Credential(
-        Type=_GENERIC, TargetName=_target(url), Persist=_LOCAL_MACHINE, UserName="Crow Overlay"
+        Type=_GENERIC, TargetName=target, Persist=_LOCAL_MACHINE, UserName="Crow Overlay"
     )
-    buffer = ct.create_unicode_buffer(key)
+    buffer = ct.create_unicode_buffer(value)
     try:
         item.CredentialBlob = ct.addressof(buffer)
         item.CredentialBlobSize = ct.sizeof(buffer) - ct.sizeof(ct.c_wchar)
@@ -93,7 +113,16 @@ def save_key(url: str, key: str) -> None:
 
 
 def delete_key(url: str) -> None:
-    if url and not _api().CredDeleteW(_target(url), _GENERIC, 0):
+    if url:
+        _delete(_target(url))
+
+
+def delete_translation() -> None:
+    _delete(_TRANSLATION)
+
+
+def _delete(target: str) -> None:
+    if not _api().CredDeleteW(target, _GENERIC, 0):
         error = ct.get_last_error()
         if error != _NOT_FOUND:
             raise ct.WinError(error)
