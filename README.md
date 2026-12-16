@@ -10,7 +10,7 @@
 
 **Inkwing** translates text and explains code without making you switch apps. Draw a box around a paragraph in a PDF or a function in your editor. The translation appears over the original text. Code notes sit beside the lines they explain. Your files stay untouched.
 
-**English and Simplified Chinese** · [Online and offline translation](#translation-engines) · [Bring your own model or API](#add-your-own-translator) · [Source code](crow_overlay_app)
+[**Open source · MIT**](LICENSE) · English and Simplified Chinese · [Online and offline translation](#translation-engines) · [Bring your own model or API](#add-your-own-translator)
 
 | Shortcut | What you can do |
 | --- | --- |
@@ -159,6 +159,12 @@ py -3.12 -B -m unittest discover -s tests -p "test_*.py" -v
 py -3.12 -B crow_overlay.pyw --verify --offline --single
 py -3.12 -B crow_overlay.pyw --verify --offline
 ```
+
+## License
+
+Inkwing’s own code is open source under the [MIT License](LICENSE). You can use it commercially, modify it and redistribute it. Include the copyright and permission notices in copies or substantial portions of the software.
+
+Third-party components and models retain their own licenses. See the [build and attribution notes](docs/build.md) and the notices bundled with the app and offline pack.
 
 [setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Setup-1.3.0-x64.exe
 [pack]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe
