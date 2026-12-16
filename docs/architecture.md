@@ -1,6 +1,6 @@
 # 墨翎 · Inkwing 架构与性能
 
-[使用说明](../README.md) · [更新日志](../CHANGELOG.md) · [翻译器配置](translators.md) · [离线基准](#离线基准)
+[中文使用说明](../README.zh-CN.md) · [English](../README.md) · [更新日志](../CHANGELOG.md) · [翻译器配置](translators.md) · [离线基准](#离线基准)
 
 这里按 v1.3.0 代码说明应用边界。入口规模、轮询对比和离线耗时保留 v1.2.0 的历史记录，便于复测。先看三个日常操作。
 

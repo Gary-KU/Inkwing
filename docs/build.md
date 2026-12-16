@@ -1,6 +1,6 @@
 # 墨翎开发指南 · Build Inkwing
 
-[简体中文](../README.md)　·　[English](../README.en.md)　·　[架构与实测](architecture.md)
+[简体中文](../README.zh-CN.md)　·　[English](../README.md)　·　[架构与实测](architecture.md)
 
 ## 从源码运行 · Run from source
 

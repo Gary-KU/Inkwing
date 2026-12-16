@@ -1,147 +1,167 @@
 <div align="center">
 
-**简体中文**　/　[English](README.en.md)
+**English** · [简体中文](README.zh-CN.md)
 
-[![墨翎 Inkwing · 点击下载 36 秒中英双语宣传片](docs/media/inkwing.png)](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0.mp4)
+[![Inkwing — Translate text and read code in place. Watch the 48-second demo.](docs/media/inkwing-en.png)][demo]
 
-# 墨翎 · Inkwing
-
-**在原文上看译文，在代码旁读注释。**
-
-Windows 11 x64　·　中英双语界面　·　可选本机翻译
-
-[**下载 v1.3.0**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Setup-1.3.0-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[36 秒宣传片 ↗](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0.mp4)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/SHA256SUMS.txt)
+[**Download for Windows 11 x64**][setup] · [Offline language pack][pack] · [48-second demo][demo] · [Release notes][release]
 
 </div>
 
-墨翎（原小乌鸦 Crow Overlay）在当前窗口上方显示临时图层。读 PDF、看终端报错，或在编辑器里读一段陌生代码，都可以直接框选。关闭图层，文档、源码和光标还在原处。
+**Inkwing** translates text and explains code without making you switch apps. Draw a box around a paragraph in a PDF or a function in your editor. The translation appears over the original text. Code notes sit beside the lines they explain. Your files stay untouched.
 
-| 想做什么 | 快捷键 | 松开鼠标后 |
+**English and Simplified Chinese** · [Online and offline translation](#translation-engines) · [Bring your own model or API](#add-your-own-translator) · [Source code](crow_overlay_app)
+
+| Shortcut | What you can do |
+| --- | --- |
+| <kbd>Alt</kbd> + <kbd>X</kbd> | **Translate once.** Translate text in an image, a PDF or an app, even when you can’t copy it. |
+| <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd> | **Translate live.** Follow a changing log or status message. |
+| <kbd>Alt</kbd> + <kbd>C</kbd> | **Explain code.** See notes beside the lines they describe. [Enable the shortcut in Code Reader](#code-reader) first. |
+
+## Get started
+
+1. Run the [Inkwing v1.3.0 installer][setup]. It includes Python and everything needed to recognize English and Chinese text on screen.
+2. For offline English ↔ Chinese translation, install the [optional language pack][pack] while Inkwing is closed.
+3. Open **Inkwing - Translate** from the Start menu. To keep text on your PC, choose **··· → Translation engine → Offline only** before you select anything. Installing the pack alone doesn’t disable online translation.
+
+**Try it here.** Press <kbd>Alt</kbd> + <kbd>X</kbd> and drag over the line below.
+
+> 更新期间，请保持此窗口打开。
+
+You should see “Keep this window open during the update.” Choose **Dual** to compare both languages, or **Inline** to read the translation in place. Press <kbd>Esc</kbd> to dismiss the overlay. For Chinese to English, choose **··· → Translate from / to → ZH → EN**.
+
+![Inkwing switching between Dual and Inline for a Chinese update message](docs/media/preview-en.gif)
+
+<details>
+<summary>Upgrading, checking your download, or changing the interface language</summary>
+
+- **Upgrading** — Save temporary results and quit Translate and Code Reader before running either installer. Inkwing keeps your preferences, credentials, install path and the original `CrowOverlay.exe` filename.
+- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.0-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
+- **Installation** — Inkwing installs for your Windows account. It leaves the desktop unchanged and doesn’t start automatically at sign-in. You can uninstall the app and the language pack separately in **Installed apps**.
+- **Language** — Inkwing defaults to Simplified Chinese on Chinese-language Windows installations and English elsewhere. Choose **Language / 界面语言** in the translation toolbar’s **···** menu or Code Reader’s **Appearance** menu. Restart each app to apply your choice. Code explanations follow the interface language. Translation direction is a separate setting.
+- **Missing characters** — If Chinese text appears as boxes, add **Chinese (Simplified) Supplemental Fonts** in Windows Optional features and restart Inkwing.
+
+</details>
+
+## Translation views
+
+| Toolbar | In the **··· → View** menu | Best for |
 | --- | --- | --- |
-| 翻译一句话 | <kbd>Alt</kbd> + <kbd>X</kbd> | 显示译文，随时切换原位、双语或卡片 |
-| 看不断更新的日志 | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd> | 监测选区，画面变化时更新译文 |
-| 读一段代码 | <kbd>Alt</kbd> + <kbd>C</kbd> | 启用快捷键后，先校对再生成，或按授权直接显示行尾提示 |
-
-> [!TIP]
-> **试试框选这句**　`Keep this window open during the update.`
-> 选「原位」看译文，再点「双语」核对原句。切回「原位」后双击译文框即可结束。也可随时按 <kbd>Esc</kbd> 结束翻译。
-
-## 安装与升级
-
-1. 升级前保留需要的记录，退出翻译和代码解读。两个安装包均未签名，可用 PowerShell 的 `Get-FileHash` 对照上方 SHA-256 校验值。
-2. 双击主安装包。已含 Python、OCR 和中英文识别数据。要在断网时翻译，趁程序关闭时再安装中英离线包。
-3. 从 Windows 开始菜单启动「墨翎翻译」或「墨翎代码解读」。安装仅针对当前用户，不创建桌面快捷方式，不设开机自启。主程序和离线包可从「已安装的应用」分别卸载。
-
-**界面语言**　中文 Windows 默认显示简体中文，其他系统默认显示英文。在翻译浮条「···」或解读窗口的外观菜单打开「Language / 界面语言」。设置由两个程序共享，分别在下次启动时生效。解读注释跟随界面语言，翻译方向单独选择。
-
-如果英文版 Windows 上的中文显示为方框，请在系统的「可选功能」里添加简体中文补充字体，然后重启墨翎。
-
-**从旧版升级**　沿用原有安装位置、快捷键、主题、引擎偏好及凭据。仓库已迁至 [Gary-KU/Inkwing](https://github.com/Gary-KU/Inkwing)。可执行文件仍为 `CrowOverlay.exe`，旧启动脚本可以继续使用。[查看更新日志](CHANGELOG.md)
-
-## 看原文，还是看译文
-
-![框住更新提示，在原位译文和双语对照之间切换](docs/media/preview.gif)
-
-- **原位**　参考字形和周围像素修补背景，按原栏宽度重排段落。译文过长时用浮条箭头或键盘左右键翻页。双击译文框结束，固定位置时也有效。
-- **双语**　原文保持清晰，译文放在选区旁的深色磨砂面板上。拖动边线或圆点可重选。面板空间不足时，切到卡片阅读全文。
-- **卡片**　长译文可滚动，双击正文复制当前显示的文字。浮条或卡片获得焦点后，按住空格可暂看原文。
+| **Inline** | In place | Reading a paragraph where it appears. Use the left and right arrow keys to turn pages. Double-click the translation to dismiss it, even when pinned. |
+| **Dual** | Bilingual | Checking names, numbers and wording against the original. Drag an edge or handle to adjust the selection. |
+| **Card** | Card | Scrolling through a long passage. Double-click to copy the text. Hold <kbd>Space</kbd> while the card or toolbar has focus to see the original. |
 
 <details>
-<summary>浮条、滚动、截图与提示音</summary>
+<summary>Toolbar, scrolling, screenshots and sound</summary>
 
-右键或点击浮条「···」打开菜单。可用上下键选择，按 Enter 确认，左方向键或 Esc 返回。
+Right-click the toolbar or choose **···**. Use the arrow keys to navigate, Enter to select, and Left or Esc to go back.
 
-| 选项 | 用法 |
+| Setting | What it does |
 | --- | --- |
-| 原位无感模式 | 默认开启。译文出现后浮条淡出，靠近选区或浮条原位置即可唤回 |
-| 固定位置 | 保持浮条可见，点击其他窗口也不会收起结果。拖动小乌鸦、浮条或卡片可整组移动 |
-| 框选后锁定滚动 | 默认开启。拦截选区中心所在窗口的鼠标滚轮，不影响其他窗口。键盘、拖动滚动条和部分触控板手势仍可能移动原文 |
-| 截图时保留翻译 | 默认关闭。相机图标高亮时，截图、录屏和共享屏幕可能包含译文。开启后单次翻译可用 Esc 或 × 收起。此选项不改变代码解读和设置窗口的截图策略 |
-| 外观 | 白昼玻璃、暗夜磨砂、暖调纸感。切换外观保留编辑内容、光标和滚动位置 |
-| 完成提示音 | 默认关闭。也可从解读窗口的外观菜单打开。实时翻译只在当前选区第一次成功时响一次，取消与出错时静音 |
+| Minimal overlay | Hides the toolbar in Inline view by default. Move near the selection or the toolbar’s last position to bring it back. |
+| Pin position | Keeps the result open when you click elsewhere. Drag the bird, toolbar or card to move them together. |
+| Lock scrolling after selection | Blocks wheel scrolling over the window beneath the center of your selection by default. Keyboard navigation, scrollbars and some touchpad gestures can still move the page. |
+| Include translations in screenshots | Off by default. When the camera icon is highlighted, screen captures, recordings and screen sharing may include the translation. Code Reader and settings windows have separate capture rules. |
+| Appearance | Switch between Daylight, Midnight and Parchment without losing your place in the editor. |
+| Completion sound | Off by default. Live translation plays the sound once per selection. Errors and cancellations stay silent. Code Reader shares this setting. |
 
 </details>
 
-## 翻译引擎
+## Code Reader
 
-从浮条 **「···」→「翻译引擎」** 选择。单次和实时翻译共用这项设置。已有选区时切换服务会重译当前内容，先确认文字适合交给新服务。
+![Inkwing adding English notes next to a Python function that looks up a cached value](docs/media/notes-en.png)
 
-| 选择 | 待译文字会到哪里 |
-| --- | --- |
-| 自动切换 | 优先尝试近期成功且可用的 Google 或 Mozhi。两者都不可用且本批仍有时间时，再试 MyMemory |
-| 固定 Google、Mozhi 或 MyMemory | 只请求所选线路。Mozhi 是第三方转发服务 `mozhi.ducks.party`，上游也使用 Google |
-| 仅本机翻译（中英） | 本地词条和可选 OPUS-MT 离线包。语言不支持、模型缺失或推理失败时不会联网回退 |
-| 仅识别文字（离线） | 只在本机提取文字，无需翻译模型 |
-| 自定义翻译器 | 仅交给你指定的服务。配置缺失、超时或报错时不会转给内置引擎 |
+Open **Inkwing - Code Reader** from the Start menu. The built-in example works offline. To explain your own code, click the model name in the upper left and choose **Model settings…**.
 
-旧版两种自动模式的注册表值都兼容。现在菜单中只有「自动切换」，三家服务都可能收到文字。它有两项可选设置。
+**Review first.** Choose **Capture code** or **Paste code**. Check indentation, correct any recognition errors and remove secrets before clicking **Explain**. Each request can contain up to 300 lines and 12,000 characters. **Show inline** places notes beside captured lines. Notes for pasted code stay in the reader.
 
-- **本机优先**　安装离线包后可开启。优先在本机处理中英文，失败时仍可能联网。
-- **慢时并行发送**　默认关闭。开启后，第一条主线路约 550 毫秒没有结果时，Google 与 Mozhi 可能同时收到相同文字，采用先返回的有效译文。MyMemory 仍排在最后。
+**Show notes automatically.** Turn on **Alt + C** at the bottom of Code Reader, enable **Inline**, and confirm the provider and model. Press <kbd>Alt</kbd> + <kbd>C</kbd> and drag over a function. **Releasing the mouse sends the recognized code to that provider.** You can still use **Capture code** to review a selection first.
 
-### 接入翻译器
-
-打开 **「翻译引擎」→「接入翻译器…」**，选好服务后点「试译示例」。试译只提交固定英文 `The file is ready.`，返回译文和请求耗时。确认后点「使用翻译器」。如果按钮显示「使用并重译」，应用时会提交当前选区。
-
-| 服务 | 如何接入 |
-| --- | --- |
-| Ollama | 启动本机 Ollama，点「获取本机列表」。也可选 TranslateGemma 4B、12B 或 27B，阅读使用条款并确认后按需联网下载。墨翎显示 Ollama 返回的进度与校验状态，收到最终成功状态后才提示完成 |
-| OpenAI 兼容 | 填写模型 ID、`/v1` 基地址或完整 Chat Completions 地址，按需填密钥 |
-| LibreTranslate | 填写 `/translate` 地址和服务要求的密钥，无需模型名 |
-
-「记住配置」默认关闭。开启并应用后，只在当前用户的 Windows 凭据管理器中保存一套自定义翻译配置，与代码解读密钥分开。改地址会清空密钥输入框。关闭记住并应用可删除已保存的翻译配置。[查看部署示例、接口格式和模型大小](docs/translators.md)
-
-## 读代码
-
-![在查找缓存的函数旁显示临时行尾注释](docs/media/notes.png)
-
-打开「墨翎代码解读」，点左上角模型名 →「模型设置」。内置示例可离线查看，生成新注释需配置解读服务。
-
-**想先校对**　用「框选代码」或「粘贴代码」，检查缩进、标点和敏感内容，再点「生成注释」。每次最多 300 行、12,000 字符。框选时可点「贴回行尾」，粘贴的代码没有屏幕坐标，只在窗口内显示。
-
-**想直接读行尾提示**　在解读窗口启用 <kbd>Alt</kbd> + <kbd>C</kbd> 和「原位提示」。确认当前服务和模型后，用快捷键框选。**松手即把识别出的代码文字发给该服务。** 行尾空间不足时，点选区旁的「展开」。再按快捷键或点 × 可收起。窗口里的「框选代码」仍会先让你校对。
+If a note doesn’t fit, choose **Open** beside the selection. Press <kbd>Alt</kbd> + <kbd>C</kbd> again or click **×** to dismiss the notes. Select the code again after scrolling.
 
 <details>
-<summary>解读服务、快捷键与本地提示</summary>
+<summary>Code providers and keyboard controls</summary>
 
-| 服务 | 设置 |
+| Provider | Setup |
 | --- | --- |
-| Codex | 使用本机已登录的 Codex CLI。Sol 和 Astra 可选「Fast 加速」，可能消耗更多额度。思考强度和加速选项只影响墨翎的解读请求 |
-| DeepSeek、通义千问 | 填写相应服务密钥。通义预设使用阿里云百炼北京地域。可按预设服务地址将密钥保存在 Windows 凭据管理器中 |
-| Ollama | 启动本地服务，点「获取模型」选择已安装的模型 |
-| 自定义 | 填写 Chat Completions 兼容地址和模型。自定义解读地址及密钥仅本次运行有效 |
+| Codex | Uses your local Codex CLI sign-in. Fast mode on Sol and Astra may use additional quota. Reasoning and speed settings apply only to Inkwing’s code requests. |
+| DeepSeek or Qwen | Enter your API key. The Qwen preset uses Alibaba Cloud’s Beijing endpoint. You can save keys for these presets in Windows Credential Manager. |
+| Ollama | Start Ollama locally and choose **List models** to select an installed model. |
+| Custom | Enter a Chat Completions endpoint and model. Custom Code Reader endpoints and keys last only for this session. |
 
-「获取模型」只查询列表。快捷键开关变绿表示已注册，遇到占用时会自动重试。框选时按 Esc 或右键可取消。按住空格可查看原码，双击注释正文复制解读。底部滑块调整行尾提示的不透明度。
+Listing models doesn’t send code. The shortcut turns green when registered. Inkwing retries if another program has claimed it. Press Esc or right-click to cancel a selection. Hold Space to see the source, or double-click the annotated text to copy it. Use the bottom slider to adjust note opacity.
 
-对常见 Python 表达式、空指针检查和位运算，墨翎可先用本地静态规则给出最多三条提示。此过程不运行源码。模型结果到达后替换提示。行尾图层允许鼠标穿透，代码移位后请重新框选。
+Inkwing can show up to three local hints while the model responds. It recognizes patterns such as null checks and bit masks without executing the code. Model results replace these hints. Clicks pass through inline notes to your editor.
 
 </details>
 
-## 数据与限制
+## Translation engines
 
-- **截图留在电脑上。** Tesseract 在本机识别。内置在线翻译、自定义翻译和解读服务会按各自设置接收文字。实时模式会在画面变化时发起新请求。已发出的内容无法撤回，服务可能继续处理或计费。
-- **需要文字留在本机时**，请在框选前选「仅本机翻译」或「仅识别文字」。翻译选项不控制代码解读。自定义翻译远端必须用 HTTPS，仅本机回环地址允许 HTTP，拒绝自动跳转。Ollama 使用 `127.0.0.1:11434`，请自行核实本地服务是否向外转发。
-- **会话数据**　最近 20 条翻译和最近 12 项解读缓存分别留在各自进程的内存中，退出相应进程后清空。切换翻译和解读时以最新框选为准，旧结果不会覆盖新选区。
-- **识别与网络**　小字号、混排和纹理背景可能导致错字或修补痕迹。请核对代码、单位和数字。限流、额度用尽和超时会分别提示。单次翻译可重试，实时翻译会等待线路恢复。
+Use a public translation service, a model on your PC, or your own HTTPS server. Choose **··· → Translation engine** for both single and live translation. Switching engines with a selection open can send that text to the new service.
 
-## 开发与验证
-
-[架构图与历史性能基准](docs/architecture.md)　·　[源码安装与打包](docs/build.md)　·　[发布记录](https://github.com/Gary-KU/Inkwing/releases)
-
-| 目录 | 职责 |
+| Engine | Where your text goes |
 | --- | --- |
-| [config](crow_overlay_app/config) | 界面语言、英文文案、兼容旧键的用户偏好和模型预设 |
-| [platform](crow_overlay_app/platform) | Win32 绑定、快捷键与唤醒事件、跨进程选区互斥、`wheel.py` 滚轮锁定与双击手势、`vault.py` 凭据 |
-| [ocr](crow_overlay_app/ocr) | 管理 Tesseract，识别普通文字的行框和代码缩进 |
-| [translate](crow_overlay_app/translate) | `engine.py` 选择线路，`transport.py` 调度请求，`custom.py` 适配接口，`deployment.py` 管理 Ollama 下载，`saved.py` 管理配置，`offline.py` 连接独立模型进程 |
-| [code_reader](crow_overlay_app/code_reader) | 解读控制器、服务配置、原位授权、本地规则、流式处理和注释行映射 |
-| [ui](crow_overlay_app/ui) | `actions.py` 菜单，`forms.py` 共享表单，`reader_settings.py` 与 `translator.py` 设置窗口，`geometry.py` 面板定位，`tool_layout.py` 浮条布局，`immersive.py` 淡入淡出与自动隐藏，`hud.py` 原位提示浮条 |
-| [tests](tests) · [packaging](packaging) | 单元测试、离线窗口验证、基准脚本与主程序和可选组件的构建脚本 |
+| Automatic | Checks a local glossary, then tries Google or Mozhi, giving priority to a service that worked recently. If both are unavailable and time remains, it tries MyMemory. |
+| Google, Mozhi or MyMemory | Uses only the selected route. Mozhi is a third-party relay at `mozhi.ducks.party` that forwards requests to Google. |
+| Offline only (EN ↔ ZH) | Uses local entries and the OPUS-MT language pack. If the model is missing or translation fails, your text stays on your PC. |
+| OCR only (offline) | Extracts text on your PC without translating it. No language pack required. |
+| Custom service | Sends text only to the translator you configure. If it fails, Inkwing won’t switch to a built-in online service. |
 
-Windows 11 x64、Python 3.12（含 Tk）及 OCR 运行库准备就绪后，在项目根目录运行。后两条命令会短暂显示示例窗口，验证单次和实时模式，无需访问在线翻译服务。
+Availability varies by region and network. **Automatic** can send text to all three online services. Both legacy automatic settings now use this mode.
+
+- **Try offline first** becomes available after you install the language pack. Inkwing can still go online if local translation fails.
+- **Race slow requests** is off by default. If the first service takes longer than about 550 ms, Inkwing may send the same text to both Google and Mozhi and use the first valid translation. MyMemory remains the last fallback.
+
+### Add your own translator
+
+Open **Translation engine → Add translator…**. Choose a service and click **Test sample**. Inkwing sends only “The file is ready.” and shows the translation and response time. Click **Use service** to apply your settings. If the button says **Retranslate**, it will also submit the current selection.
+
+| Service | How to connect |
+| --- | --- |
+| Ollama | Start [Ollama for Windows](https://ollama.com/download/windows) and choose **List models**. To download [TranslateGemma](https://ollama.com/library/translategemma), select 4B, 12B or 27B, review the terms and confirm. Inkwing shows the download and verification progress reported by Ollama. |
+| OpenAI compatible | Enter a model ID and a `/v1` base URL or a full Chat Completions endpoint. A local server might use `http://127.0.0.1:8080/v1`. Inkwing sends an optional key in the Bearer header. |
+| LibreTranslate | Enter a `/translate` URL such as `http://127.0.0.1:5000/translate`. If needed, supply a key for the JSON request body. No model name required. |
+
+**Remember** is off by default. Enable it and apply your settings to store one translator profile in Windows Credential Manager for your account, separately from Code Reader keys. Changing the endpoint clears the key field. To delete the saved profile, turn off **Remember** and apply. [Detailed setup guide in Chinese](docs/translators.md)
+
+## Data and limitations
+
+- **Screen capture** — Tesseract recognizes text locally. Inkwing sends text to the selected providers, never screenshots. Live mode can send new requests when the selection changes. Cancelling a request can’t retract text already sent or guarantee that billing stops.
+- **Local processing** — Choose **Offline only** or **OCR only** before selecting sensitive text. Code Reader has its own provider settings. Custom translators require HTTPS except on loopback addresses. Inkwing blocks redirects. Ollama uses `127.0.0.1:11434`. Check whether your local service forwards requests elsewhere.
+- **Session history** — Translate keeps up to 20 recent translations in memory. Code Reader caches up to 12 explanations. Quitting each app clears its session. When switching between translation and code, the most recent selection takes priority.
+- **Accuracy** — Small type and mixed scripts can cause recognition errors. Check code, numbers and units against the original. Complex backgrounds can leave visible edges. Inkwing reports rate limits, exhausted quotas and timeouts separately. Live mode retries after the service recovers.
+
+## Development and verification
+
+Inkwing is a Python 3.12 desktop app built with Tk, Pillow and Windows 11 APIs. You can inspect the [translation routes](crow_overlay_app/translate/engine.py), [custom service requests](crow_overlay_app/translate/custom.py) and [code explanation logic](crow_overlay_app/code_reader/engine.py) directly.
+
+[Architecture and benchmarks (Chinese)](docs/architecture.md)　·　[Build instructions](docs/build.md)　·　[Releases](https://github.com/Gary-KU/Inkwing/releases)
+
+<details>
+<summary>Source tree and module responsibilities</summary>
+
+| Directory | Responsibility |
+| --- | --- |
+| [config](crow_overlay_app/config) | UI language, English catalog, compatible preferences and provider presets |
+| [platform](crow_overlay_app/platform) | Win32 bindings, hotkeys, wake events, capture ownership, wheel and double-click handling in `wheel.py`, credentials in `vault.py` |
+| [ocr](crow_overlay_app/ocr) | Tesseract lifecycle, text line bounds and code indentation |
+| [translate](crow_overlay_app/translate) | Routing in `engine.py`, scheduling in `transport.py`, adapters in `custom.py`, Ollama downloads in `deployment.py`, opt-in profiles in `saved.py`, worker process access in `offline.py` |
+| [code_reader](crow_overlay_app/code_reader) | Reader controller, provider profiles, inline consent, local hints, streaming and line mapping |
+| [ui](crow_overlay_app/ui) | Menus in `actions.py`, shared `forms.py`, settings in `reader_settings.py` and `translator.py`, panel geometry in `geometry.py`, toolbar rectangles in `tool_layout.py`, fading in `immersive.py`, inline toolbar in `hud.py` |
+| [tests](tests) · [packaging](packaging) | Unit tests, window checks, benchmarks, and builds for the main app and offline pack |
+
+</details>
+
+On Windows 11 x64, install Python 3.12, Tk and the OCR runtime using the [build guide](docs/build.md). Run these checks from the repository root. The last two open a sample window to test single and live translation offline.
 
 ```powershell
 py -3.12 -B -m unittest discover -s tests -p "test_*.py" -v
 py -3.12 -B crow_overlay.pyw --verify --offline --single
 py -3.12 -B crow_overlay.pyw --verify --offline
 ```
+
+[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Setup-1.3.0-x64.exe
+[pack]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe
+[demo]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4
+[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/SHA256SUMS.txt
+[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0
