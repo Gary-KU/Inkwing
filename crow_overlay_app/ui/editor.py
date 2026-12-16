@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 
 from crow_overlay_app.code_reader.annotations import annotate, comment_format
 from crow_overlay_app.config.providers import LEVELS
-from crow_overlay_app.ui.controls import surface
+from crow_overlay_app.ui.controls import surface, retint
+from crow_overlay_app.ui.theme import tk_font, CODE_FAMILY, SYMBOL_FAMILY
 
 if TYPE_CHECKING:
     from crow_overlay_app.ui.reader import CodeReaderWindow
@@ -60,12 +61,10 @@ class CodeEditorPane:
         self.color_job = None
         self._jobs = {}
         self._redraw = None
-        colors = (
-            ["#db9bea", "#ebca86", "#e3b9ff", "#80d6f9", "#9db1bc"]
-            if self.window.dark
-            else ["#8436c6", "#a35515", "#c03d61", "#104fcf", "#5f785b"]
-        )
-        style = ttk.Style(root)
+        t = window.t
+        space = t.space
+        size = window.size
+        self._style = style = ttk.Style(root)
         style.theme_use("clam")
         for direction in ("Vertical", "Horizontal"):
             name = direction + ".TScrollbar"
@@ -83,31 +82,20 @@ class CodeEditorPane:
                     )
                 ],
             )
-            style.configure(
-                name,
-                background=self.window.tile,
-                troughcolor=self.window.paper,
-                bordercolor=self.window.paper,
-                lightcolor=self.window.tile,
-                darkcolor=self.window.tile,
-                arrowsize=9,
-                width=9,
-            )
-            style.map(name, background=[("active", self.window.hover)])
         self.panel = surface(
             root,
-            self.window.paper,
-            radius=17 if not self.window.dark else 11,
-            border=self.window.frost,
+            t.paper,
+            radius=t.radius.panel,
+            specular=t.specular,
             fill="both",
             expand=True,
-            padx=20,
+            padx=size(space.lg),
         )
-        self.frame = tk.Frame(self.panel, bg=self.window.paper)
-        self.frame.pack(fill="both", expand=True, padx=8, pady=(6, 6))
+        self.frame = tk.Frame(self.panel, bg=t.paper)
+        self.frame.pack(fill="both", expand=True, padx=size(space.sm), pady=size(space.sm))
         self.frame.columnconfigure(1, weight=1)
         self.frame.rowconfigure(0, weight=1)
-        self.gutter = tk.Canvas(self.frame, width=49, bg=self.window.paper, highlightthickness=0)
+        self.gutter = tk.Canvas(self.frame, width=size(46), bg=t.paper, highlightthickness=0)
         self.gutter.grid(row=0, column=0, sticky="ns")
         self.ybar = ttk.Scrollbar(self.frame, orient="vertical")
         self.ybar.grid(row=0, column=2, sticky="ns")
@@ -116,19 +104,14 @@ class CodeEditorPane:
         self.source, self.output = [
             tk.Text(
                 self.frame,
-                bg=self.window.paper,
-                fg=self.window.ink,
-                selectbackground=self.window.active,
-                selectforeground=self.window.on_primary,
-                insertbackground=self.window.accent,
-                padx=17,
-                pady=4,
+                padx=size(space.md),
+                pady=size(space.xs),
                 bd=0,
                 highlightthickness=0,
-                font=("Consolas", -18),
-                tabs=("40",),
-                spacing1=4,
-                spacing3=4,
+                font=tk_font(t.type.code, scale=window.scale, family=CODE_FAMILY),
+                tabs=(size(40),),
+                spacing1=size(space.xs),
+                spacing3=size(space.xs),
                 width=1,
                 height=1,
                 wrap="none",
@@ -138,12 +121,8 @@ class CodeEditorPane:
             )
             for editable in (True, False)
         ]
+        self.retint()
         for box in (self.source, self.output):
-            for token, color in zip(("keyword", "string", "number", "call", "comment"), colors):
-                box.tag_configure(token, foreground=color)
-            box.tag_configure("note", foreground=self.window.note, wrap="char")
-            box.tag_configure("explanation", font=("Microsoft YaHei UI", -16))
-            box.tag_raise("sel")
             box.bind("<Configure>", lambda e: self.draw_numbers())
             box.bind("<Control-a>", self.select_all)
         self.source.bind("<<Modified>>", self.modified)
@@ -152,6 +131,50 @@ class CodeEditorPane:
         self.output.bind("<FocusOut>", lambda e: self.peek_source(False))
         self.output.bind("<<Paste>>", self.paste)
         self.output.bind("<Double-Button-1>", self.copy_text)
+
+    def retint(self) -> None:
+        """Repaint existing documents and syntax tags without changing the text."""
+        t, size = self.window.t, self.window.size
+        retint(self.panel, t.paper, specular=t.specular)
+        self.frame.configure(bg=t.paper)
+        self.gutter.configure(bg=t.paper)
+        for direction in ("Vertical", "Horizontal"):
+            name = direction + ".TScrollbar"
+            self._style.configure(
+                name,
+                background=t.tile,
+                troughcolor=t.paper,
+                bordercolor=t.paper,
+                lightcolor=t.tile,
+                darkcolor=t.tile,
+                arrowsize=size(t.space.sm),
+                width=size(t.space.sm),
+            )
+            self._style.map(name, background=[("active", t.hover)])
+        for box in (self.source, self.output):
+            box.configure(
+                bg=t.paper,
+                fg=t.ink,
+                selectbackground=t.active,
+                selectforeground=t.on_primary,
+                insertbackground=t.accent,
+            )
+            for token, color in zip(("keyword", "string", "number", "call", "comment"), t.syntax):
+                box.tag_configure(token, foreground=color)
+            box.tag_configure(
+                "note",
+                foreground=t.note,
+                background=t.note_bg,
+                wrap="char",
+                lmargin1=size(t.space.sm),
+                lmargin2=size(t.space.lg),
+                rmargin=size(t.space.sm),
+                spacing1=size(t.space.xs),
+                spacing3=size(t.space.xs),
+            )
+            box.tag_configure("explanation", font=tk_font(t.type.summary, scale=self.window.scale))
+            box.tag_raise("sel")
+        self.queue_numbers()
 
     def dispose(self) -> None:
         if self.color_job:
@@ -187,19 +210,37 @@ class CodeEditorPane:
             self.visibility(self.ybar, *args)
         box = self.box
         self.gutter.delete("all")
-        self.gutter.create_line(48, 0, 48, self.gutter.winfo_height(), fill=self.window.line)
+        size, t = self.window.size, self.window.t
         n = int(box.index("@0,0").split(".")[0])
         last = int(box.index("end-1c").split(".")[0])
         while n <= last and (info := box.dlineinfo(f"{n}.0")) is not None:
             value = self.row_map[n - 1] if self.viewing and n <= len(self.row_map) else n
+            center = info[1] + info[3] // 2
             if value:
                 self.gutter.create_text(
-                    32,
-                    info[1] + info[3] // 2,
+                    size(34),
+                    center,
                     text=str(value),
                     anchor="e",
-                    fill=self.window.mute,
-                    font=("Consolas", -15),
+                    fill=t.mute,
+                    font=tk_font(t.type.input, scale=self.window.scale, family=CODE_FAMILY),
+                )
+            elif not self.peek and info[3] > 0:
+                x, radius = size(27), size(t.space.md)
+                self.gutter.create_oval(
+                    x - radius,
+                    center - radius,
+                    x + radius,
+                    center + radius,
+                    fill=t.note_bg,
+                    outline="",
+                )
+                self.gutter.create_text(
+                    x,
+                    center,
+                    text="✦",
+                    fill=t.note,
+                    font=tk_font(t.type.small, scale=self.window.scale, family=SYMBOL_FAMILY),
                 )
             n += 1
 
@@ -255,7 +296,6 @@ class CodeEditorPane:
         self.controller.frame_id = None
         self.result = None
         self.demo = False
-        self.window.annotated.configure(state="disabled")
         self.window.meta.configure(text=f"{self.source.index('end-1c').split('.')[0]} 行")
         if self.color_job:
             self.root.after_cancel(self.color_job)
@@ -346,23 +386,17 @@ class CodeEditorPane:
         self.ybar.configure(command=self.box.yview)
         self.xbar.configure(command=self.box.xview)
         self.box.configure(yscrollcommand=self.draw_numbers, xscrollcommand=self.scroll_x)
-        self.window.original.configure(
-            bg=self.window.tile if use_notes else self.window.active,
-            hover=self.window.hover if use_notes else self.window.pressed,
-            fg=self.window.ink if use_notes else self.window.on_primary,
-        )
-        self.window.annotated.configure(
-            bg=self.window.active if use_notes else self.window.tile,
-            hover=self.window.pressed if use_notes else self.window.hover,
-            fg=self.window.on_primary if use_notes else self.window.ink,
-            state="normal" if self.result else "disabled",
-        )
+        self.window.tabs.current(int(use_notes))
         if use_notes:
             if (
                 self.controller.capture_info
                 and len(self.text().split("\n")) == self.controller.capture_info[3]
             ):
-                self.window.project.pack(side="right", padx=4, before=self.window.action)
+                self.window.project.pack(
+                    side="right",
+                    padx=self.window.size(self.window.t.space.xs),
+                    before=self.window.action,
+                )
             else:
                 self.window.project.pack_forget()
             self.window.summary.configure(text=self.result["summary"])
@@ -389,7 +423,6 @@ class CodeEditorPane:
                 fg=self.window.accent,
                 hover=self.window.hover,
             )
-            self.window.copy.configure(text="复制解读")
         else:
             self.window.project.pack_forget()
             self.window.summary.configure(
@@ -405,9 +438,8 @@ class CodeEditorPane:
                 icon="spark",
                 bg=self.window.primary,
                 fg=self.window.on_primary,
-                hover=self.window.pressed,
+                hover=self.window.t.pressed,
             )
-            self.window.copy.configure(text="复制源码")
         self.box.focus_set()
         self.queue_numbers()
 

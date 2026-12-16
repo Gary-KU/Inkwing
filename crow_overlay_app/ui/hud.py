@@ -1,11 +1,17 @@
-"""A small non-activating companion to the click-through line annotations."""
-from crow_overlay_app.platform import win32
+"""A non-activating, capture-excluded companion for the inline notes."""
+
 import tkinter as tk
 
-from crow_overlay_app.ui.controls import Button
+from PIL import Image,ImageDraw,ImageTk
+
+from crow_overlay_app.platform import win32
+from crow_overlay_app.ui.drawing import AA,draw_icon,rounded
+from crow_overlay_app.ui.theme import ThemeTokens,dpi_scale,font,px,tk_font,tokens
+from crow_overlay_app.ui.tool_layout import Tool,ToolbarLayout,arrange
+from crow_overlay_app.ui.toolbar_art import mascot
 
 
-def position(area, width, height):
+def position(area:tuple, width:int,height:int) -> tuple[int,int]:
     x, y, right, bottom = area
     work = win32.monitor_work_area(area)
     if work is None:
@@ -24,69 +30,124 @@ def position(area, width, height):
     return r - width - 8, b - height - 8
 
 
-class Companion:
-    def __init__(self, reader):
-        self.reader = reader
-        self.win = None
-        self.last = None
+def companion_layout(title:str,theme:ThemeTokens,scale:float) -> ToolbarLayout:
+    """The status doubles as an open button. Extra space is reserved for longer messages."""
+    title_width=max(144,round(font(px(theme.type.small,AA),True).getlength(title)/AA)+54)
+    tools=(Tool("status",title_width,title),Tool("open",60,"展开"),Tool("close",42,hint="关闭"))
+    return arrange(tools,height=px(44,scale),scale=scale)
 
-    def hide(self):
+
+def companion_image(row:ToolbarLayout,t:ThemeTokens,hover:str="") -> Image.Image:
+    """Rasterize the controls at four times physical resolution."""
+    width,height=row.width*AA,row.height*AA
+    image=Image.new("RGB",(width,height),t.bg)
+    draw=ImageDraw.Draw(image)
+    scale=row.scale*AA
+    radius=height//2
+    draw.line((radius,0,width-radius,0),fill=t.specular,width=AA)
+    for tool in row.tools:
+        left,top,right,bottom=(i*AA for i in tool.rect)
+        inset=px(6,scale)
+        center=(left+right)//2
+        if hover==tool.name:
+            fill=t.danger_bg if hover=="close" else t.well
+            rounded(draw,(left+inset,top+inset,right-inset,bottom-inset),radius-inset,fill)
+        if tool.name=="status":
+            crow=mascot(t.name,False,"",scale*.61)
+            image.paste(crow,(px(9,scale),(height-crow.height)//2),crow)
+            draw.text((px(45,scale),radius),tool.item.label,t.ink,font(px(t.type.small,scale),True),anchor="lm")
+        elif tool.name=="open":
+            draw.text((center,radius),tool.item.label,t.accent,font(px(t.type.small,scale),True),anchor="mm")
+        else:
+            size=px(t.size.icon,scale)
+            draw_icon(draw,"close",center-size//2,radius-size//2,t.danger if hover=="close" else t.mute,size=size)
+    return image.resize(row.size,Image.Resampling.LANCZOS)
+
+
+class Companion:
+    """Keep the capsule independent of the annotated screen pixels and input focus."""
+
+    def __init__(self, reader):
+        self.reader=reader
+        self.win=None
+        self.last=None
+        self.hover=""
+
+    def hide(self) -> None:
         if self.win:
             self.win.destroy()
-        self.win = self.last = None
+        self.win=self.last=None
+        self.hover=""
 
-    def _create(self):
-        r = self.reader
-        win = self.win = tk.Toplevel(r.root, bg=r.bg)
+    def _create(self) -> None:
+        reader=self.reader
+        win=self.win=tk.Toplevel(reader.root,bg=self.theme.bg)
         win.withdraw()
         win.overrideredirect(True)
-        win.attributes("-topmost", True)
-        win.attributes("-alpha", .97)
-        row = tk.Frame(win, bg=r.bg)
-        row.pack(fill="x", padx=7, pady=5)
-        if hasattr(r, "mark"):
-            tk.Label(row, image=r.mark, bg=r.bg, bd=0).pack(side="left", padx=(2, 6))
-        self.title = r.label(row, "", r.ink, 14, True)
-        self.title.pack(side="left", padx=(2, 11))
-        for caption, action in (("×", r.dismiss_hud), ("展开", r.show)):
-            b = Button(row, caption, action, color=r.bg if caption == "×" else r.paper,
-                       ink=r.mute if caption == "×" else r.accent, dim=r.mute, hover=r.hover,
-                       height=30, size=20 if caption == "×" else 13, pad=8, radius=9)
-            b.pack(side="right", padx=(1, 0))
-        self.detail = r.label(win, "", r.ink, 14)
-        self.detail.configure(wraplength=364, justify="left", anchor="w", padx=13, pady=10, bg=r.paper)
-        for widget in (self.title, self.detail):
-            widget.configure(cursor="hand2")
-            widget.bind("<ButtonRelease-1>", lambda e: r.show())
-        win.bind("<Button-3>", lambda e: r.dismiss_hud())
-        win.protocol("WM_DELETE_WINDOW", r.dismiss_hud)
+        win.attributes("-topmost",True)
+        win.attributes("-alpha",self.theme.overlay_alpha)
+        self.bar=tk.Label(win,borderwidth=0,padx=0,pady=0,bg=self.theme.bg,cursor="hand2")
+        self.bar.pack(fill="x")
+        self.bar.bind("<Motion>",self._over)
+        self.bar.bind("<Leave>",lambda _:self._paint(""))
+        self.bar.bind("<ButtonRelease-1>",self._click)
+        self.detail=tk.Label(win,justify="left",anchor="w",cursor="hand2",bd=0)
+        self.detail.bind("<ButtonRelease-1>",lambda _:reader.show())
+        win.bind("<Button-3>",lambda _:reader.dismiss_hud())
+        win.protocol("WM_DELETE_WINDOW",reader.dismiss_hud)
         win.update_idletasks()
-        self.handle = win32.get_hwnd(win)
+        self.handle=win32.get_hwnd(win)
         win32.make_tool_window(self.handle)
-        win32.set_capture(self.handle)
+        if not win32.set_capture(self.handle):
+            self.hide()
+            raise OSError("无法排除原位提示窗口。")
 
-    def display(self, area, title, detail=""):
-        if self.last == (area, title, detail):
+    def _paint(self,hover:str) -> None:
+        self.hover=hover
+        self.photo=ImageTk.PhotoImage(companion_image(self.row,self.theme,hover),master=self.bar)
+        self.bar.configure(image=self.photo)
+
+    def _over(self,event) -> None:
+        hover=self.row.hit(event.x,event.y)
+        if hover!=self.hover:
+            self._paint(hover)
+
+    def _click(self,event) -> None:
+        action=self.row.hit(event.x,event.y)
+        if action=="close":
+            self.reader.dismiss_hud()
+        elif action:
+            self.reader.show()
+
+    def display(self,area:tuple,title:str,detail:str="") -> None:
+        scale=dpi_scale(self.reader.root)
+        t=self.theme=tokens(self.reader.theme)
+        state=(area,title,detail,t.name,scale)
+        if self.last==state:
             return
         if not self.win:
             self._create()
-        self.title.configure(text=title)
+        self.row=companion_layout(title,t,scale)
+        width,height=self.row.size
+        self._paint("")
+        win=self.win
+        win.configure(bg=t.bg)
         if detail:
-            self.detail.configure(text=detail)
-            self.detail.pack(fill="x", padx=7, pady=(0, 7))
+            pad=px(t.space.lg,scale)
+            self.detail.configure(text=detail,wraplength=width-2*pad,fg=t.ink,bg=t.bg,
+                                  font=tk_font(t.type.small,scale=scale))
+            self.detail.pack(fill="x",padx=pad,pady=(0,pad))
         else:
             self.detail.pack_forget()
-        win = self.win
         win.update_idletasks()
-        width = max(252, win.winfo_reqwidth())
-        height = win.winfo_reqheight()
-        x, y = position(area, width, height)
+        height=win.winfo_reqheight()
+        x,y=position(area,width,height)
         win.geometry(f"{width}x{height}+{max(0,x)}+{max(0,y)}")
         win.update_idletasks()
         win.deiconify()
-        hwnd = self.handle
-        win32.round_region(hwnd, width, height, 26)
-        if not win32.place(hwnd, x, y, width, height):
-            raise OSError("Unable to place the annotation companion")
-        win32.set_capture(hwnd)
-        self.last = area, title, detail
+        # Preserve the full pill ends even when a readable detail area is expanded.
+        win32.round_region(self.handle,width,height,self.row.height)
+        if not win32.place(self.handle,x,y,width,height) or not win32.set_capture(self.handle):
+            self.hide()
+            raise OSError("无法安全显示原位提示。")
+        self.last=state

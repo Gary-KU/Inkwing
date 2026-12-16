@@ -89,6 +89,25 @@ class ModelTests(unittest.TestCase):
         self.assertFalse(models.hud_enabled((engine.LOCAL_URL, service[1], ""), service[1]))
         self.assertFalse(models.hud_enabled(None, "gpt-6.2-sol"))
 
+    @patch.object(models, "hud_enabled", return_value=False)
+    def test_toolbar_model_switch_stays_on_endpoint_and_rechecks_hud(self, consent):
+        window = MagicMock()
+        window.settings = None
+        window.service = (engine.DEEP_URL, "deepseek-flash", "fake")
+        window.model_name, window.effort = "deepseek-flash", "none"
+        controller = CodeReaderController(window)
+        window.sync_hud.side_effect = controller.sync_hud
+        controller.hud_enabled = True
+        controller.notes_cache[b"previous"] = {}
+        controller.select_model("deepseek-v4-pro")
+        self.assertEqual(window.service, (engine.DEEP_URL, "deepseek-v4-pro", "fake"))
+        self.assertEqual(window.model_name, "deepseek-v4-pro")
+        self.assertFalse(controller.hud_enabled)
+        self.assertFalse(controller.notes_cache)
+        controller.select_model("qwen-plus")
+        self.assertEqual(window.model_name, "deepseek-v4-pro")
+        consent.assert_called_once_with(window.service, "deepseek-v4-pro")
+
     def test_provider_options(self):
         deep = engine.options(engine.DEEP_URL, "deepseek-flash", "max")
         self.assertEqual(deep["thinking"], {"type": "enabled"})

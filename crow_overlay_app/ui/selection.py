@@ -3,9 +3,7 @@
 from crow_overlay_app.platform import shortcut as crow_shortcut
 from crow_overlay_app.platform import win32
 from crow_overlay_app.ui import layout as geo
-from crow_overlay_app.ui.toolbar_art import (
-    BAR_WIDTH,
-)
+from crow_overlay_app.ui.theme import WHITE,px
 
 
 class SelectionController:
@@ -107,7 +105,7 @@ class SelectionController:
             h, self.desktop_left, self.desktop_top, self.desktop_width, self.desktop_height
         )
         self.selection_canvas.focus_force()
-        self.position((win32.primary_width() - BAR_WIDTH) // 2, 38)
+        self.position((win32.primary_width() - self.tool_layout(compact=False).width) // 2, 38)
         self.paint()
         hint_hwnd = win32.get_hwnd(self.bar)
         win32.click_through(hint_hwnd)
@@ -119,7 +117,7 @@ class SelectionController:
             return
         if (
             self.inside(self.bar, e.x_root, e.y_root)
-            and e.x_root - win32.window_rect(self.bar)[0] >= 509
+            and self.tool_at(e.x_root-win32.window_rect(self.bar)[0], e.y_root-win32.window_rect(self.bar)[1])=="close"
         ):
             self.stop()
             return
@@ -136,9 +134,9 @@ class SelectionController:
             self.anchor[1] - self.desktop_top,
             e.x_root - self.desktop_left,
             e.y_root - self.desktop_top,
-            outline="#00ffcb",
-            fill="white",
-            width=5,
+            outline=self.tokens.mark,
+            fill=WHITE,
+            width=px(3,self.tool_scale),
         )
 
     def up(self, e):
@@ -155,7 +153,7 @@ class SelectionController:
             if self.selection_canvas.grab_current() == self.selection_canvas:
                 self.selection_canvas.grab_release()
             self.selection_canvas.delete("all")
-            self.position((win32.primary_width() - BAR_WIDTH) // 2, 38)
+            self.position((win32.primary_width() - self.tool_layout(compact=False).width) // 2, 38)
             self.raise_picker()
             return
         self.start((min(a, x), min(b, y), max(a, x), max(b, y)))

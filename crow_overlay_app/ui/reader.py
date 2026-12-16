@@ -13,11 +13,26 @@ from crow_overlay_app.code_reader.controller import CodeReaderController
 from crow_overlay_app.ui.editor import CodeEditorPane
 from crow_overlay_app.ui.reader_selection import CodeSelection
 from crow_overlay_app.ui.menu import Menu
-from crow_overlay_app.ui.controls import Button, Opacity, surface, titlebar
+from crow_overlay_app.ui.controls import Button, Opacity, Segmented, surface, retint
+from crow_overlay_app.ui.appearance import watch_theme
+from crow_overlay_app.config.providers import PRESETS
 from crow_overlay_app.ui.models import Settings
 from crow_overlay_app.ui.inline import Inline, grab_region
 from crow_overlay_app.ui.hud import Companion
-from crow_overlay_app.ui.theme import THEMES, theme_name, save_theme, palette
+from crow_overlay_app.ui.theme import (
+    SYMBOL_FAMILY,
+    THEMES,
+    theme_name,
+    save_theme,
+    palette,
+    tokens,
+    tk_font,
+    dpi_scale,
+    px,
+    font,
+)
+
+VIEWS = ("源代码", "中文注释")
 
 SAMPLE = """static int read_sensor(int *value) {
     if (value == NULL)
@@ -53,21 +68,25 @@ class CodeReaderWindow:
         self.service, self.model_name, self.effort = self.controller.load_profile()
         self.shortcut_since = time.monotonic()
         self.last_key = None
-        self.theme = theme_name()
-        self.last_theme_check = time.monotonic()
-        self.alpha = tk.IntVar(value=95 if self.theme == THEMES[0] else 98)
+        self._set_palette(theme_name())
+        self.scale = dpi_scale(root)
+        self.alpha = tk.IntVar(root, value=self.t.reader_alpha)
         root.title("小乌鸦  ·  代码解读")
         icon = ICON
         if icon.exists():
             root.iconbitmap(str(icon))
-        root.geometry("888x654")
-        root.minsize(795, 525)
+        left, top, right, bottom = win32.work_area(0, 0)
+        width = min(self.size(968), right - left - self.size(24))
+        height = min(self.size(680), bottom - top - self.size(62))
+        root.geometry(f"{width}x{height}")
+        root.minsize(min(self.size(864), width), min(self.size(480), height))
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<Escape>", self.escape)
         root.bind("<Map>", self.exclude)
         self.build_reader()
         self.editor.replace(SAMPLE)
         self.editor.finish(DEMO, demo=True)
+        self.theme_watch = watch_theme(self.root, self.switch_theme, self.theme)
         self.controller.start()
 
     def set_status(self, text: str) -> None:
@@ -86,6 +105,7 @@ class CodeReaderWindow:
 
     def sync_hud(self) -> None:
         self.controller.sync_hud()
+        self.model_btn.configure(text=self._model_label())
 
     def set_hud_switch(self, enabled: bool) -> None:
         self.hud_button.configure(switch=enabled, fg=self.ink if enabled else self.mute)
@@ -101,102 +121,232 @@ class CodeReaderWindow:
     def view(self, use_notes: bool) -> None:
         self.editor.view(use_notes)
 
-    def check_theme(self) -> None:
-        if time.monotonic() - self.last_theme_check > 1.1 and self.root.state() != "withdrawn":
-            self.last_theme_check = time.monotonic()
-            self.switch_theme(theme_name())
+    def _menu(self, button, rows) -> None:
+        self.theme_menu.open(
+            rows,
+            self.theme,
+            button.winfo_rootx(),
+            button.winfo_rooty() + button.winfo_height() + self.size(self.t.space.xs),
+        )
 
-    def appearance_menu(self):
+    def appearance_menu(self) -> None:
         rows = [
             dict(
                 kind="radio",
-                label=n,
-                selected=n == self.theme,
-                command=lambda n=n: self.switch_theme(n, save=True),
+                label=name,
+                selected=name == self.theme,
+                command=lambda name=name: self.switch_theme(name, save=True),
             )
-            for n in THEMES
+            for name in THEMES
         ]
-        button = self.theme_button
-        self.theme_menu.open(
-            rows, self.theme, button.winfo_rootx(), button.winfo_rooty() + button.winfo_height() + 5
-        )
+        self._menu(self.theme_button, rows)
 
-    def switch_theme(self, name, save=False):
-        if (
-            name == self.theme
-            or self.settings
-            or self.controller.selection
-            or self.controller.job
-            or self.controller.hud_pending
-            or self.controller.capture_timer
-            or self.companion.win
-        ):
+    def model_menu(self) -> None:
+        if self.settings:
+            self.show()
+            return
+        models = self.controller.available_models()
+        rows = [
+            dict(
+                kind="radio",
+                label=name,
+                selected=name == self.model_name,
+                command=lambda name=name: self.controller.select_model(name),
+            )
+            for name in models
+            if name
+        ]
+        if rows:
+            rows.append(dict(kind="separator"))
+        rows.extend(
+            [
+                dict(
+                    kind="command",
+                    label="切换提供商",
+                    children=lambda: [
+                        dict(
+                            kind="command",
+                            label=provider,
+                            command=lambda name=provider: self.configure_service(name),
+                        )
+                        for provider in PRESETS
+                    ],
+                ),
+                dict(kind="command", label="模型设置…", command=self.configure_service),
+            ]
+        )
+        self._menu(self.model_btn, rows)
+
+    def switch_theme(self, name: str, save: bool = False) -> None:
+        """Retint in place so Tk preserves text, selections, undo history and focus."""
+        if tokens(name).name == self.theme:
             return
         if save:
             try:
                 save_theme(name)
             except OSError:
-                self.status.configure(text="无法保存外观设置。")
+                self.set_status("无法保存外观设置。")
                 return
-        source, result, demo = self.editor.text(), self.editor.result, self.editor.demo
-        capture, viewing = self.controller.capture_info, self.viewing
-        caret = self.editor.source.index("insert")
-        offset = self.editor.box.yview()[0]
-        self.editor.dispose()
-        self.shell.destroy()
-        self.theme = name
-        self.build_reader()
-        self.editor.replace(source, capture)
-        if result:
-            self.editor.finish(result, demo=demo)
-            if not viewing:
-                self.editor.view(False)
-        self.editor.source.mark_set("insert", caret)
-        self.editor.box.yview_moveto(offset)
-        self.sync_key(force=True)
+        self.theme_menu.close()
+        self._set_palette(name)
+        t = self.t
+        for widget in (self.root, self.shell, self.header, self.left, self.right, self.footer):
+            widget.configure(bg=t.bg)
+        self.title.configure(bg=t.bg, fg=t.ink)
+        self.logo.configure(bg=t.bg)
+        self.tabs.set_theme(self.theme)
+        for widget in self.tool_buttons:
+            widget.configure(theme=self.theme, bg=t.bg, fg=t.ink, hover=t.hover, dim=t.mute)
+        self.model_btn.configure(theme=self.theme, bg=t.well, fg=t.ink, hover=t.hover, dim=t.mute)
+        self.hud_button.configure(
+            theme=self.theme,
+            bg=t.bg,
+            fg=t.ink if self.controller.hud_enabled else t.mute,
+            hover=t.hover,
+            dim=t.mute,
+        )
+        self.key_btn.configure(
+            theme=self.theme,
+            bg=t.bg,
+            fg=t.ink if self.last_key and self.last_key[1] else t.mute,
+            hover=t.hover,
+            dim=t.mute,
+        )
+        self.project.configure(
+            theme=self.theme, bg=t.primary, fg=t.on_primary, hover=t.pressed, dim=t.mute
+        )
+        self.action.configure(
+            theme=self.theme,
+            bg=t.paper if self.viewing else t.primary,
+            fg=t.accent if self.viewing else t.on_primary,
+            hover=t.hover if self.viewing else t.pressed,
+            dim=t.mute,
+        )
+        self.status.configure(bg=t.bg, fg=t.mute)
+        self.opacity_label.configure(bg=t.bg, fg=t.mute)
+        self.opacity_scale.set_theme(t.primary, t.line)
+        retint(self.notice, t.hint, specular=t.specular)
+        self.summary_icon.configure(bg=t.hint, fg=t.summary_icon)
+        self.summary.configure(bg=t.hint, fg=t.ink)
+        self.meta.configure(bg=t.hint, fg=t.mute)
+        self.editor.retint()
+        win32.titlebar(self.root, t.dark, t.bg)
 
-    def build_reader(self) -> None:
-        self.shell = root = tk.Frame(self.root)
-        self.shell.pack(fill="both", expand=True)
-        icon = ICON
-        self.dark, soft = self.theme == THEMES[1], self.theme == THEMES[2]
-        for attr, color in palette(self.theme).items():
-            setattr(self, attr, color)
-        self.pressed = ("#1050c8", "#89efb7", "#0f5437")[THEMES.index(self.theme)]
-        self.frost = ("#ffffff", self.line, "#f7ebdb")[THEMES.index(self.theme)]
-        self.root.configure(bg=self.bg)
-        root.configure(bg=self.bg)
-        header = tk.Frame(root, bg=self.bg)
-        header.pack(fill="x", padx=22, pady=(15, 13))
-        if icon.exists():
-            self.mark = ImageTk.PhotoImage(
-                Image.open(icon).resize((32, 32), Image.Resampling.LANCZOS)
-            )
-            tk.Label(header, image=self.mark, bg=self.bg, bd=0).pack(side="left", padx=(0, 10))
-        self.label(header, "代码解读", self.ink, 21, True).pack(side="left")
-        self.theme_button = self.button(
-            header, self.theme, self.appearance_menu, icon="appearance", pad=11
-        )
-        self.theme_button.pack_configure(padx=(15, 0))
-        self.theme_button.configure(fg=self.accent, bg=self.paper)
+    def _set_palette(self, name: str) -> None:
+        self.t = tokens(name)
+        self.theme, self.dark = self.t.name, self.t.dark
+        # Settings and the HUD use the same colors as their host window.
+        for attribute, color in palette(self.theme).items():
+            setattr(self, attribute, color)
+
+    def size(self, value: float) -> int:
+        return px(value, self.scale)
+
+    def _switch_view(self, value: str) -> None:
+        if self.controller.job or (value == VIEWS[1] and not self.editor.result):
+            self.tabs.set(VIEWS[int(self.viewing)])
+            if not self.controller.job:
+                self.set_status("点击「生成注释」后可查看中文注释。")
+            return
+        self.editor.view(value == VIEWS[1])
+
+    def _model_label(self) -> str:
+        # Keep the center control fixed even for long custom model IDs.
+        name = self.model_name[:28]
+        face = font(self.t.type.body)
+        while (
+            len(name) > 1 and face.getlength(name + ("…" if name != self.model_name else "")) > 112
+        ):
+            name = name[:-1]
+        return (name + "…" if name != self.model_name else name) + "  ∨"
+
+    def _hint(self, button, caption) -> None:
+        """Show the purpose of icon-only actions on pointer or keyboard focus."""
+
+        def enter(event):
+            if self.controller.job or button.disabled:
+                return
+            self._prior_status = self.status["text"]
+            self._shown_hint = caption
+            self.set_status(caption)
+
+        def leave(event):
+            if self.status["text"] == caption and getattr(self, "_shown_hint", None) == caption:
+                self.set_status(self._prior_status)
+            self._shown_hint = None
+
+        for event in ("<Enter>", "<FocusIn>"):
+            button.bind(event, enter, add="+")
+        for event in ("<Leave>", "<FocusOut>"):
+            button.bind(event, leave, add="+")
+
+    def _toolbar(self) -> None:
+        t, space = self.t, self.t.space
+        self.header = tk.Frame(self.shell, bg=t.bg)
+        self.header.pack(fill="x", padx=self.size(space.lg), pady=self.size(space.md))
+        for column in (0, 2):
+            self.header.columnconfigure(column, weight=1, uniform="wing")
+        self.left = tk.Frame(self.header, bg=t.bg)
+        self.left.grid(row=0, column=0, sticky="w")
+        self.logo = tk.Label(self.left, bg=t.bg, bd=0)
+        if ICON.exists():
+            side = self.size(t.size.segment_height)
+            with Image.open(ICON) as icon:
+                self.mark = ImageTk.PhotoImage(icon.resize((side, side), Image.Resampling.LANCZOS))
+            self.logo.configure(image=self.mark)
+            self.logo.pack(side="left", padx=(0, self.size(space.sm)))
+        self.title = self.label(self.left, "代码解读", t.ink, t.type.code, True)
+        self.title.pack(side="left", padx=(0, self.size(space.sm)))
         self.model_btn = self.button(
-            header, "模型设置", self.configure_service, "right", icon="tune", plain=True
+            self.left, self._model_label(), self.model_menu, icon="model", pad=space.sm, pill=True
         )
-        self.model_btn.configure(fg=self.ink)
-        tk.Frame(header, width=1, height=19, bg=self.line).pack(side="right", padx=9)
+        self._hint(self.model_btn, "切换模型或打开模型设置")
+        self.tabs = Segmented(
+            self.header,
+            VIEWS,
+            VIEWS[0],
+            self._switch_view,
+            self.theme,
+            width=174,
+            height=t.size.segment_height,
+        )
+        self.tabs.grid(row=0, column=1, padx=self.size(space.md))
+        self.right = tk.Frame(self.header, bg=t.bg)
+        self.right.grid(row=0, column=2, sticky="e")
+        self.tool_buttons = []
+        tools = (
+            ("crop", "框选代码", self.controller.capture),
+            ("paste", "粘贴代码", lambda: self.editor.paste()),
+            ("copy", "复制当前文本", lambda: self.editor.copy_text()),
+            ("clear", "清空代码", lambda: self.editor.clear()),
+        )
+        for icon, caption, command in tools:
+            button = self.button(
+                self.right,
+                "",
+                command,
+                icon=icon,
+                plain=True,
+                pad=space.sm,
+                min_width=t.size.button_height,
+            )
+            button.configure(fg=t.ink)
+            self._hint(button, caption)
+            self.tool_buttons.append(button)
+        self.capture_button, self.paste_button, self.copy, self.clear_button = self.tool_buttons
         self.hud_button = self.button(
-            header, "原位提示", self.controller.toggle_hud, "right", plain=True, pad=10
+            self.right, "原位提示", self.controller.toggle_hud, plain=True, pad=space.sm
         )
         self.sync_hud()
-        self.key_btn = self.button(
-            header, "Alt + C", self.toggle_key, "right", plain=True, pad=9, min_width=111
+
+    def _footer(self) -> None:
+        t, space = self.t, self.t.space
+        self.footer = tk.Frame(self.shell, bg=t.bg)
+        self.footer.pack(
+            side="bottom", fill="x", padx=self.size(space.lg), pady=self.size(space.md)
         )
-        self.key_btn.configure(switch=False)
-        tk.Frame(root, height=1, bg=self.frost).pack(fill="x")
-        self.footer = tk.Frame(root, bg=self.bg)
-        self.footer.pack(side="bottom", fill="x", padx=22, pady=(15, 17))
         self.action = self.button(
-            self.footer, "生成注释", self.controller.generate, "right", icon="spark", min_width=118
+            self.footer, "生成注释", self.controller.generate, "right", icon="spark", min_width=112
         )
         self.project = self.button(
             self.footer,
@@ -207,70 +357,80 @@ class CodeReaderWindow:
             primary=True,
         )
         self.project.pack_forget()
-        self.opacity_label = self.label(self.footer, "", self.ink, 14)
-        self.opacity_label.pack(side="left", padx=(0, 8))
-        self.opacity_scale = Opacity(self.footer, self.alpha, self.opacity, self.primary, self.line)
-        self.opacity_scale.pack(side="left", padx=(0, 15))
-        tk.Frame(self.footer, width=1, height=16, bg=self.line).pack(side="left", padx=(0, 15))
-        self.status = self.label(self.footer, "", self.mute, 13)
-        self.status.configure(justify="left", anchor="w", wraplength=355)
-        self.status.pack(fill="x", expand=True, side="left")
+        self.theme_button = self.button(
+            self.footer,
+            "",
+            self.appearance_menu,
+            plain=True,
+            icon="appearance",
+            pad=space.sm,
+            min_width=t.size.button_height,
+        )
+        self.theme_button.configure(fg=t.ink)
+        self.tool_buttons.append(self.theme_button)
+        self._hint(self.theme_button, "切换外观")
+        self.opacity_label = self.label(self.footer, "", t.mute, t.type.small)
+        self.opacity_label.pack(side="left", padx=(self.size(space.xs), self.size(space.sm)))
+        self.opacity_scale = Opacity(self.footer, self.alpha, self.opacity, t.primary, t.line)
+        self.opacity_scale.pack(side="left", padx=(0, self.size(space.sm)))
+        self.key_btn = self.button(
+            self.footer, "Alt + C", self.toggle_key, plain=True, pad=space.sm, min_width=108
+        )
+        self.key_btn.configure(switch=False)
+        self.status = self.label(self.footer, "", t.mute, t.type.small)
+        self.status.configure(anchor="w", justify="left", wraplength=self.size(325))
+        self.status.pack(side="left", fill="x", expand=True, padx=self.size(space.sm))
         self.status.bind(
-            "<Configure>", lambda e: self.status.configure(wraplength=max(135, e.width - 6))
+            "<Configure>",
+            lambda e: self.status.configure(
+                wraplength=max(self.size(110), e.width - self.size(space.xs))
+            ),
         )
-        bar = tk.Frame(root, bg=self.bg)
-        bar.pack(fill="x", padx=21, pady=(14, 12))
-        tabs = surface(bar, self.tile, radius=17 if soft else 11, side="left")
-        self.original = self.button(
-            tabs, "源代码", lambda: self.view(False), tab=True, min_width=99
-        )
-        self.annotated = self.button(
-            tabs, "中文注释", lambda: self.view(True), tab=True, min_width=103
-        )
-        self.copy = self.button(
-            bar, "复制", lambda: self.editor.copy_text(), "right", icon="copy", plain=True, pad=10
-        )
-        self.clear_button = self.button(
-            bar, "清空", lambda: self.editor.clear(), "right", icon="clear", plain=True, pad=10
-        )
-        tk.Frame(bar, width=1, height=18, bg=self.line).pack(side="right", padx=7)
-        self.paste_button = self.button(
-            bar, "粘贴", lambda: self.editor.paste(), "right", icon="paste", plain=True, pad=11
-        )
-        self.capture_button = self.button(
-            bar, "框选代码", self.controller.capture, "right", icon="crop", plain=True, pad=10
-        )
-        for button in (self.paste_button, self.capture_button, self.copy):
-            button.configure(fg=self.ink)
-        self.meta = self.label(bar, "", self.mute, 13)
-        self.meta.pack(side="left", padx=13)
+
+    def build_reader(self) -> None:
+        t, space = self.t, self.t.space
+        self.root.configure(bg=t.bg)
+        self.shell = tk.Frame(self.root, bg=t.bg)
+        self.shell.pack(fill="both", expand=True)
+        self._toolbar()
+        self._footer()
         self.notice = surface(
-            root,
-            self.hint,
-            radius=16 if soft else 12,
-            border=self.frost,
+            self.shell,
+            t.hint,
+            radius=t.radius.notice,
+            specular=t.specular,
             fill="x",
-            padx=20,
-            pady=(0, 12),
+            padx=self.size(space.lg),
+            pady=(0, self.size(space.md)),
         )
-        self.summary_icon = self.label(
-            self.notice, "✦", "#feb125" if soft else "#9465f7" if not self.dark else self.accent, 23
+        self.summary_icon = self.label(self.notice, "✦", t.summary_icon, t.type.title)
+        self.summary_icon.configure(
+            font=tk_font(t.type.title, scale=self.scale, family=SYMBOL_FAMILY)
         )
-        self.summary_icon.pack(side="left", padx=(12, 8))
-        self.summary = self.label(self.notice, "", self.ink, 16)
-        self.summary.configure(justify="left", anchor="w", wraplength=680, pady=9)
-        self.summary.pack(side="left", fill="x", expand=True, padx=(2, 10))
+        self.summary_icon.pack(side="left", padx=(self.size(space.md), self.size(space.sm)))
+        self.meta = self.label(self.notice, "", t.mute, t.type.caption)
+        self.meta.pack(side="right", padx=self.size(space.md))
+        self.summary = self.label(self.notice, "", t.ink, t.type.input)
+        self.summary.configure(
+            justify="left", anchor="w", wraplength=self.size(630), pady=self.size(space.sm)
+        )
+        self.summary.pack(side="left", fill="x", expand=True)
         self.summary.bind(
-            "<Configure>", lambda e: self.summary.configure(wraplength=max(200, e.width - 6))
+            "<Configure>",
+            lambda e: self.summary.configure(
+                wraplength=max(self.size(160), e.width - self.size(space.xs))
+            ),
         )
         self.editor = CodeEditorPane(self)
-        titlebar(self.root, self.dark, self.bg)
+        win32.titlebar(self.root, t.dark, t.bg)
 
-    def configure_service(self):
+    def configure_service(self, provider: str | None = None) -> None:
         if self.settings:
             self.show()
         elif not self.controller.job:
-            Settings(self)
+            dialog = Settings(self)
+            if provider:
+                dialog.choose(provider)
 
     def opacity(self, value):
         self.root.attributes("-alpha", int(value) / 100)
@@ -295,7 +455,9 @@ class CodeReaderWindow:
         plain=False,
         pad=14,
         min_width=0,
+        pill=False,
     ):
+        t = self.t
         color = self.primary if primary else parent["bg"] if plain else self.tile
         ink = self.on_primary if primary else self.mute if plain or tab else self.ink
         b = Button(
@@ -306,15 +468,17 @@ class CodeReaderWindow:
             ink=ink,
             dim=self.mute,
             icon=icon,
-            hover=self.pressed if primary else self.hover,
+            hover=t.pressed if primary else t.hover,
             pad=pad,
             min_width=min_width,
-            size=15 if tab else 14,
-            height=34 if tab else 37,
-            radius=18 if self.theme == THEMES[2] else 8 if self.dark else 10,
+            size=t.type.input if tab else t.type.body,
+            height=t.size.button_height,
+            radius=t.size.button_height // 2 if pill else t.radius.button,
+            theme=t,
+            icon_only=not text and bool(icon),
             bold=primary or tab,
         )
-        b.pack(side=side, padx=0 if tab or plain else 4)
+        b.pack(side=side, padx=0 if tab or plain else self.size(t.space.xs))
         return b
 
     def label(self, parent, text, fg, size, bold=False):
@@ -324,7 +488,7 @@ class CodeReaderWindow:
             fg=fg,
             bg=parent["bg"],
             bd=0,
-            font=("Microsoft YaHei UI", -size, "bold" if bold else "normal"),
+            font=tk_font(size, bold, scale=self.scale),
         )
 
     def busy(self, on):
@@ -335,13 +499,12 @@ class CodeReaderWindow:
             self.clear_button,
             self.project,
             self.editor.source,
-            self.original,
+            self.tabs,
             self.model_btn,
             self.hud_button,
             self.theme_button,
         ):
             w.configure(state=state)
-        self.annotated.configure(state="normal" if not on and self.editor.result else "disabled")
         self.action.configure(
             text="取消" if on else ("编辑源码" if self.viewing else "生成注释"),
             icon=None if on else ("back" if self.viewing else "spark"),
@@ -399,6 +562,7 @@ class CodeReaderWindow:
         return "break"
 
     def close(self) -> None:
+        self.theme_watch.close()
         self.theme_menu.close()
         self.editor.dispose()
         self.controller.close()

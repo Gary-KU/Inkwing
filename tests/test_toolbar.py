@@ -1,0 +1,87 @@
+"""Tool rendering, hit testing and hints must all refer to the same frame."""
+
+import unittest
+
+from PIL import ImageChops
+
+from crow_overlay_app.ui.projection import MODES, REPLACE
+from crow_overlay_app.ui.theme import THEMES
+from crow_overlay_app.ui.tool_layout import layout
+from crow_overlay_app.ui.toolbar import ToolbarController
+from crow_overlay_app.ui.toolbar_art import render, tooltip
+
+
+class ToolbarTests(unittest.TestCase):
+    def test_compact_tools_and_hints(self):
+        row = layout("run", compact=True)
+        self.assertEqual(row.size, (336, 40))
+        self.assertEqual(tuple(x.name for x in row.tools[:3]), MODES)
+        start = 0
+        for tool in row.tools:
+            self.assertEqual(tool.rect.left, start)
+            self.assertGreaterEqual(tool.rect.right - start, 32)
+            self.assertTrue(row.hint(tool.name))
+            start = tool.rect.right
+        self.assertEqual(start, row.width)
+        self.assertIn("已开启", row.hint("capture", capture=True))
+        self.assertIn("已关闭", row.hint("capture"))
+        self.assertIn("继续", row.hint("retry", live=True, paused=True))
+        self.assertIn("已复制", row.hint("copy", copied=True))
+        self.assertIn("正在翻译", row.hint("retry", waiting=True))
+
+    def test_current_frame_drives_half_open_hit_boxes(self):
+        controller = ToolbarController()
+        self.assertEqual(controller.tool_at(2, 2), "")
+        for scale in (0.9, 1.0, 1.25, 1.5, 2.0):
+            for phase, compact in (("idle", False), ("run", False), ("run", True)):
+                row = layout(phase, compact=compact, scale=scale)
+                controller._displayed_tools = row
+                self.assertEqual(controller.tool_at(-1, 0), "")
+                self.assertEqual(controller.tool_at(0, -1), "")
+                self.assertEqual(controller.tool_at(row.width, 0), "")
+                self.assertEqual(controller.tool_at(0, row.height), "")
+                for tool in row.tools:
+                    rect = tool.rect
+                    self.assertEqual(controller.tool_at(rect.left, rect.top), tool.name)
+                    self.assertEqual(controller.tool_at(rect.right - 1, rect.bottom - 1), tool.name)
+                    self.assertEqual(controller.tool_at(int(rect.center[0])), tool.name)
+                    self.assertNotEqual(controller.tool_at(rect.right, rect.top), tool.name)
+                self.assertEqual(render(row, THEMES[0]).size, row.size)
+        pick = layout("pick")
+        self.assertEqual(pick.hit(pick.width // 2), "")
+        self.assertEqual(pick.hit(pick.width - 5), "close")
+
+    def test_pager_gap_and_tooltip_follow_the_layout(self):
+        for scale in (1.0, 1.25, 2.0):
+            row = layout("run", compact=True, page_index=1, page_count=3, scale=scale)
+            self.assertEqual(row.hit(0), "prev")
+            gap = row.rect("next").right
+            self.assertEqual(row.hit(gap - 1), "next")
+            self.assertEqual(row.hit(gap), "")
+            self.assertEqual(row.hit(row.rect(REPLACE).left), REPLACE)
+            self.assertEqual(render(row, THEMES[1], mode=REPLACE).getpixel((gap + 2, 5))[3], 0)
+            tip = tooltip(row.hint("copy"), True, scale)
+            bar = (150, 120, 150 + row.width, 120 + row.height)
+            area = (0, 0, 1920, 1080)
+            x, y = row.tip_position("copy", tip.size, bar, area)
+            self.assertAlmostEqual(x + tip.width / 2, bar[0] + row.rect("copy").center[0], delta=1)
+            self.assertGreater(y, bar[3])
+            x, y = row.tip_position("copy", tip.size, bar, (0, 0, bar[2], bar[3] + 2))
+            self.assertLessEqual(y + tip.height, bar[1])
+
+    def test_hover_and_mode_artwork(self):
+        row = layout("run", compact=True)
+        for theme in THEMES:
+            bars = [render(row, theme, mode=mode) for mode in MODES]
+            self.assertEqual(len({bar.tobytes() for bar in bars}), len(MODES))
+            self.assertTrue(all(bar.size == row.size for bar in bars))
+            self.assertTrue(all(bar.getpixel((0, 0))[3] == 0 for bar in bars))
+            hover = render(row, theme, mode=REPLACE, hover="copy")
+            diff = ImageChops.difference(bars[0], hover).convert("RGB").getbbox()
+            self.assertIsNotNone(diff)
+            self.assertGreaterEqual(diff[0], row.rect("copy").left)
+            self.assertLessEqual(diff[2], row.rect("copy").right)
+
+
+if __name__ == "__main__":
+    unittest.main()

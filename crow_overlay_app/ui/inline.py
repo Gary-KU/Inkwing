@@ -2,7 +2,9 @@
 from crow_overlay_app.platform import win32
 from statistics import median
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageColor
+from crow_overlay_app.ui.theme import THEMES, tokens, font, ThemeTokens
+from crow_overlay_app.ui.drawing import AA, rounded
 
 draw_rgba = win32.draw_rgba
 grab_region = win32.grab_region
@@ -22,7 +24,10 @@ def surroundings(area, work):
 def frost_color(snapshot):
     sample = snapshot.convert("L")
     sample.thumbnail((96,96))
-    return (7,11,18,105) if median(sample.tobytes()) < 112 else (249,251,255,125)
+    dark=median(sample.tobytes()) < 112
+    palette=tokens(THEMES[int(dark)])
+    tint=palette.shadow if dark else palette.frost
+    return (*ImageColor.getrgb(tint),105 if dark else 125)
 
 
 class Focus:
@@ -79,54 +84,79 @@ def moved(before, after, boxes):
     return False
 
 
-def render(background, boxes, comments, prefix, opacity):
-    """Draw only on the empty part of a line, leaving original glyphs untouched."""
-    layer = Image.new("RGBA", background.size)
-    draw = ImageDraw.Draw(layer)
-    gray = background.convert("L")
+def _available_width(gray: Image.Image, left: int, y: int, height:int, size:int) -> tuple[int,bool]:
+    """Find the first obstruction across the entire pill, including its padding."""
+    band=gray.crop((left,y-height//2,min(left+size*40,gray.width),y-height//2+height))
+    if band.width<5:
+        return 0,False
+    base=median(band.crop((0,0,5,band.height)).tobytes())
+    pixels=band.load()
+    for col in range(band.width):
+        if any(abs(pixels[col,row]-base)>27 for row in range(band.height)):
+            return max(0,col-5),base<135
+    return band.width-5,base<135
+
+
+def _capsule(text:str,width:int,height:int,size:int,t:ThemeTokens,opacity:float) -> Image.Image:
+    """Draw a translucent local material, without blurring the code underneath."""
+    face=font(size*AA)
+    pad=max(4,round(size*.52))
+    limit=(width-2*pad)*AA
+    if face.getlength(text)>limit:
+        low,high=0,len(text)
+        while low<high:
+            mid=(low+high+1)//2
+            if face.getlength(text[:mid]+"…")<=limit:
+                low=mid
+            else:
+                high=mid-1
+        text=text[:low].rstrip()+"…"
+    width=min(width,round(face.getlength(text)/AA)+2*pad)
+    tile=Image.new("RGBA",(width*AA,height*AA))
+    draw=ImageDraw.Draw(tile)
+    right,bottom=tile.width-1,tile.height-1
+    radius=tile.height//2
+    rounded(draw,(0,0,right,bottom),radius,(*ImageColor.getrgb(t.note_bg),205))
+    draw.line((radius,AA//2,right-radius,AA//2),fill=(*ImageColor.getrgb(t.specular),230),width=AA)
+    left,top,_,base=face.getbbox(text)
+    draw.text((pad*AA-left,(tile.height-base-top)//2),text,fill=t.note,font=face)
+    tile=tile.resize((width,height),Image.Resampling.LANCZOS)
+    # Cap after resampling, including overshoot at an antialiased edge.
+    alpha=min(1.,max(0.,opacity))
+    tile.putalpha(tile.getchannel("A").point(lambda value: round(value*alpha)))
+    return tile
+
+
+def render(background:Image.Image,boxes:dict,comments:dict,prefix:str,opacity:float) -> tuple[Image.Image,int]:
+    """Fit native-size notes into empty space, aligned with physical OCR rows."""
+    layer=Image.new("RGBA",background.size)
     if not boxes:
-        return layer, 0
-    heights = [b-y for _, y, _, b in boxes.values()]
-    mids = sorted((y+b)//2 for _, y, _, b in boxes.values())
-    pitch = median([b-a for a, b in zip(mids, mids[1:]) if b-a > 6] or [24])
-    size = max(11, min(20, round(min(pitch*.74, median(heights)*1.04))))
-    font = ImageFont.truetype("msyh.ttc", size)
-    last = -100
-    count = 0
-    for n in sorted(comments):
-        if n not in boxes:
+        return layer,0
+    gray=background.convert("L")
+    heights=[b-y for _,y,_,b in boxes.values()]
+    mids=sorted((y+b)//2 for _,y,_,b in boxes.values())
+    pitch=median([b-a for a,b in zip(mids,mids[1:]) if b-a>6] or [max(24,median(heights)*1.35)])
+    size=max(10,min(40,round(min(pitch*.67,median(heights)*.94))))
+    height=max(size+2,min(round(pitch)-1,round(size*1.38)))
+    previous_bottom=-1
+    count=0
+    for line in sorted(comments):
+        if line not in boxes:
             continue
-        _, top, right, bottom = boxes[n]
-        y = (top+bottom)//2
-        if y-last < size or right+size*5 > background.width:
+        _,top,right,bottom=boxes[line]
+        y=(top+bottom)//2
+        left=right+max(9,size)
+        y0=y-height//2
+        if y0<0 or y0+height>gray.height or y0<=previous_bottom or left+size*5>gray.width:
             continue
-        # Test for existing characters, a split pane, or an editor minimap.
-        x = right + max(9, size)
-        band = gray.crop((x, max(0, y-size//2), min(x+560, gray.width), min(gray.height,y+size//2+1)))
-        base = median(band.getpixel((i, j)) for i in range(5) for j in range(band.height))
-        low, high = base-27, base+27
-        limit = band.width-5
-        for j in range(band.width):
-            if any(not low <= band.getpixel((j, k)) <= high for k in range(band.height)):
-                limit = j-5
-                break
-        if limit < size*5:
+        width,dark=_available_width(gray,left,y,height,size)
+        if width<size*5:
             continue
-        color = (135, 208, 174) if base < 135 else (26, 112, 84)
-        text = prefix + comments[n]
-        if font.getlength(text) > limit:
-            lo, hi = 0, len(text)
-            while lo < hi:
-                mid = (lo + hi + 1)//2
-                if font.getlength(text[:mid]+"…") <= limit:
-                    lo = mid
-                else:
-                    hi = mid-1
-            text = text[:lo]+"…"
-        draw.text((x, y), text, fill=(*color, round(opacity*255)), font=font, anchor="lm")
-        last = y
-        count += 1
-    return layer, count
+        tile=_capsule(prefix+comments[line],width,height,size,tokens(THEMES[int(dark)]),opacity)
+        layer.paste(tile,(left,y0))
+        previous_bottom=y0+height-1
+        count+=1
+    return layer,count
 
 
 class Inline:

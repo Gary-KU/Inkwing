@@ -2,6 +2,7 @@
 
 import tkinter as tk
 from crow_overlay_app.platform import win32, shortcut
+from crow_overlay_app.ui.theme import WHITE,dpi_scale,px,tk_font,tokens
 
 
 class CodeSelection:
@@ -9,6 +10,8 @@ class CodeSelection:
 
     def __init__(self, controller, ticket: int, auto: bool):
         self.root = controller.root
+        theme=tokens(controller.window.theme)
+        scale=dpi_scale(self.root)
         self.win = win = tk.Toplevel(self.root)
         switch = shortcut.captures
         win.withdraw()
@@ -16,7 +19,7 @@ class CodeSelection:
         win.attributes("-topmost", True)
         win.attributes("-alpha", 0.19 if auto else 0.35)
         x, y, w, h = win32.virtual_screen()
-        pad = tk.Canvas(win, bg="#102043", cursor="crosshair", highlightthickness=0)
+        pad = tk.Canvas(win, bg=theme.selector, cursor="crosshair", highlightthickness=0)
         pad.pack(fill="both", expand=True)
         win.geometry(f"{w}x{h}+0+0")
         win.deiconify()
@@ -26,14 +29,14 @@ class CodeSelection:
         win32.set_capture(hwnd)
         pad.create_text(
             win32.primary_width() // 2 - x,
-            47 - y,
-            fill="white",
+            px(47,scale) - y,
+            fill=WHITE,
             text=(
                 f"松手发送给 {controller.provider()}    ·    右键取消"
                 if auto
                 else "框选代码    ·    右键取消"
             ),
-            font=("Microsoft YaHei UI", -20, "bold"),
+            font=tk_font(theme.type.title,True,scale=scale),
         )
         self.anchor = None
 
@@ -48,7 +51,7 @@ class CodeSelection:
                 pad.delete("box")
                 a, b = self.anchor
                 pad.create_rectangle(
-                    a - x, b - y, e.x, e.y, outline="#00ffcb", width=4, fill="white", tags="box"
+                    a - x, b - y, e.x, e.y, outline=theme.mark, width=px(3,scale), fill=WHITE, tags="box"
                 )
 
         def up(e):

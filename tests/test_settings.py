@@ -59,6 +59,15 @@ class SettingsTests(TestCase):
         profiles.save_speed(providers.CODEX, "gpt-6.2-sol", "low")
         self.assertEqual(self.registry.SetValueEx.call_args.args[1], "Reasoning.Codex")
 
+    def test_legacy_theme_names_are_read_without_rewriting_the_registry(self):
+        for old, current in zip(("冰蓝玻璃", "深色编辑器", "奶油暖色"), theme.THEMES, strict=True):
+            self.registry.QueryValueEx.return_value = (old, self.registry.REG_SZ)
+            self.assertEqual(theme.theme_name(), current)
+            self.assertIs(theme.tokens(old), theme.tokens(current))
+        self.registry.SetValueEx.assert_not_called()
+        theme.save_theme("奶油暖色")
+        self.assertEqual(self.registry.SetValueEx.call_args.args[-1], "暖调纸感")
+
     def test_invalid_data_keeps_opt_ins_off_and_reads_never_create_keys(self):
         for malformed in ("[]", "{", "null", 1):
             self.registry.QueryValueEx.return_value = (malformed, self.registry.REG_SZ)

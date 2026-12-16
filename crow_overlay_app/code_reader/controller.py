@@ -13,7 +13,7 @@ from crow_overlay_app.code_reader import profiles
 from crow_overlay_app.code_reader.annotations import comment_format
 from crow_overlay_app.code_reader.engine import explain
 from crow_overlay_app.code_reader.quick import preview as quick_preview
-from crow_overlay_app.config.providers import CUSTOM, KEY_PROVIDERS
+from crow_overlay_app.config.providers import CUSTOM, KEY_PROVIDERS, PRESETS, levels
 from crow_overlay_app.platform import shortcut, win32
 
 if TYPE_CHECKING:
@@ -82,6 +82,31 @@ class CodeReaderController:
         if name == CUSTOM:
             return urlsplit(self.window.service[0]).hostname
         return name
+
+    def available_models(self) -> tuple[str, ...]:
+        """Offer presets only for the current endpoint, never sharing its credential."""
+        name = profiles.identify(self.window.service)
+        return tuple(dict.fromkeys((*PRESETS[name].models, self.window.model_name)))
+
+    def select_model(self, model: str) -> None:
+        """Switch this session only. A different model needs its own HUD opt-in."""
+        window = self.window
+        if self.job or window.settings or self.selection or self.capture_timer or self.hud_pending:
+            return
+        if model not in self.available_models() or model == window.model_name:
+            return
+        endpoint = ""
+        if window.service:
+            endpoint, _, key = window.service
+            window.service = (endpoint, model, key)
+        choices = levels(endpoint, model)
+        if window.effort not in choices:
+            window.effort = choices[0]
+        window.model_name = model
+        self.notes_cache.clear()
+        window.sync_hud()
+        window.view(window.viewing)
+        window.set_status(f"本次使用 {model}。")
 
     def toggle_hud(self):
         if self.job:
@@ -530,7 +555,6 @@ class CodeReaderController:
 
     def poll(self) -> None:
         """Process only messages for the current capture and task."""
-        self.window.check_theme()
         if self.capture_event and win32.signalled(self.capture_event):
             self.request_capture(shortcut.captures.current())
         # A second Alt+C toggles the picker off. A translation supersedes it

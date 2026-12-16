@@ -31,6 +31,9 @@ DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
 DWMWA_CAPTION_COLOR = 35
 DWMWCP_ROUND = 2
+DWMWA_SYSTEMBACKDROP_TYPE = 38
+DWMSBT_MAINWINDOW = 2
+DWMSBT_TRANSIENTWINDOW = 3
 WCA_ACCENT_POLICY = 19
 ACCENT_ENABLE_BLURBEHIND = 3
 MONITOR_DEFAULTTONEAREST = 2
@@ -133,7 +136,7 @@ signal = kernel_api("SetEvent", wt.BOOL, wt.HANDLE)
 close_handle = kernel_api("CloseHandle", wt.BOOL, wt.HANDLE)
 
 
-def create_event(name: str, initial: bool = False) -> tuple[int, bool]:
+def create_event(name: str | None, initial: bool = False) -> tuple[int, bool]:
     """Return an auto-reset event and its existing-instance flag."""
     handle = _create_event(None, False, initial, name)
     return handle, ct.get_last_error() == ERROR_ALREADY_EXISTS
@@ -290,11 +293,14 @@ def rounded_corners(hwnd: int) -> None:
     _attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)
 
 
-def titlebar(window: tk.Misc, dark: bool, color: str) -> None:
+def titlebar(window: tk.Misc, dark: bool, color: str, *, transient: bool = False) -> None:
+    """Request Win11 Mica or Acrylic. Unsupported attributes leave the Tk fill intact."""
     window.update_idletasks()
     hwnd = get_hwnd(window)
     _attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, int(dark))
     rounded_corners(hwnd)
+    backdrop = DWMSBT_TRANSIENTWINDOW if transient else DWMSBT_MAINWINDOW
+    _attribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, backdrop)
     _attribute(hwnd, DWMWA_CAPTION_COLOR, int.from_bytes(bytes.fromhex(color[1:]), "little"))
 
 

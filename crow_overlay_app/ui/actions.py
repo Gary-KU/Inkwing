@@ -48,7 +48,7 @@ class OverlayActions:
             messagebox.showerror("小乌鸦", "无法启动代码解读，请检查安装目录。", parent=self.bar)
 
     def click(self, e):
-        tool = self.tool_at(e.x)
+        tool = self.tool_at(e.x,e.y)
         if tool in pr.MODES:
             self.switch_view(tool)
         elif tool in ("prev", "next"):

@@ -13,42 +13,42 @@ from crow_overlay_app.platform import win32
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate.workers import OPTIONS
 from crow_overlay_app.ui import projection as pr
-from crow_overlay_app.ui.theme import THEMES
+from crow_overlay_app.ui.theme import px,tk_font,font
+from crow_overlay_app.ui.controls import Button,surface
 from crow_overlay_app.ui.toolbar_art import (
-    BAR_HEIGHT,
-    BAR_WIDTH,
-    CARD_GAP,
     card_icon,
 )
 
 
 class ResultCard:
     def build_card(self) -> None:
+        scale=self.tool_scale
+        t=self.tokens
         self.card = self.window()
         self.card.attributes("-transparentcolor", "")
         self.card.attributes("-alpha", 0.98)
         self.card_box = tk.Frame(self.card)
-        self.card_box.pack(fill="both", expand=True, padx=1, pady=1)
+        self.card_box.pack(fill="both", expand=True, padx=0, pady=(1,0))
         self.card_header = tk.Frame(self.card_box)
         self.card_header.pack(fill="x", padx=11, pady=(4, 3))
         self.title = tk.Label(
-            self.card_header, text="译文", font=("Microsoft YaHei UI", -14, "bold"), bd=0, padx=3
+            self.card_header, text="译文", font=tk_font(t.type.body, True, scale=scale), bd=0, padx=3
         )
         self.title.pack(side="left")
         self.divider = tk.Frame(self.card_box, height=1)
         self.divider.pack(fill="x", padx=15)
         self.preview = tk.Label(
-            self.card_box, font=("Microsoft YaHei UI", -13), anchor="w", bd=0, padx=11, pady=1
+            self.card_box, font=tk_font(t.type.small,scale=scale), anchor="w", bd=0, padx=11, pady=1
         )
         self.card_footer = tk.Frame(self.card_box)
         self.card_footer.pack(side="bottom", fill="x", padx=9, pady=(3, 4))
-        self.metric = tk.Label(self.card_footer, font=("Microsoft YaHei UI", -12))
+        self.metric = tk.Label(self.card_footer, font=tk_font(t.type.caption,scale=scale))
         self.metric.pack(side="right", padx=4)
         self.panel = tk.Frame(self.card_box)
         self.panel.pack(fill="both", expand=True, padx=10, pady=(5, 0))
         self.body = tk.Text(
             self.panel,
-            font=("Microsoft YaHei UI", -19, "bold"),
+            font=tk_font(t.type.summary,scale=scale),
             bd=0,
             highlightthickness=0,
             wrap="char",
@@ -93,7 +93,7 @@ class ResultCard:
             w = tk.Label(
                 self.card_footer,
                 text=text,
-                font=("Microsoft YaHei UI", -12),
+                font=tk_font(t.type.caption,scale=scale),
                 cursor="hand2",
                 padx=5,
                 pady=4,
@@ -131,21 +131,21 @@ class ResultCard:
     def clip_panel(self, e):
         if e.width < 2 or e.height < 2:
             return
-        d = 20 if self.appearance != THEMES[1] else 12
+        d = px(self.tokens.radius.button*2,self.tool_scale)
         if getattr(e.widget, "clip_size", None) == (e.width, e.height, d):
             return
         e.widget.clip_size = (e.width, e.height, d)
         win32.round_region(e.widget.winfo_id(), e.width, e.height, d)
 
     def round_card(self, w, h):
-        win32.round_region(win32.get_hwnd(self.card), w, h, 32)
+        win32.round_region(win32.get_hwnd(self.card), w, h, px(self.tokens.radius.card*2,self.tool_scale))
         win32.rounded_corners(win32.get_hwnd(self.card))
 
     def fade(self, n=0):
         if not self.card.winfo_ismapped():
             return
         self.card.attributes(
-            "-alpha", (0.76, 0.86, 0.94, 0.965 if self.appearance == THEMES[0] else 0.99)[n]
+            "-alpha", (0.76, 0.86, 0.94, self.tokens.overlay_alpha)[n]
         )
         if n < 3:
             self.root.after(22, self.fade, n + 1)
@@ -207,71 +207,68 @@ class ResultCard:
             return
         self.popup = tk.Toplevel(self.root)
         self.popup.title("小乌鸦  ·  本次翻译")
-        self.popup.geometry("480x390")
+        scale=self.tool_scale
+        t=self.tokens
+        self.popup.geometry(f"{px(480,scale)}x{px(390,scale)}")
+        win32.titlebar(self.popup,t.dark,t.bg,transient=True)
         self.popup.configure(bg=self.bg)
         self.popup.attributes("-topmost", True)
         head = tk.Frame(self.popup, bg=self.bg)
         head.pack(fill="x", padx=18, pady=14)
         tk.Label(
-            head, text="最近翻译", bg=self.bg, fg=self.fg, font=("Microsoft YaHei UI", 13, "bold")
+            head, text="最近翻译", bg=self.bg, fg=self.fg, font=tk_font(t.type.summary,True,scale=scale)
         ).pack(side="left")
-        tk.Button(
-            head,
-            text="清空",
-            command=lambda: (self.session.history.clear(), self.popup.destroy()),
-            relief="flat",
-            fg=self.accent,
-            bg=self.soft,
+        Button(
+            head, "清空", lambda: (self.session.history.clear(),self.popup.destroy()),
+            color=t.well,ink=t.danger,dim=t.mute,hover=t.danger_bg,theme=t,
+            height=30,pad=t.space.md,size=t.type.small,radius=t.radius.notice,
         ).pack(side="right")
-        items = list(self.session.history)
-        ls = tk.Listbox(
-            self.popup,
-            font=("Microsoft YaHei UI", 11),
-            bg=self.bg,
-            fg=self.fg,
-            selectbackground=self.soft,
-            selectforeground=self.fg,
-            highlightthickness=0,
-            bd=0,
-            activestyle="none",
-        )
-        ls.pack(fill="both", expand=True, padx=18)
+        items=list(self.session.history)
+        inset=px(t.space.lg,scale)
+        group=surface(self.popup,t.paper,t.radius.panel,specular=t.specular,
+                      fill="both",expand=True,padx=inset)
+        history_list=tk.Listbox(group,font=tk_font(t.type.body,scale=scale),
+            bg=t.paper,fg=t.ink,selectbackground=t.hint,selectforeground=t.accent,
+            highlightthickness=0,bd=0,activestyle="none",height=5)
+        history_list.pack(fill="both",expand=True,padx=px(t.space.sm,scale),pady=px(t.space.xs,scale))
         for _, v in items:
-            ls.insert("end", "  " + v.replace("\n", " ")[:48])
+            history_list.insert("end", "  " + v.replace("\n", " ")[:48])
+        original=surface(self.popup,t.well,t.radius.panel,specular=t.specular,
+                         fill="x",padx=inset,pady=px(t.space.sm,scale))
         preview = tk.Text(
-            self.popup,
+            original,
             height=6,
-            bg=self.plate,
-            fg=self.fg,
+            bg=t.well,
+            fg=t.ink,
             wrap="char",
-            font=("Microsoft YaHei UI", 10),
+            font=tk_font(t.type.small,scale=scale),
             relief="flat",
             padx=10,
             pady=6,
         )
-        preview.pack(fill="x", padx=18, pady=12)
+        preview.pack(fill="x",padx=px(t.space.xs,scale))
 
         def select(e=None):
             preview.config(state="normal")
             preview.delete("1.0", "end")
             preview.insert(
-                "1.0", "\n\n".join(items[ls.curselection()[0]]) if ls.curselection() else "暂无记录"
+                "1.0", "\n\n".join(items[history_list.curselection()[0]]) if history_list.curselection() else "暂无记录"
             )
             preview.config(state="disabled")
 
-        ls.bind("<<ListboxSelect>>", select)
-        ls.bind(
+        history_list.bind("<<ListboxSelect>>", select)
+        history_list.bind(
             "<Double-1>",
-            lambda e: self.copy_text(items[ls.curselection()[0]][1]) if ls.curselection() else None,
+            lambda e: self.copy_text(items[history_list.curselection()[0]][1]) if history_list.curselection() else None,
         )
         if items:
-            ls.selection_set(0)
+            history_list.selection_set(0)
         select()
         tk.Label(
             self.popup,
             text="双击复制译文   ·   仅保留最近 20 条，退出后清空",
             fg=self.muted,
-            bg=self.bg,
+            bg=self.bg,font=tk_font(t.type.caption,scale=scale),
         ).pack(pady=(0, 10))
         self.popup.bind("<Escape>", lambda e: self.popup.destroy())
 
@@ -280,23 +277,24 @@ class ResultCard:
         fill = self.soft if over or selected else self.bg
         color = self.accent if selected or over else self.fg
         if name == "close" and over:
-            color = "#b63748"
-            fill = "#ffe0e3"
-        w.photo = card_icon(name, color, fill)
+            color = self.tokens.danger
+            fill = self.tokens.danger_bg
+        w.photo = card_icon(name, color, fill,self.tool_scale)
         w.configure(image=w.photo, bg=fill)
 
     def draw_card(self, text, heading):
         if not self.session.region or not text:
             self.card.withdraw()
             return
-        size = 16
+        size = self.tokens.type.summary
+        scale=self.tool_scale
         area = self.workarea(self.session.region)
-        bar_w, bar_h = (pr.WIDTH, pr.HEIGHT) if self.session.compact else (BAR_WIDTH, BAR_HEIGHT)
+        bar_w, bar_h = self.tool_layout().size
         lines = text.splitlines()
-        f = pr.face(size)
+        f = font(px(size,scale))
         spans = [f.getlength(line[:256]) for line in lines]
-        width = max(bar_w, min(472, int(max(spans, default=0)) + 48))
-        count = sum(max(1, 1 + int(span / (width - 46))) for span in spans)
+        width = max(bar_w, min(px(self.tokens.size.card_width, scale), int(max(spans, default=0)) + px(48,scale)))
+        count = sum(max(1, 1 + int(span / (width - px(46,scale)))) for span in spans)
         source = (
             "  ".join(self.session.original.splitlines()).strip()
             if self.session.show
@@ -307,11 +305,11 @@ class ResultCard:
         )
         if source:
             source = source[:140]
-            if len(source) == 140 or pr.face(13).getlength(source) > width - 46:
+            if len(source) == 140 or font(px(self.tokens.type.small,scale)).getlength(source) > width - px(46,scale):
                 lo, hi = 0, len(source)
                 while lo < hi:
                     mid = (lo + hi + 1) // 2
-                    if pr.face(13).getlength(source[:mid] + "…") <= width - 46:
+                    if font(px(self.tokens.type.small,scale)).getlength(source[:mid] + "…") <= width - px(46,scale):
                         lo = mid
                     else:
                         hi = mid - 1
@@ -328,9 +326,10 @@ class ResultCard:
             self.buttons[1].pack(side="left", before=self.buttons[2], padx=2)
             for name in ("close", "copy"):
                 self.icon_buttons[name].pack(side="right", before=self.icon_buttons["pin"], padx=3)
-        height = min(248, 95 + (27 if source else 0) + count * 26)
+        limit=px(self.tokens.size.card_height,scale)
+        height = min(limit,px(95 + (27 if source else 0) + count * 26,scale))
         left, top = self.dock(
-            self.session.region, width, height + bar_h + CARD_GAP, area, center=self.session.compact
+            self.session.region, width, height + bar_h + self.card_gap, area, center=self.session.compact
         )
         self.place(self.bar, left + (width - bar_w) // 2, top, bar_w, bar_h)
         self.apply_capture(self.bar)
@@ -348,16 +347,16 @@ class ResultCard:
             else heading
         )
         self.metric.configure(
-            text=self.notice or ("滚动查看" if height >= 248 else f"{self.session.elapsed:.2f} s")
+            text=self.notice or ("滚动查看" if height >= limit else f"{self.session.elapsed:.2f} s")
         )
-        self.body.configure(state="normal", font=("Microsoft YaHei UI", -size))
+        self.body.configure(state="normal", font=tk_font(size,scale=scale))
         self.body.delete("1.0", "end")
         self.body.insert("1.0", text)
         self.body.configure(state="disabled")
         fresh = not self.card.winfo_ismapped()
         if fresh:
             self.card.attributes("-alpha", 0.76)
-        self.place(self.card, left, win32.window_rect(self.bar)[3] + CARD_GAP, width, height)
+        self.place(self.card, left, win32.window_rect(self.bar)[3] + self.card_gap, width, height)
         self.round_card(width, height)
         self.apply_capture(self.card)
         self.card.lift()

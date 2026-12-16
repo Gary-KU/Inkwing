@@ -15,7 +15,6 @@ from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool
 from crow_overlay_app.ui import projection as pr
 from crow_overlay_app.ui.overlay import OverlayController, OverlayPolicy
-from crow_overlay_app.ui.toolbar_art import CARD_GAP
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 
@@ -80,7 +79,7 @@ class SmokeOverlay(OverlayController):
     def verify(self, txt, note):
         print(self.stage, ascii(txt), ascii(note), flush=True)
         if self.stage == 0 and txt == "早上好":
-            assert win32.window_rect(self.card)[1] - win32.window_rect(self.bar)[3] == CARD_GAP
+            assert win32.window_rect(self.card)[1] - win32.window_rect(self.bar)[3] == self.card_gap
             print(
                 "card gap",
                 win32.window_rect(self.card)[1] - win32.window_rect(self.bar)[3],
@@ -89,7 +88,7 @@ class SmokeOverlay(OverlayController):
             assert (
                 not self.overlay.winfo_ismapped()
                 and win32.window_rect(self.bar)[1] >= 290
-                and win32.window_rect(self.card)[1] == win32.window_rect(self.bar)[3] + CARD_GAP
+                and win32.window_rect(self.card)[1] == win32.window_rect(self.bar)[3] + self.card_gap
             )
             self.switch_view(pr.REPLACE)
             assert (
@@ -137,10 +136,10 @@ class SmokeOverlay(OverlayController):
                 and not self.overlay.winfo_ismapped()
             )
             assert (
-                win32.window_rect(self.bar)[2] - win32.window_rect(self.bar)[0] == pr.WIDTH
-                and win32.window_rect(self.bar)[3] - win32.window_rect(self.bar)[1] == pr.HEIGHT
+                win32.window_rect(self.bar)[2] - win32.window_rect(self.bar)[0] == self.tool_layout().width
+                and win32.window_rect(self.bar)[3] - win32.window_rect(self.bar)[1] == self.tool_layout().height
             )
-            assert self.tool_at(22) == pr.REPLACE and self.tool_at(pr.WIDTH - 15) == "close"
+            assert self.tool_at(22) == pr.REPLACE and self.tool_at(self.tool_layout().width - 15) == "close"
             self.root.update_idletasks()
             print("sizes", self.body.winfo_height(), self.card_footer.winfo_height(), flush=True)
             assert self.body.winfo_height() > 25 and self.card_footer.winfo_height() > 15
@@ -239,6 +238,13 @@ def main() -> int:
         return check_ocr(translator)
     win32.enable_dpi_awareness()
     root = tk.Tk()
+    # Tk normally logs callback failures and continues. A smoke run must fail.
+    errors=[]
+    def failed(kind,error,traceback):
+        errors.append(error)
+        sys.excepthook(kind,error,traceback)
+        root.quit()
+    root.report_callback_exception=failed
     root.withdraw()
     captures = crow_shortcut.CaptureSwitch("Local\\CrowOverlayVerify" + str(os.getpid()))
     try:
@@ -253,7 +259,7 @@ def main() -> int:
         )
         app.demo()
         app.run()
-        return 0 if app.stage == 2 else 1
+        return 0 if app.stage == 2 and not errors else 1
     finally:
         captures.close()
 

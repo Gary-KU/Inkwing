@@ -28,7 +28,8 @@ from crow_overlay_app.ui.card import ResultCard
 from crow_overlay_app.ui.menu import Menu
 from crow_overlay_app.ui.selection import SelectionController
 from crow_overlay_app.ui.toolbar import ToolbarController
-from crow_overlay_app.ui.toolbar_art import BAR_HEIGHT, BAR_WIDTH
+from crow_overlay_app.ui.appearance import watch_theme
+from crow_overlay_app.ui.theme import tokens,theme_name,px
 from crow_overlay_app.ui.windows import OverlayWindows
 
 
@@ -74,6 +75,8 @@ class OverlayController(
         self.hint = ""
         self.popup = None
         self.appearance = None
+        self.tokens=tokens(theme_name())
+        self.theme_watch=None
         self.menu = Menu(self.root)
         self.build_windows()
         self.build_card()
@@ -108,10 +111,23 @@ class OverlayController(
             else:
                 self.bar.withdraw()
 
+    def refresh_appearance(self, name:str) -> None:
+        if self.appearance==name:
+            return
+        if self.dragging or self.session.phase=="pick":
+            self.root.after(200,lambda:self.refresh_appearance(theme_name()))
+            return
+        self.apply_theme(name)
+
+    @property
+    def card_gap(self) -> int:
+        return px(self.tokens.size.card_gap,self.tool_scale)
+
     def run(self, signal: StartupSignal | None = None) -> int:
         """Own all Tk callbacks and release desktop resources even on startup failure."""
         try:
-            self.theme()
+            self.apply_theme(self.tokens.name)
+            self.theme_watch=watch_theme(self.root,self.refresh_appearance,self.appearance)
             self.interaction()
             if signal is not None:
                 self.hotkeys = HotkeyCoordinator(self.captures, self.keys)
@@ -132,12 +148,17 @@ class OverlayController(
             self.root.mainloop()
             return 0
         finally:
+            if self.theme_watch:
+                self.theme_watch.close()
             self.scroll_lock.close()
             self.quiet()
             if self.hotkeys:
                 self.hotkeys.close()
             self.workers.close()
             self.captures.release()
+            # The app owns the Tcl interpreter. Drop delayed UI work before teardown.
+            for timer in self.root.tk.splitlist(self.root.tk.call("after", "info")):
+                self.root.tk.call("after", "cancel", timer)
             self.root.destroy()
 
     def scan(self, token):
@@ -303,8 +324,7 @@ class OverlayController(
                     self.position(
                         *self.dock(
                             self.session.region,
-                            BAR_WIDTH,
-                            BAR_HEIGHT,
+                            *self.tool_layout(compact=False).size,
                             self.workarea(self.session.region),
                         )
                     )

@@ -8,22 +8,21 @@ from crow_overlay_app.platform import focus, win32
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.ui import layout as geo
 from crow_overlay_app.ui import projection as pr
-from crow_overlay_app.ui.theme import THEMES
-from crow_overlay_app.ui.toolbar_art import BAR_HEIGHT, BAR_WIDTH, CARD_GAP, COLOR_KEY
+from crow_overlay_app.ui.theme import THEMES, TRANSPARENT_KEY, WHITE, tokens, px
 
 
 class OverlayWindows:
     def build_windows(self) -> None:
         self.bar = self.window()
-        self.canvas = tk.Canvas(self.bar, bg=COLOR_KEY, highlightthickness=0)
+        self.canvas = tk.Canvas(self.bar, bg=TRANSPARENT_KEY, highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
         self.overlay = self.window()
-        self.pane = tk.Label(self.overlay, bg=COLOR_KEY, bd=0)
+        self.pane = tk.Label(self.overlay, bg=TRANSPARENT_KEY, bd=0)
         self.pane.pack(fill="both", expand=True)
         self.veil = self.window()
         self.veil.attributes("-transparentcolor", "")
         self.rim = self.window()
-        self.outline = tk.Canvas(self.rim, bg=COLOR_KEY, highlightthickness=0, bd=0, cursor="fleur")
+        self.outline = tk.Canvas(self.rim, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0, cursor="fleur")
         self.outline.pack(fill="both", expand=True)
         self.adjusting = None
         self.focus_dark = None
@@ -41,11 +40,11 @@ class OverlayWindows:
         self.selector = tk.Toplevel(self.root)
         self.selector.withdraw()
         self.selector.overrideredirect(True)
-        self.selector.configure(bg="#0c1833")
+        self.selector.configure(bg=self.tokens.selector)
         self.selector.attributes("-topmost", True)
         self.selector.attributes("-alpha", 0.29)
         self.selection_canvas = tk.Canvas(
-            self.selector, bg="#0c1833", cursor="crosshair", highlightthickness=0
+            self.selector, bg=self.tokens.selector, cursor="crosshair", highlightthickness=0
         )
         self.selection_canvas.pack(fill="both", expand=True)
         self.anchor = None
@@ -55,8 +54,8 @@ class OverlayWindows:
         w.withdraw()
         w.overrideredirect(True)
         w.attributes("-topmost", True)
-        w.configure(bg=COLOR_KEY)
-        w.attributes("-transparentcolor", COLOR_KEY)
+        w.configure(bg=TRANSPARENT_KEY)
+        w.attributes("-transparentcolor", TRANSPARENT_KEY)
         return w
 
     def place(self, w, x, y, width, height):
@@ -127,7 +126,7 @@ class OverlayWindows:
                 self.apply_capture(w)
 
     def bar_opacity(self):
-        return 0.965 if self.appearance == THEMES[0] else 0.99
+        return self.tokens.overlay_alpha
 
     def reset_bar(self):
         self.autohide.reset()
@@ -155,7 +154,7 @@ class OverlayWindows:
 
     def shade(self, area, dark, opening=None):
         a, b, r, d = area
-        self.veil.configure(bg="#05070c" if dark else "#fbfcff")
+        self.veil.configure(bg=tokens(THEMES[int(dark)]).shadow if dark else tokens(THEMES[0]).frost)
         self.veil.attributes("-alpha", 0.56 if dark else 0.58)
         h = win32.get_hwnd(self.veil)
         win32.click_through(h)
@@ -167,7 +166,7 @@ class OverlayWindows:
     def draw_rim(self, box, dark):
         x, y, r, b = box
         w, h = r - x, b - y
-        accent = "#70ebc1" if dark else "#008563"
+        accent = tokens(THEMES[int(dark)]).mark
         self.outline.delete("all")
         self.outline.create_rectangle(5, 5, w + 7, h + 7, outline=accent, width=2, tags="move")
         for col, xx in zip(("w", "", "e"), (5, w // 2 + 6, w + 7)):
@@ -178,7 +177,7 @@ class OverlayWindows:
                         yy - 4,
                         xx + 4,
                         yy + 4,
-                        fill="#f9fffd",
+                        fill=WHITE,
                         outline=accent,
                         width=2,
                         tags=row + col,
@@ -236,7 +235,7 @@ class OverlayWindows:
             win32.window_rect(self.card if self.card.winfo_ismapped() else self.bar)[0],
             win32.window_rect(self.bar)[1],
             False,
-            e.x,
+            (e.x,e.y),
         ]
         e.widget.grab_set()
         if e.widget == self.body:
@@ -256,11 +255,11 @@ class OverlayWindows:
         self.session.pinned = left + dx, top + dy
         visible = self.card.winfo_ismapped()
         bar_w, bar_h = (
-            (self.result_width(), pr.HEIGHT) if self.session.compact else (BAR_WIDTH, BAR_HEIGHT)
+            self.tool_layout().size
         )
         w = win32.window_rect(self.card)[2] - win32.window_rect(self.card)[0] if visible else bar_w
         h = (
-            win32.window_rect(self.card)[3] - win32.window_rect(self.card)[1] + bar_h + CARD_GAP
+            win32.window_rect(self.card)[3] - win32.window_rect(self.card)[1] + bar_h + self.card_gap
             if visible
             else bar_h
         )
@@ -268,7 +267,7 @@ class OverlayWindows:
         self.session.pinned = (a, b)
         for win, xx, yy in (
             (self.bar, a + (w - bar_w) // 2, b),
-            (self.card, a, b + bar_h + CARD_GAP),
+            (self.card, a, b + bar_h + self.card_gap),
         ):
             if win == self.card and not visible:
                 continue
@@ -295,13 +294,13 @@ class OverlayWindows:
             return
         if e:
             self.shift(e.x_root, e.y_root)
-        owner, _, _, _, _, moved, x = self.dragging
+        owner, _, _, _, _, moved, point = self.dragging
         self.dragging = None
         self.mouse_was_down = True
         if owner.grab_current() == owner:
             owner.grab_release()
         if not moved and e and owner == self.canvas:
-            e.x = x
+            e.x,e.y = point
             self.click(e)
         return "break"
 
@@ -337,7 +336,7 @@ class OverlayWindows:
                 self.session.original,
                 status or self.session.answer,
                 space,
-                separate=True,
+                scale=self.tool_scale, separate=True,
                 waiting=bool(status and self.session.busy),
             )
             if panel:
@@ -345,7 +344,7 @@ class OverlayWindows:
                     self.session.region,
                     work,
                     panel[0].size,
-                    (pr.WIDTH, pr.HEIGHT),
+                    self.tool_layout(compact=True).size,
                     self.session.pinned,
                 )
             if positions:
@@ -357,10 +356,10 @@ class OverlayWindows:
                     self.session.cached[0].crop(bounds),
                     self.session.original,
                     status or self.session.answer,
-                    space,
+                    space, scale=self.tool_scale,
                 )
                 if panel:
-                    x = max(a, min(x + bounds[0] - 20, e - panel[0].width))
+                    x = max(a, min(x + bounds[0] - px(self.tokens.space.lg+self.tokens.space.xs,self.tool_scale), e - panel[0].width))
                     y = max(
                         c,
                         min(
@@ -419,8 +418,8 @@ class OverlayWindows:
                 max(x + image.width, r),
                 max(y + image.height, b),
             )
-            bar_pos = self.dock(bounds, self.result_width(), pr.HEIGHT, work, center=True)
-        self.place(self.bar, *bar_pos, self.result_width(), pr.HEIGHT)
+            bar_pos = self.dock(bounds, *self.tool_layout(compact=True).size, work, center=True)
+        self.place(self.bar, *bar_pos, *self.tool_layout(compact=True).size)
         self.apply_capture(self.bar)
         self.bar.lift()
         return True
@@ -432,17 +431,16 @@ class OverlayWindows:
             self.card.withdraw()
             x, y = self.dock(
                 self.session.region,
-                pr.WIDTH,
-                pr.HEIGHT,
+                *self.tool_layout(compact=True).size,
                 self.workarea(self.session.region),
                 center=True,
             )
-            self.place(self.bar, x, y, pr.WIDTH, pr.HEIGHT)
+            self.place(self.bar, x, y, *self.tool_layout(compact=True).size)
             self.apply_capture(self.bar)
         else:
             self.position(
                 *self.dock(
-                    self.session.region, BAR_WIDTH, BAR_HEIGHT, self.workarea(self.session.region)
+                    self.session.region, *self.tool_layout(compact=False).size, self.workarea(self.session.region)
                 )
             )
 
@@ -453,10 +451,9 @@ class OverlayWindows:
     def position(self, x, y):
         self.place(
             self.bar,
-            max(self.desktop_left, min(x, self.desktop_left + self.desktop_width - BAR_WIDTH)),
-            max(self.desktop_top, min(y, self.desktop_top + self.desktop_height - BAR_HEIGHT)),
-            BAR_WIDTH,
-            BAR_HEIGHT,
+            max(self.desktop_left, min(x, self.desktop_left + self.desktop_width - self.tool_layout(compact=False).width)),
+            max(self.desktop_top, min(y, self.desktop_top + self.desktop_height - self.tool_layout(compact=False).height)),
+            *self.tool_layout(compact=False).size,
         )
         self.apply_capture(self.bar)
 
