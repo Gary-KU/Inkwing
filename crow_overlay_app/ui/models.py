@@ -10,10 +10,9 @@ import tkinter as tk
 from tkinter import ttk
 import winreg
 
-from crow_code_engine import validate_service, levels, CODEX_MODELS, LEVELS
-from crow_controls import surface, titlebar
-import crow_vault
-
+from crow_overlay_app.code_reader.engine import validate_service, levels, CODEX_MODELS, LEVELS
+from crow_overlay_app.ui.controls import surface, titlebar
+from crow_overlay_app.platform import vault as crow_vault
 DEEPSEEK = "DeepSeek"
 QWEN = "通义千问"
 LOCAL = "Ollama"

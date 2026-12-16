@@ -3,7 +3,7 @@ import ctypes as ct
 from ctypes import wintypes as wt
 import tkinter as tk
 from PIL import ImageTk
-from crow_menu_art import render
+from crow_overlay_app.ui.menu_art import render
 
 _user = ct.windll.user32
 _user.MonitorFromPoint.argtypes = (wt.POINT, wt.DWORD)

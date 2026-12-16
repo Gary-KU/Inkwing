@@ -3,10 +3,8 @@ from unittest import TestCase
 from unittest.mock import Mock
 from PIL import Image, ImageChops, ImageDraw
 
-import crow_paragraph as paragraph
-import crow_projection as pr
-
-
+from crow_overlay_app.translate import paragraph as paragraph
+from crow_overlay_app.ui import projection as pr
 def sample():
     lines=[]
     for i in range(19):

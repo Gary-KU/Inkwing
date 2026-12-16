@@ -69,12 +69,12 @@ def install(tmp):
         run(sys.executable, '-B', '-m', 'venv', env.parent)
     run(env/'python.exe', '-B', '-m', 'pip', 'install', '--no-cache-dir',
         '--only-binary=:all:', '-r', src/'requirements.txt')
-    for name in ('crow_code_engine.py', 'crow_code_ocr.py', 'crow_inline.py', 'crow_shortcut.py',
-                 'crow_controls.py', 'crow_models.py', 'crow_vault.py', 'crow_style.py', 'crow_hud.py',
-                 'crow_quick.py', 'crow_translate.py', 'crow_projection.py', 'crow_layout.py',
-                 'crow_menu.py', 'crow_menu_art.py', 'crow_focus.py', 'crow_paragraph.py', 'crow.ico',
-                 'crow_code.pyw', 'crow_overlay.pyw'):
-        shutil.copyfile(src/name, bin_dir/name)
+    shutil.copytree(src/"crow_overlay_app", bin_dir/"crow_overlay_app", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (bin_dir/"packaging").mkdir(exist_ok=True)
+    shutil.copyfile(src/"packaging"/"crow.ico",bin_dir/"packaging"/"crow.ico")
+    for name in ("crow_code.pyw","crow_overlay.pyw"):
+        shutil.copyfile(src/name,bin_dir/name)
     launcher = Path(os.environ['APPDATA'])/'Microsoft/Windows/Start Menu/Programs/Crow Overlay.cmd'
     launcher.write_text('@echo off\nstart "" "%LOCALAPPDATA%\\Programs\\Crow Translate\\overlay-env\\Scripts\\pythonw.exe" -B "%LOCALAPPDATA%\\Programs\\Crow Translate\\bin\\crow_overlay.pyw"\n', encoding='ascii')
     os.startfile(launcher)

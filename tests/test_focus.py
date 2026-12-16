@@ -4,9 +4,7 @@ from ctypes import wintypes as wt
 from unittest import TestCase
 from unittest.mock import patch, Mock
 
-import crow_focus as focus
-
-
+from crow_overlay_app.platform import focus as focus
 class FocusTests(TestCase):
     @patch.object(focus, "winreg")
     def test_defaults_and_explicit_off(self, registry):

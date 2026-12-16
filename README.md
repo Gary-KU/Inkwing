@@ -4,9 +4,9 @@
 
 在 Windows 11 上框选屏幕翻译文字，或给代码加一层临时中文注释。无需修改编辑器、安装插件或写入源文件。
 
-![双语对照效果，使用示例终端文字演示](translation-preview.png)
+![双语对照效果，使用示例终端文字演示](packaging/translation-preview.png)
 
-![透明行尾注释效果示意，使用应用的行尾渲染器绘制](inline-preview.png)
+![透明行尾注释效果示意，使用应用的行尾渲染器绘制](packaging/inline-preview.png)
 
 ## 安装与升级
 
@@ -88,7 +88,7 @@ Codex 的 Sol 和 Astra 预设可单独开启「Fast 加速」，默认关闭。
 | 相机图标 | 高亮时截图包含翻译浮层，悬停可查看状态，也可在「···」中勾选「截图时保留翻译」 |
 | 拖动双语选区的圆点或边线 | 调整大小或移动选区，松手后重新识别和翻译 |
 
-「原位替换」从选区估计字色、笔画粗细和字号，利用文字周围的像素修补纯色或渐变背景。它只改变屏幕显示。遇到复杂纹理或译文过长时，会优先在选区旁显示译文，空间不足则使用卡片。
+「原位替换」从选区估计字色、笔画粗细和字号，利用文字周围的像素修补纯色或渐变背景。它只改变屏幕显示。密集正文按段落翻译，在原栏内重排。译文过长时点浮条页码两侧的箭头翻页，也可用左右方向键。
 
 「双语对照」淡化选区外的工作区，保留选区中的原文，在上方显示黑色或白色磨砂译文面板，下方显示浮条。磨砂取自本次选区。靠近屏幕边缘时会换位，空间不足时改为在同一面板显示原文和译文，长译文超过六行时，预览末行会提示点「卡片」滚动看全文。复制图标始终复制完整译文。按 Esc 关闭翻译及遮罩。
 
@@ -111,6 +111,6 @@ Codex 的 Sol 和 Astra 预设可单独开启「Fast 加速」，默认关闭。
 
 安装版从 Windows「设置 → 应用 → 安装的应用」卸载「小乌鸦 Crow Overlay」。不会删除旧版 Crow Translate。
 
-源码方式使用 Python 3.12 x64（含 Tk），双击 `Setup.cmd` 联网安装依赖。此入口沿用旧版的 Crow Translate 目录，和 EXE 安装版二选一即可。已有源码版运行库时也可用 `Crow Code.cmd` 单独试用解读。使用 `py -3.12 -B install.py --check` 校验语言包和翻译离线示例，在源码目录运行 `py -3.12 -B -m unittest discover -p "test_*.py"`，检查注释、翻译引擎、快捷键互斥和浮层布局。离线测试不验证外部翻译或模型服务。
+源码方式使用 Python 3.12 x64（含 Tk），双击 `Setup.cmd` 联网安装依赖。此入口沿用旧版的 Crow Translate 目录，和 EXE 安装版二选一即可。已有源码版运行库时也可用 `Crow Code.cmd` 单独试用解读。使用 `py -3.12 -B install.py --check` 校验语言包和翻译离线示例，在源码目录运行 `py -3.12 -B -m unittest discover -s tests -p "test_*.py"`，检查注释、翻译引擎、快捷键互斥和浮层布局。离线测试不验证外部翻译或模型服务。
 
 安装包随附 `notices` 目录。OCR 组件来自 [Crow Translate 4.1.0](https://download.kde.org/stable/crow-translate/4.1.0/) 的 Tesseract 运行库及 [Tesseract 语言包](https://github.com/tesseract-ocr/tessdata_fast)。

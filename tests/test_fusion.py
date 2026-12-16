@@ -3,9 +3,7 @@ import unittest
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps, ImageStat
 
-import crow_projection as pr
-
-
+from crow_overlay_app.ui import projection as pr
 class FusionTests(unittest.TestCase):
     def setUp(self):
         self.font = ImageFont.truetype("arial.ttf", 19)

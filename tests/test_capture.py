@@ -1,14 +1,11 @@
 """Regression tests for cross-process, last-hotkey-wins screen selection."""
-from pathlib import Path
-import runpy
 import threading
 import unittest
 from unittest.mock import MagicMock, patch
 import uuid
 
-import crow_shortcut as shortcut
-
-Reader = runpy.run_path(str(Path(__file__).with_name("crow_code.pyw")))["Reader"]
+from crow_overlay_app.platform import shortcut as shortcut
+from crow_overlay_app.ui.reader import Reader
 
 
 class CaptureTests(unittest.TestCase):

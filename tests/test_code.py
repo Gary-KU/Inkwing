@@ -1,24 +1,22 @@
 """Offline smoke tests. Run on Windows x64 with py -3.12 -B test_code.py."""
 import json
-from pathlib import Path
 import queue
-import runpy
 import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
 from PIL import Image, ImageDraw, ImageFont
 
-import crow_code_engine as engine
-import crow_models as models
-from crow_quick import preview as local_preview
-from crow_code_engine import _parse, explain, validate_service
-from crow_code_ocr import recognize_layout
-from crow_inline import render, changed, moved, surroundings, frost_color
-from crow_menu_art import render as menu_image
-from crow_style import THEMES
+from crow_overlay_app.code_reader import engine as engine
+from crow_overlay_app.ui import models as models
+from crow_overlay_app.code_reader.quick import preview as local_preview
+from crow_overlay_app.code_reader.engine import _parse, explain, validate_service
+from crow_overlay_app.ocr.code import recognize_layout
+from crow_overlay_app.ui.inline import render, changed, moved, surroundings, frost_color
+from crow_overlay_app.ui.menu_art import render as menu_image
+from crow_overlay_app.ui.theme import THEMES
 
-reader = runpy.run_path(str(Path(__file__).with_name("crow_code.pyw")))
+from crow_overlay_app.ui.reader import Reader, annotate
 
 
 class ModelTests(unittest.TestCase):
@@ -206,7 +204,7 @@ class CodeTests(unittest.TestCase):
         self.assertTrue(moved(initial, frame, boxes))
 
     def test_lose_anchor_keeps_request_and_visible_result(self):
-        r = reader["Reader"].__new__(reader["Reader"])
+        r = Reader.__new__(Reader)
         r.job, r.hud_pending = threading.Event(), True
         r.hud_area, r.hud_result = (100, 120, 350, 210), None
         r.companion, r.inline = MagicMock(), MagicMock()
@@ -229,7 +227,7 @@ class CodeTests(unittest.TestCase):
             dict(line=2, text="计算\n下一个值"), dict(line=99, text="越界"),
             dict(line=3, text="空白"), dict(line=2, text="重复")])
         notes = _parse(json.dumps(raw), source.split("\n"))
-        text, rows = reader["annotate"](source, notes)
+        text, rows = annotate(source, notes)
         self.assertEqual(rows, [1, None, 2, 3, 4])
         self.assertEqual("\n".join(line for line, n in zip(text.split("\n"), rows) if n), source)
         self.assertIn("\t# 计算 下一个值", text)

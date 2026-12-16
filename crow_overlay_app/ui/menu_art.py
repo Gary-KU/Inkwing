@@ -4,7 +4,7 @@ from math import ceil
 
 from PIL import Image, ImageDraw, ImageFont
 
-from crow_style import THEMES
+from crow_overlay_app.ui.theme import THEMES
 
 
 # Background, rim, divider, text, icons, secondary, highlight, tint,

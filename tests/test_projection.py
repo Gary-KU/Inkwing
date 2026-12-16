@@ -3,9 +3,7 @@ import unittest
 from unittest.mock import patch
 from PIL import Image, ImageDraw
 
-import crow_projection as pr
-
-
+from crow_overlay_app.ui import projection as pr
 class ProjectionTests(unittest.TestCase):
     @patch.object(pr, "winreg")
     def test_capture_preference_is_opt_in(self, registry):

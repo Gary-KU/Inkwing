@@ -3,7 +3,7 @@ import ctypes as ct
 from ctypes import wintypes as wt
 import tkinter as tk
 
-from crow_controls import Button
+from crow_overlay_app.ui.controls import Button
 
 user = ct.windll.user32
 gdi = ct.windll.gdi32

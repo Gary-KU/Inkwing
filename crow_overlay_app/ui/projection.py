@@ -574,7 +574,7 @@ def tooltip(label, dark):
 
 @lru_cache(48)
 def toolbar(theme, mode, hover, live, paused, waiting=False, focus_dark=None, capture=False, copied=False, frame=None):
-    from crow_style import THEMES
+    from crow_overlay_app.ui.theme import THEMES
     dark = theme == THEMES[1] if focus_dark is None else focus_dark
     if dark:
         top,bottom,line,track,ink,muted = "#292e36","#1b1e25","#484f58","#15191f","#e4e9f0","#78828d"

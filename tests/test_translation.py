@@ -1,9 +1,7 @@
 """Offline checks for translation routing. No credentials or network needed."""
 import unittest
 from unittest.mock import MagicMock
-import crow_translate as tr
-
-
+from crow_overlay_app.translate import engine as tr
 class TranslationTests(unittest.TestCase):
     def setUp(self):
         self.worker = tr.Translator()

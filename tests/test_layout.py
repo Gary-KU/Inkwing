@@ -1,7 +1,7 @@
 """Offline checks for selection, translation and toolbar geometry."""
 import unittest
 
-from crow_layout import GAP, layout, resize
+from crow_overlay_app.ui.layout import GAP, layout, resize
 
 
 class LayoutTests(unittest.TestCase):
