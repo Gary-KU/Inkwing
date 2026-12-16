@@ -7,9 +7,11 @@ import time
 import tkinter as tk
 from pathlib import Path
 
+from crow_overlay_app.config import settings
 from crow_overlay_app.paths import CODE_ENTRY
 from crow_overlay_app.platform import focus, win32
 from crow_overlay_app.translate import engine as tr
+from crow_overlay_app.translate import offline
 from crow_overlay_app.translate.workers import OPTIONS
 from crow_overlay_app.ui import projection as pr
 from crow_overlay_app.ui.sound_option import sound_row
@@ -130,21 +132,64 @@ class OverlayActions:
         )
 
     def engine_rows(self) -> list[dict]:
+        available = offline.installed()
         labels = {
             "增强自动": "增强自动（另含 MyMemory）",
+            tr.OFFLINE: "仅本机翻译（中英）" if available else "仅本机翻译（未安装）",
             "自动切换": "自动切换（Google / Mozhi）",
             "MyMemory": "MyMemory（第三方在线）",
             "仅识别文字": "仅识别文字（离线）",
         }
-        return [
+        rows = [
             dict(
                 kind="radio",
                 label=labels.get(n, n),
+                disabled=n == tr.OFFLINE and not available,
                 selected=n == self.session.engine,
                 command=lambda n=n: self.change_engine(n),
             )
             for n in tr.ENGINES
         ]
+        if self.session.engine == tr.ENHANCED:
+            enabled = tr.early_fallback_enabled()
+
+            def toggle() -> None:
+                try:
+                    settings.write_flag(settings.EARLY_MOZHI, not enabled)
+                except OSError:
+                    self.show_tip("无法保存并行加速设置")
+
+            rows.append(dict(kind="separator"))
+            if available:
+                local_first = settings.read_flag(settings.OFFLINE_FIRST)
+
+                def prefer_local() -> None:
+                    try:
+                        settings.write_flag(settings.OFFLINE_FIRST, not local_first)
+                    except OSError:
+                        self.show_tip("无法保存本机优先设置")
+                        return
+                    self.change_engine(tr.ENHANCED)
+
+                rows.append(
+                    dict(
+                        kind="check",
+                        label="本机优先",
+                        detail="失败后联网",
+                        selected=local_first,
+                        command=prefer_local,
+                    )
+                )
+            rows.append(
+                dict(
+                    kind="check",
+                    label="慢时并行发送",
+                    detail="Google + Mozhi",
+                    selected=enabled,
+                    command=toggle,
+                )
+            )
+        return rows
 
     def view_rows(self) -> list[dict]:
         return [

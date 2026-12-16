@@ -1,5 +1,6 @@
 """Offline checks for theme migration, DPI and grouped model controls."""
 
+import gc
 import tkinter as tk
 from tkinter import ttk
 from types import SimpleNamespace
@@ -44,6 +45,11 @@ class ThemeTests(TestCase):
 
 
 class ComponentTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        # Release any Tk / callback cycles on their owning thread before worker tests.
+        gc.collect()
+
     def setUp(self):
         self.root = tk.Tk()
         self.root.withdraw()

@@ -1,0 +1,6 @@
+# Optional worker only. CPython 3.12, Windows AMD64. Use --require-hashes.
+# Build tools are separate: PyInstaller 6.22.3 and pyinstaller-hooks-contrib 2026.11.
+ctranslate2==4.9.3 --hash=sha256:0178e9b98744e2ee9e4cfe470b91dc28a83720e9f52fdb7c26bc5356cd341316
+numpy==2.4.6 --hash=sha256:d8e8286dd7cea7895157318d1b91cdacac64c479f3cbc8dce548331728484751
+PyYAML==6.0.5 --hash=sha256:f570b8a68c24563f835c398a63114daabc93edac6d96500018bf944ebe6b3e17
+sentencepiece==0.2.3 --hash=sha256:972af959c63cde446210a8935524806820c253afa4b0a97d83c206b857085f44

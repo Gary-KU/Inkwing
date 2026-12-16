@@ -108,7 +108,7 @@ class ToolbarController:
             if self.session.busy
             else "error"
             if self.session.phase == "run"
-            and any(s in self.hint for s in ("失败", "没看清", "小差"))
+            and (self._retry_at or any(s in self.hint for s in ("失败", "没看清")))
             else ""
         )
         self.canvas.bird = ImageTk.PhotoImage(mascot(self.appearance, blink, mood, row.scale))
@@ -145,9 +145,7 @@ class ToolbarController:
         if msg is not None:
             self.hint = msg
         self.canvas.delete("all")
-        waiting = self.session.busy or (
-            not self.session.answer and not self.hint.startswith("网络")
-        )
+        waiting = self.session.busy or (not self.session.answer and not self._retry_at)
         row = self.tool_layout()
         spinning = (
             row.compact

@@ -67,12 +67,24 @@ Codex 的 Sol 和 Astra 预设可单独开启「Fast 加速」，默认关闭。
 
 在浮条右键菜单选择「翻译引擎」，也可以点结果卡片底部的「引擎」直接重译当前文字。单次翻译和实时翻译共享这项偏好，代码解读的模型设置独立保存。
 
+- 「仅本机翻译」使用可选的中英离线包。模型缺失、语言不支持或本机翻译失败时保留错误提示，绝不转交在线服务。安装离线包后可选此模式。
+- 「增强自动」可开启「本机优先」。先在电脑上翻译中英文，本机失败或不支持该语言时才走在线线路。需要确保文字始终留在电脑上时，请选「仅本机翻译」。
 - 「自动切换」在 Google 和 Mozhi 转发服务之间切换。
-- 「增强自动」增加 MyMemory 作为备用，原服务失败时会将识别出的文字发送给 MyMemory。服务限流时会暂停访问该线路一分钟。
+- 「增强自动」在 Google 和 Mozhi 均失败或处于故障冷却期时，才会把待译文字发送给 MyMemory。遇到服务限流时暂停访问该服务一分钟。
+- 在「增强自动」下可选「慢时并行发送」，默认关闭。开启后，Google 和 Mozhi 中优先尝试的服务若约 0.55 秒仍未给出结果，就会向另一家发送同一段文字，采用先返回的有效译文。已发出的请求可能继续完成。不会发送截图。
+- 两种自动模式都能离线翻译部分常见英文界面词条，整组文字完全匹配时才使用。成功的译文可在本次运行期间按引擎与翻译方向复用，退出后清空。
 - 固定 Google、Mozhi 或 MyMemory 后只向所选服务请求。MyMemory 更适合中英互译。
 - 「仅识别文字」在本机提取文本，不请求在线翻译。不要将敏感信息发给在线服务。
 
-识别时会根据文字行数和大小选择排版方式，低置信度时尝试第二种识别方式。翻译失败时可复制原文，或点「引擎」换服务。
+识别时会根据文字行数和大小选择排版方式，低置信度时尝试第二种识别方式。翻译失败时可复制原文，或点「引擎」换服务。限流、额度耗尽和超时分别提示。实时翻译在画面不变时保留原文，等线路恢复后静默重试。一次在线请求连续约 6.5 秒没有完成任何片段时停止等待，长文可能有多个片段和批次。
+
+### 可选中英离线包
+
+将完整的 `offline` 目录放在 `CrowOverlay.exe` 旁，源码运行时放在项目根目录，重启后从「翻译引擎」中选择。模型按需加载，在第一次框选时预热英译中。离线包通过本机匿名管道收发文字，无需 API 密钥，不启动监听端口。模型对术语、混排与短句的准确度有限，请结合原文核对。
+
+构建 Windows x64 离线包需要单独的 Python 3.12 打包环境。安装 PyInstaller 后，运行 `python -m pip install --require-hashes --no-deps -r packaging/requirements-offline.txt`。下载 Argos Translate 1.9 的[英译中](https://argos-net.com/v1/translate-en_zh-1_9.argosmodel)与[中译英](https://argos-net.com/v1/translate-zh_en-1_9.argosmodel)，分别保存为 `en_zh.argosmodel` 与 `zh_en.argosmodel`。使用 `python -B packaging/build_offline.py --models <模型所在目录> --output <新输出目录>`。脚本会校验 SHA-256，生成含模型和许可说明的 `offline` 目录。部署后运行 `CrowOverlay.exe --verify --offline --local-pack` 可验证双向推理。
+
+两款模型来自 [OPUS-MT](https://github.com/Helsinki-NLP/OPUS-MT-train)，由 Argos Translate 打包，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。作者为 Jörg Tiedemann 和 Santhosh Thottingal。离线包保留原始模型文件，省略未使用的 Stanza 数据。
 
 ## 翻译快捷操作
 

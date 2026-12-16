@@ -10,6 +10,7 @@ from crow_overlay_app.platform import focus as focus
 from crow_overlay_app.platform import shortcut as crow_shortcut
 from crow_overlay_app.platform import win32
 from crow_overlay_app.translate import engine as tr
+from crow_overlay_app.translate import offline
 from crow_overlay_app.translate import paragraph as paragraph
 from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool
@@ -241,7 +242,25 @@ def check_ocr(translator: SampleTranslator) -> int:
         shutdown()
 
 
+def verify_local_pack() -> None:
+    """Exercise the installed helper with synthetic text and no HTTP fallback."""
+    assert offline.installed()
+    client = offline.OfflineClient()
+    try:
+        translator = tr.Translator(offline=client)
+        for text, expected in (
+            ("Keep the window open until the file is ready.", "窗口"),
+            ("当前文件已保存。", "saved"),
+        ):
+            answer, provider = translator.translate(text, "auto", "", tr.OFFLINE)
+            assert expected in answer.lower() and provider == "本机翻译", answer
+    finally:
+        client.close()
+
+
 def main() -> int:
+    if "--offline" in sys.argv and ("--local-pack" in sys.argv or offline.installed()):
+        verify_local_pack()
     translator = SampleTranslator("--offline" in sys.argv)
     if "--test" in sys.argv:
         return check_ocr(translator)

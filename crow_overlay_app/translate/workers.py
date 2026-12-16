@@ -10,8 +10,9 @@ from typing import Any
 import requests
 from PIL import Image
 
+from crow_overlay_app.config import settings
 from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate import paragraph
+from crow_overlay_app.translate import offline, paragraph
 
 OPTIONS = (
     ("中英互译", "auto", ""),
@@ -58,6 +59,17 @@ class WorkerResult:
     original: str = ""
     cached: tuple[Image.Image, Lines] | None = None
     providers: tuple[str, ...] = ()
+    retry_after: float = 0.0
+
+    @classmethod
+    def service_error(
+        cls, task_id: int, reason: str, retry_after: float | None = None
+    ) -> "WorkerResult":
+        """Keep the cause separate from the UI's retry guidance."""
+        reason = reason.removesuffix("，请稍后重试") or "服务暂不可用"
+        if retry_after is None:
+            retry_after = 60.0 if "限流" in reason or "额度" in reason else 6.0
+        return cls(task_id, None, "", reason, retry_after=max(0.1, retry_after))
 
 
 def _freeze(lines: Iterable[Line]) -> Lines:
@@ -75,10 +87,16 @@ class WorkerPool:
     ) -> None:
         self.results: SimpleQueue[WorkerResult] = SimpleQueue()
         self._projector = projector
-        self._translator = translator if translator is not None else tr.Translator()
+        self._offline = (
+            offline.OfflineClient() if translator is None and offline.installed() else None
+        )
+        self._translator = (
+            translator if translator is not None else tr.Translator(offline=self._offline)
+        )
         self._recognize = recognize
         self._ready = Condition()
         self._closed = False
+        self._preparing = False
         self._token: CancellationToken | None = None
         self._pending: _Task | None = None
         self._network: tuple[_Task, Lines] | None = None
@@ -95,6 +113,24 @@ class WorkerPool:
             self._ocr.start()
             for index in range(2):
                 Thread(target=self._network_loop, name=f"translation-{index}", daemon=True).start()
+
+    def prepare_translation(self, engine: str) -> None:
+        """Overlap first model load with picking, without capturing or sending text."""
+        if self._offline is None or self._preparing or engine not in (tr.ENHANCED, tr.OFFLINE):
+            return
+
+        def warm() -> None:
+            if engine == tr.ENHANCED and not settings.read_flag(settings.OFFLINE_FIRST):
+                self._preparing = False
+                return
+            try:
+                self._offline.translate("Ready", "en_zh", lambda: not self._closed)
+            except (InterruptedError, tr.Unavailable):
+                # Actual submissions will report an error or use the approved fallback.
+                pass
+
+        self._preparing = True
+        Thread(target=warm, name="crow-offline-warmup", daemon=True).start()
 
     def submit(
         self,
@@ -140,6 +176,8 @@ class WorkerPool:
             self._closed = True
             self._discard()
             self._ready.notify_all()
+        if self._offline is not None:
+            self._offline.close()
         if self._ocr is not None and self._ocr is not current_thread():
             self._ocr.join(timeout=0.25)
 
@@ -204,8 +242,14 @@ class WorkerPool:
                 with self._ready:
                     if task.token.active():
                         self.results.put(preview)
-                        self._network = task, lines
-                        self._ready.notify_all()
+                        if task.engine == tr.LOCAL:
+                            # Do not wait for a free HTTP worker to display an OCR snapshot.
+                            self.results.put(
+                                WorkerResult(task.task_id, (None, None, None), preview.original, "")
+                            )
+                        else:
+                            self._network = task, lines
+                            self._ready.notify_all()
             except Exception:
                 self._publish(task, WorkerResult(task.task_id, None, "", "识别失败"))
             finally:
@@ -239,21 +283,21 @@ class WorkerPool:
             return value
 
         try:
-            if task.engine == tr.LOCAL:
-                output, layers = lines, (None, None, None)
-            else:
-                limit = 470 if task.engine == tr.MEMORY else 1480
-                output = paragraph.translate(lines, convert, limit)
-                if not task.token.active():
-                    return
-                layers = self._projector(task.image, output, source=lines)
+            limit = 470 if task.engine == tr.MEMORY else 1480
+            output = paragraph.translate(lines, convert, limit)
+            if not task.token.active():
+                return
+            layers = self._projector(task.image, output, source=lines)
             text = "\n".join(s for _, s in output)
             result = WorkerResult(task.task_id, layers, text, "", providers=tuple(used))
         except InterruptedError:
             return
         except tr.Unavailable as exc:
-            result = WorkerResult(task.task_id, None, "", f"网络 · {exc}")
-        except Exception as exc:
-            network = isinstance(exc, (requests.RequestException, KeyError, ValueError))
-            result = WorkerResult(task.task_id, None, "", "网络开小差了" if network else "排版失败")
+            result = WorkerResult.service_error(task.task_id, str(exc), exc.retry_after)
+        except requests.Timeout:
+            result = WorkerResult.service_error(task.task_id, "连接超时")
+        except requests.RequestException:
+            result = WorkerResult.service_error(task.task_id, "连接失败")
+        except Exception:
+            result = WorkerResult(task.task_id, None, "", "排版失败")
         self._publish(task, result)

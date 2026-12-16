@@ -1,5 +1,6 @@
 """Regression tests for redundant Pillow rendering and short model deltas."""
 
+import gc
 import json
 import threading
 import tkinter as tk
@@ -13,6 +14,11 @@ from crow_overlay_app.ui.theme import THEMES, tokens
 
 
 class ButtonRenderTests(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        # Release any Tk / callback cycles on their owning thread before worker tests.
+        gc.collect()
+
     def setUp(self):
         root = tk.Tk()
         root.withdraw()

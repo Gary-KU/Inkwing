@@ -82,6 +82,7 @@ class SelectionController:
         self.session.phase = "waiting"
         self.session.capture_ticket = ticket
         self.start_picker(self.session.epoch)
+        self.workers.prepare_translation(self.session.engine)
 
     def position_picker_hint(self) -> None:
         """Position the visible hint using logical pixels, including after a small drag."""

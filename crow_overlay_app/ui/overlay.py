@@ -66,6 +66,7 @@ class OverlayController(
         self.keys = queue.Queue()
         self._escape_active = False
         self._result_timer: str | None = None
+        self._retry_at = 0.0
         self._interaction_timer: str | None = None
         self._wink_timer: str | None = None
         self.dragging = None
@@ -102,6 +103,7 @@ class OverlayController(
 
     def invalidate(self) -> None:
         """Cancel both queued work and results that have already reached Tk."""
+        self._retry_at = 0.0
         self.session.advance()
         self.workers.cancel()
 
@@ -190,14 +192,25 @@ class OverlayController(
             image = self.grab_source(self.session.region)
             thumbnail = image.convert("L")
             thumbnail.thumbnail((640, 400))
-            if (
+            unchanged = (
                 self.session.last is not None
                 and ImageChops.difference(thumbnail, self.session.last).getextrema()[1] < 22
+            )
+            if unchanged:
+                # Retry the same frame quietly. Changed content can still hit a local
+                # translation or an unblocked provider during a service cooldown.
+                if not self._retry_at or time.monotonic() < self._retry_at:
+                    if self.session.live:
+                        self.root.after(1500 if self._retry_at else 650, self.scan, token)
+                    return
+            else:
+                self._retry_at = 0.0
+            if (
+                not unchanged
+                and self.session.live
+                and self.session.compact
+                and not self.card.winfo_ismapped()
             ):
-                if self.session.live:
-                    self.root.after(650, self.scan, token)
-                return
-            if self.session.live and self.session.compact and not self.card.winfo_ismapped():
                 self.hide_layer()
                 self.session.layers = None
                 self.session.answer = ""
@@ -207,6 +220,8 @@ class OverlayController(
             self.session.started = time.perf_counter()
             self.workers.submit(token, image, None, self.session.direction, self.session.engine)
         except Exception:
+            self.session.busy = False
+            self._retry_at = 0.0
             self.paint("截图失败")
             self.session.last = None
             if self.session.live:
@@ -257,7 +272,7 @@ class OverlayController(
             or self.session.engine == tr.LOCAL
         ):
             return ""
-        if self.hint.startswith("网络"):
+        if self._retry_at:
             return self.hint + (
                 "  ·  稍后自动重试"
                 if self.session.live and not self.session.paused
@@ -317,10 +332,16 @@ class OverlayController(
             if not self.session.accepts(result.task_id) or not self.current_translation():
                 continue
             task_id, layers, text, note = result.task_id, result.layers, result.text, result.note
-            self.paint(note)
             if text is None:
+                if self.session.original != result.original:
+                    self._retry_at = 0.0
                 self.session.original, self.session.cached = result.original, result.cached
                 self.buttons[3].configure(text="引擎 · " + self.session.engine)
+                # Retain OCR metadata, but don't flash a preview in front of a result
+                # already waiting in the queue or a retry of the same failed request.
+                if self._retry_at or not self.workers.results.empty():
+                    continue
+                self.hint = note
                 if not self.session.answer and (
                     self.session.view_mode == pr.CARD or self.session.engine == tr.LOCAL
                 ):
@@ -332,7 +353,20 @@ class OverlayController(
                     self.paint()
                 elif not self.session.answer and self.session.view_mode == pr.DUAL:
                     self.display()
+                else:
+                    self.paint()
                 continue
+            repeated = (
+                self._retry_at
+                and result.retry_after
+                and self.hint == note
+                and (
+                    (self.overlay.winfo_ismapped() and not getattr(self.pane, "progress", False))
+                    or self.card.winfo_ismapped()
+                )
+            )
+            self.hint = note
+            self._retry_at = time.monotonic() + result.retry_after if result.retry_after else 0.0
             self.session.busy = False
             self.session.answer = text
             self.session.elapsed = time.perf_counter() - self.session.started
@@ -346,7 +380,7 @@ class OverlayController(
                 self.root.after(145, self.bird)
                 if self.menu.visible():
                     self.menu.win.lift()
-            else:
+            elif not repeated:
                 self.session.layers = None
                 self.session.compact = False
                 if self.pending_note():
@@ -363,11 +397,10 @@ class OverlayController(
                     self.paint(note)
                 if note.startswith("没看清"):
                     self.session.cached = None
-                if note.startswith("网络"):
-                    self.session.last = None
             self.on_result(text, note)
             if self.session.live:
-                self.root.after(430 if self.session.last else 4000, self.scan, task_id)
+                delay = 1500 if self._retry_at else 430 if self.session.last else 4000
+                self.root.after(delay, self.scan, task_id)
 
 
 def main() -> int:
