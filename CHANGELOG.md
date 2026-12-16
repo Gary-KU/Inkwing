@@ -2,7 +2,7 @@
 
 ## v1.3.0 · 墨翎 Inkwing 与中英文界面
 
-[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0) · [48 秒中英双语宣传片](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4) · [English guide](README.md) · [对比 v1.2.0](https://github.com/Gary-KU/Inkwing/compare/v1.2.0...v1.3.0)
+[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0) · [25 秒英文宣传片](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4) · [48 秒中英双语宣传片](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4) · [English guide](README.md) · [对比 v1.2.0](https://github.com/Gary-KU/Inkwing/compare/v1.2.0...v1.3.0)
 
 - **名称与升级**　小乌鸦 Crow Overlay 更名为墨翎 Inkwing。仓库迁至 [Gary-KU/Inkwing](https://github.com/Gary-KU/Inkwing)。保留程序文件名、安装路径、注册表偏好、Windows 凭据与跨进程事件名。
 - **中英文界面**　默认跟随 Windows 显示语言。翻译浮条「···」和解读窗口的外观菜单都可更改「Language / 界面语言」，分别在下次启动时生效。代码解读的注释跟随界面语言，翻译方向独立。用 `--lang=zh` 或 `--lang=en` 可临时指定语言。

@@ -2,9 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-[![Inkwing — Translate text and read code in place. Watch the 48-second demo.](docs/media/inkwing-en.png)][demo]
+[![Inkwing — Read & translate in place. Watch the 25-second English demo.](docs/media/inkwing-en.png)][demo]
 
-[**Download for Windows 11 x64**][setup] · [Offline language pack][pack] · [48-second demo][demo] · [Release notes][release]
+[**Download for Windows 11 x64**][setup] · [Offline language pack][pack] · [Release notes][release]
+
+[**English demo · 25s**][demo] · [Bilingual demo · 48s][bilingual]
 
 </div>
 
@@ -168,6 +170,7 @@ Third-party components and models retain their own licenses. See the [build and 
 
 [setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Setup-1.3.0-x64.exe
 [pack]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe
-[demo]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4
+[demo]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4
+[bilingual]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4
 [checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/SHA256SUMS.txt
 [release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0
