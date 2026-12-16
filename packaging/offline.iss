@@ -1,6 +1,6 @@
 ﻿; Run stage_offline.py first, then pass /DOfflineDir=... /DOutputDir=... to ISCC.
-#define PackVersion "1.2.0"
-#define PackName "小乌鸦 Crow Overlay · 中英离线翻译包"
+#define PackVersion "1.3.0"
+#define PackName "Inkwing · 墨翎 EN-ZH Offline Pack"
 #ifndef ChineseFile
   #define ChineseFile "compiler:Languages\ChineseSimplified.isl"
 #endif
@@ -10,7 +10,7 @@ AppId={{05B7F584-4BB6-4DDA-A3AB-B0E017A0623C}
 AppName={#PackName}
 AppVersion={#PackVersion}
 AppPublisher=Gary-KU
-AppPublisherURL=https://github.com/Gary-KU/crow-overlay
+AppPublisherURL=https://github.com/Gary-KU/Inkwing
 VersionInfoVersion={#PackVersion}.0
 VersionInfoDescription={#PackName}
 PrivilegesRequired=lowest
@@ -35,13 +35,19 @@ SetupIconFile=crow.ico
 Compression=lzma2/fast
 SolidCompression=yes
 OutputDir={#OutputDir}
-OutputBaseFilename=Crow-Overlay-Offline-{#PackVersion}-x64
+OutputBaseFilename=Inkwing-Offline-{#PackVersion}-x64
 
 [Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "zhcn"; MessagesFile: "{#ChineseFile}"
 
 [Messages]
-WelcomeLabel2=此组件为小乌鸦添加中文与英文双向离线翻译。%n%n请先安装小乌鸦主程序，退出正在运行的小乌鸦后再继续。安装完成后，打开翻译设置，选择「仅本机翻译」。%n%n可在 Windows 的「已安装的应用」中单独卸载此组件。
+english.WelcomeLabel2=Add offline English and Chinese translation to Inkwing.%n%nInstall Inkwing first and close it before continuing. Choose Offline only under Translation engine after restarting.%n%nYou can uninstall this pack separately in Windows Settings.
+zhcn.WelcomeLabel2=此组件为墨翎添加中文与英文双向离线翻译。%n%n请先安装墨翎主程序，退出正在运行的墨翎后再继续。安装完成后，打开「翻译引擎」，选择「仅本机翻译」。%n%n可在 Windows 的「已安装的应用」中单独卸载此组件。
+
+[CustomMessages]
+english.NeedApp=Install Inkwing for the current Windows user first.
+zhcn.NeedApp=请先为当前用户安装墨翎主程序，再运行离线翻译包。
 
 [Files]
 ; Only staged payload files are registered for removal. Never recursively delete a directory.
@@ -66,7 +72,7 @@ begin
   Target := OfflinePath('');
   if (CompareText(RemoveBackslashUnlessRoot(ExpandConstant('{app}')), Target) <> 0)
      or not FileExists(AddBackslash(ExtractFileDir(Target)) + 'CrowOverlay.exe') then
-    Result := '请先为当前用户安装小乌鸦 Crow Overlay 主程序，再运行离线翻译包。'
+    Result := CustomMessage('NeedApp')
   else
     Result := '';
 end;

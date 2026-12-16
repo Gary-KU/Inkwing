@@ -165,7 +165,7 @@ class RoutingTests(TestCase):
 
     def test_local_terms_and_accepted_cache_do_not_cross_directions_or_providers(self):
         self.client.cached = Mock(side_effect=["指定引擎", "正文", "另一方向", "指定服务"])
-        for engine in (tr.AUTO, tr.OFFLINE):
+        for engine in (tr.AUTO, tr.OFFLINE_PACK):
             self.assertEqual(self.translate("Open file", engine), ("打开文件", "本地词条"))
         self.client.cached.assert_not_called()
         self.assertEqual(self.translate("Open file", tr.GOOGLE), ("指定引擎", tr.GOOGLE))

@@ -108,7 +108,7 @@ class InsetForm:
             ("selectForeground", style_tokens.on_primary),
             ("font", self.text_font(style_tokens.type.body)),
         ):
-            self.win.option_add(f"*CrowModels*TCombobox*Listbox.{key}", value)
+            self.win.option_add(f"*{self.win.winfo_class()}*TCombobox*Listbox.{key}", value)
         size = self.px(style_tokens.size.icon)
         image = Image.new("RGBA", (size * AA, size * AA))
         draw_icon(ImageDraw.Draw(image), "chevron-down", 0, 0, style_tokens.mute, size=size * AA)

@@ -4,6 +4,7 @@ from statistics import median
 
 from PIL import Image, ImageChops, ImageColor, ImageDraw
 
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.drawing import AA, rounded
 from crow_overlay_app.ui.theme import THEMES, ThemeTokens, font, tokens
@@ -239,23 +240,23 @@ class Inline:
         view = grab_region(self.region)
         self.original = view.convert("L")
         if moved(snapshot, self.original.crop((0, 0, right - x, bottom - y)), boxes):
-            raise RegionChanged("原代码位置或内容已变化，请重新框选。")
+            raise RegionChanged(ui("原代码位置或内容已变化，请重新框选。"))
         self.boxes = boxes
         self.misses = 0
         image, count = render(view, boxes, comments, prefix, opacity)
         self.footprint = image.getchannel("A").point(lambda a: 255 if a else 0)
         if not count and not pending:
-            raise RuntimeError("行尾空间不足，请缩短选段或留出右侧空白。")
+            raise RuntimeError(ui("行尾空间不足，请缩短选段或留出右侧空白。"))
         hwnd = win32.layered_window(x, y, image.width, image.height)
         if not hwnd:
-            raise RuntimeError("无法创建行尾注释。")
+            raise RuntimeError(ui("无法创建行尾注释。"))
         self.window = hwnd
         if not win32.set_capture(hwnd):
-            raise RuntimeError("系统无法排除透明图层，请在解读窗口中查看。")
+            raise RuntimeError(ui("系统无法排除透明图层，请在解读窗口中查看。"))
         draw_rgba(hwnd, image, x, y)
         win32.show_inactive(hwnd)
         if not win32.place(hwnd, x, y, image.width, image.height):
-            raise RuntimeError("无法定位行尾注释。")
+            raise RuntimeError(ui("无法定位行尾注释。"))
         if count:
             self.focus.show(self.area, self.tint, self.window)
         self.timer = self.root.after(220, self.check)

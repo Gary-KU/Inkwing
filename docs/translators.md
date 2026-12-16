@@ -1,6 +1,8 @@
 # 选一个适合你的翻译器
 
-[回到首页](../README.md) · [下载 v1.2.0](https://github.com/Gary-KU/crow-overlay/releases/tag/v1.2.0) · [软件架构与实测](architecture.md)
+[回到首页](../README.md) · [下载 v1.3.0](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0) · [软件架构与实测](architecture.md)
+
+想用英文界面时，到浮条「···」→「Language / 界面语言」选 English，退出翻译并重新启动。此设置不会改变翻译方向。
 
 从翻译浮条打开 **「···」→「翻译引擎」**。单次和实时翻译共用这项选择，`Alt + C` 的代码解读单独配置。翻译器收到的是本机识别出的文字，截图留在电脑上。
 
@@ -9,13 +11,13 @@
 | 看英文界面、错误提示和短句，希望响应快 | 安装中英离线包，选「仅本机翻译」 | 本地词条或随包模型。失败时停在本机 |
 | 阅读一般网页，希望服务故障时能自动切换 | 「自动切换」 | 除本地命中外，可发给 Google、Mozhi 转发服务和 MyMemory |
 | 只允许一家在线服务处理 | 固定 Google、Mozhi 或 MyMemory | 只走选中的在线线路 |
-| 对照不同大模型翻译论文、技术文档 | 「接入翻译器…」→ Ollama | 小乌鸦只连接电脑上的 Ollama。需自行确认运行的是本地模型 |
+| 对照不同大模型翻译论文、技术文档 | 「接入翻译器…」→ Ollama | 墨翎只连接电脑上的 Ollama。需自行确认运行的是本地模型 |
 | 公司有自己的翻译网关 | 「接入翻译器…」→ OpenAI 兼容或 LibreTranslate | 只发给填写的接口，网关后续如何处理由部署方决定 |
 | 只需要把图中文字复制出来 | 「仅识别文字」 | 只在本机 OCR |
 
 ## 自动切换的三个服务怎么配合
 
-旧版「增强自动」合并进「自动切换」。**原来使用普通自动的用户也会在前两家不可用时用到 MyMemory**。原先选中的固定引擎保持不变。对数据去向有要求时，先选择允许的固定线路或「仅本机翻译」，再框选内容。
+旧版的两种自动模式都读作「自动切换」，无需手动迁移。**前两家都不可用时，MyMemory 也可能收到文字**。原先选中的固定引擎保持不变。对数据去向有要求时，先选择允许的固定线路或「仅本机翻译」，再框选内容。
 
 1. 先查本地界面词条与当前进程的译文缓存。安装中英包后，可打开「本机优先」。本机处理不了时仍可联网。
 2. 在线先试 Google 或 Mozhi，优先复用近期成功的线路，跳过冷却中的线路。Mozhi 是第三方转发服务 `mozhi.ducks.party`，上游也是 Google。
@@ -26,16 +28,16 @@
 
 ### A · 安装轻量中英包
 
-先安装 Windows x64 主程序。退出小乌鸦，双击[可选中英包](https://github.com/Gary-KU/crow-overlay/releases/download/v1.2.0/Crow-Overlay-Offline-1.2.0-x64.exe)。重新打开小乌鸦，在「翻译引擎」选「仅本机翻译」。选择中英互译或明确指定方向。试着翻译一句英文和一句中文。
+先安装 Windows x64 主程序。退出墨翎，双击[可选中英包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)。重新打开墨翎，在「翻译引擎」选「仅本机翻译」。选择中英互译或明确指定方向。试着翻译一句英文和一句中文。
 
 这个包包含英译中和中译英两套 OPUS-MT 权重。推理按需启动，没有单独的服务窗口，也无需开放监听端口。适合频繁框选，长句、专业缩写和中英混排仍需核对。支持在安装目录下运行 `.\CrowOverlay.exe --verify --offline --local-pack` 验证两个方向。
 
 ### B · 用本机 Ollama 运行翻译大模型
 
-![小乌鸦接入翻译器窗口，选择 Ollama 和 TranslateGemma 4B](../packaging/translator-preview.png)
+![墨翎接入翻译器窗口，选择 Ollama 和 TranslateGemma 4B](../packaging/translator-preview.png)
 
 1. 安装并启动 [Windows 版 Ollama](https://ollama.com/download/windows)。打开「接入翻译器…」，选 **Ollama**。如果已经部署过模型，点「获取本机列表」即可。
-2. 初次使用建议从 `translategemma:4b` 开始。查看 [Gemma 使用条款](https://ai.google.dev/gemma/terms)，确认磁盘空间后点击下载并确认。小乌鸦调用本机的 [Ollama 下载接口](https://docs.ollama.com/api/pull)，按文件显示进度。只有收到最终成功状态后才会提示完成。模型由 Ollama 管理，停止等待或卸载小乌鸦不会删除模型。
+2. 初次使用建议从 `translategemma:4b` 开始。查看 [Gemma 使用条款](https://ai.google.dev/gemma/terms)，确认磁盘空间后点击下载并确认。墨翎调用本机的 [Ollama 下载接口](https://docs.ollama.com/api/pull)，按文件显示下载进度与 Ollama 返回的校验状态。某个文件达到 100% 还可能有后续步骤，只有收到最终成功状态后才会提示完成。模型由 Ollama 管理，停止等待或卸载墨翎不会删除模型。
 3. 点「试译示例」。只会提交固定句子 **The file is ready.**，并显示译文和请求耗时。试译不会更换正在使用的翻译器。
 4. 确认后点「使用翻译器」。如果已有翻译选区，按钮会显示「使用并重译」，按下后会用新服务翻译当前选区。首次加载模型可能比后续请求慢。
 
@@ -45,9 +47,9 @@
 | `translategemma:12b` | 8.1 GB | 在同一组难句上和 4B 对照，比较术语、否定和长句 |
 | `translategemma:27b` | 17 GB | 有较充足的内存或显存时再试，先评估等待时间 |
 
-下载量来自 [Ollama 模型库](https://ollama.com/library/translategemma)，会随版本变化。运行时还需要内存、上下文和系统开销。小乌鸦没有把大模型捆进安装包。也可直接运行 `ollama pull translategemma:4b`，完成后回来刷新列表。
+下载量来自 [Ollama 模型库](https://ollama.com/library/translategemma)，会随版本变化。运行时还需要内存、上下文和系统开销。墨翎没有把大模型捆进安装包。也可直接运行 `ollama pull translategemma:4b`，完成后回来刷新列表。
 
-小乌鸦通过 `127.0.0.1:11434` [读取模型列表](https://docs.ollama.com/api/tags)，再向 [聊天接口](https://docs.ollama.com/api/chat)提交文字。会过滤带云端标记和远端元数据的模型。自建别名、代理或模型服务仍需由部署者确认，回环地址本身无法保证服务不会转发。需要明确阻止联网回退时可用上面的 A 方案。
+墨翎通过 `127.0.0.1:11434` [读取模型列表](https://docs.ollama.com/api/tags)，再向 [聊天接口](https://docs.ollama.com/api/chat)提交文字。会过滤带云端标记和远端元数据的模型。自建别名、代理或模型服务仍需由部署者确认，回环地址本身无法保证服务不会转发。需要明确阻止联网回退时可用上面的 A 方案。
 
 ## 接入已有服务
 
@@ -70,4 +72,4 @@
 - `Set VBUS to 5 V and keep I_LIMIT below 1.5 A.` 检查标识符、单位和小数点。
 - `The build passed, but the device failed to boot after the rollback.` 检查转折、事件顺序和技术用词。
 
-短词和按钮优先看反应速度，整段文档更值得比较上下文、数字和术语是否准确。保留自己实际工作中最常见的几段例子，比按参数量选一个所谓的最佳模型更有用。
+短词和按钮优先看反应速度，整段文档更值得比较上下文、数字和术语是否准确。可以保留几段工作中常见的脱敏样例，换模型时再做同样的测试。

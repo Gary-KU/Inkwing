@@ -97,6 +97,9 @@ def kernel_api(name: str, result, *args):
     return bind("kernel32", name, result, *args)
 
 
+user_ui_language = kernel_api("GetUserDefaultUILanguage", wt.WORD)
+
+
 def _gdi(name: str, result, *args):
     return bind("gdi32", name, result, *args)
 

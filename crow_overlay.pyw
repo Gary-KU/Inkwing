@@ -4,6 +4,9 @@ import sys
 
 
 def launch() -> int | None:
+    from crow_overlay_app.config.language import initialize
+
+    initialize(sys.argv[1:])
     if "--code" in sys.argv:
         from crow_overlay_app.ui.reader import main
     elif "--verify" in sys.argv or "--test" in sys.argv:

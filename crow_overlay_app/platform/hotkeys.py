@@ -12,7 +12,7 @@ SHOW_EVENT = r"Local\CrowOverlayAppShow"
 
 
 class StartupSignal:
-    """A second launch asks the owner to show its companion."""
+    """A second launch asks the owner to show its translation toolbar."""
 
     def __init__(self) -> None:
         self.handle, existing = win32.create_event(SHOW_EVENT)

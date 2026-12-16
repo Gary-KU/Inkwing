@@ -6,13 +6,12 @@ import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
-from crow_overlay_app.code_reader import engine as engine
-from crow_overlay_app.code_reader import profiles as models
+from crow_overlay_app.code_reader import engine, profiles
 from crow_overlay_app.code_reader.annotations import annotate
 from crow_overlay_app.code_reader.controller import CodeReaderController
 from crow_overlay_app.code_reader.engine import _parse, explain, validate_service
 from crow_overlay_app.code_reader.quick import preview as local_preview
-from crow_overlay_app.config import settings
+from crow_overlay_app.config import providers, settings
 from crow_overlay_app.ocr.code import recognize_layout
 from crow_overlay_app.ui.editor import CodeEditorPane
 from crow_overlay_app.ui.inline import changed, frost_color, moved, render, surroundings
@@ -56,38 +55,38 @@ class ModelTests(unittest.TestCase):
     @patch.object(settings, "winreg")
     def test_fast_is_opt_in_and_model_specific(self, registry):
         registry.QueryValueEx.return_value = ('{"model":"gpt-6.2-sol","effort":"low"}', 1)
-        self.assertFalse(models.fast_enabled("gpt-6.2-sol"))
-        models.save_speed(models.CODEX, "gpt-6.2-sol", "low", fast=True)
+        self.assertFalse(profiles.fast_enabled("gpt-6.2-sol"))
+        profiles.save_speed(providers.CODEX, "gpt-6.2-sol", "low", fast=True)
         registry.QueryValueEx.return_value = (registry.SetValueEx.call_args.args[-1], 1)
-        self.assertTrue(models.fast_enabled("gpt-6.2-sol"))
-        self.assertFalse(models.fast_enabled("gpt-6.3-astra"))
-        self.assertFalse(models.fast_enabled("CLI 默认"))
+        self.assertTrue(profiles.fast_enabled("gpt-6.2-sol"))
+        self.assertFalse(profiles.fast_enabled("gpt-6.3-astra"))
+        self.assertFalse(profiles.fast_enabled("CLI 默认"))
 
     @patch.object(settings, "winreg")
     def test_default_speed_and_saved_choice(self, registry):
         registry.QueryValueEx.side_effect = FileNotFoundError()
-        self.assertEqual(models.speed(models.CODEX), ("gpt-6.2-sol", "low"))
-        self.assertEqual(models.speed(models.DEEPSEEK), ("deepseek-flash", "none"))
-        self.assertEqual(models.speed(models.QWEN), ("qwen-flash", "none"))
-        self.assertEqual(models.speed(models.CUSTOM), ("", "default"))
+        self.assertEqual(profiles.speed(providers.CODEX), ("gpt-6.2-sol", "low"))
+        self.assertEqual(profiles.speed(providers.DEEPSEEK), ("deepseek-flash", "none"))
+        self.assertEqual(profiles.speed(providers.QWEN), ("qwen-flash", "none"))
+        self.assertEqual(profiles.speed(providers.CUSTOM), ("", "default"))
         registry.QueryValueEx.side_effect = None
         registry.QueryValueEx.return_value = ('{"model":"gpt-6-luna","effort":"high"}', 1)
-        self.assertEqual(models.speed(models.CODEX), ("gpt-6-luna", "high"))
+        self.assertEqual(profiles.speed(providers.CODEX), ("gpt-6-luna", "high"))
         registry.QueryValueEx.return_value = ('{"model":"old","effort":"unsupported"}', 1)
-        self.assertEqual(models.speed(models.CODEX), ("gpt-6.2-sol", "low"))
+        self.assertEqual(profiles.speed(providers.CODEX), ("gpt-6.2-sol", "low"))
 
     @patch.object(settings, "winreg")
     def test_inline_opt_in_is_bound_to_endpoint_and_model(self, registry):
         service = (engine.DEEP_URL, "deepseek-flash", "fake")
-        models.set_hud(service, service[1], True)
+        profiles.set_hud(service, service[1], True)
         saved = registry.SetValueEx.call_args.args[-1]
         registry.QueryValueEx.return_value = (saved, 1)
-        self.assertTrue(models.hud_enabled(service, service[1]))
-        self.assertFalse(models.hud_enabled(service, "deepseek-v4-pro"))
-        self.assertFalse(models.hud_enabled((engine.LOCAL_URL, service[1], ""), service[1]))
-        self.assertFalse(models.hud_enabled(None, "gpt-6.2-sol"))
+        self.assertTrue(profiles.hud_enabled(service, service[1]))
+        self.assertFalse(profiles.hud_enabled(service, "deepseek-v4-pro"))
+        self.assertFalse(profiles.hud_enabled((engine.LOCAL_URL, service[1], ""), service[1]))
+        self.assertFalse(profiles.hud_enabled(None, "gpt-6.2-sol"))
 
-    @patch.object(models, "hud_enabled", return_value=False)
+    @patch.object(profiles, "hud_enabled", return_value=False)
     def test_toolbar_model_switch_stays_on_endpoint_and_rechecks_hud(self, consent):
         window = MagicMock()
         window.settings = None
@@ -258,7 +257,7 @@ class CodeTests(unittest.TestCase):
         r = CodeReaderController(MagicMock())
         r.job, r.hud_pending = threading.Event(), True
         r.hud_area, r.hud_result = (100, 120, 350, 210), None
-        r.companion, r.inline = MagicMock(), MagicMock()
+        r.hud, r.inline = MagicMock(), MagicMock()
         r.detach_hud()
         self.assertTrue(r.hud_pending)
         self.assertFalse(r.job.is_set())
@@ -268,11 +267,11 @@ class CodeTests(unittest.TestCase):
         r.update_hud(
             dict(language="Python", summary="示例", comments={2: "把数值翻倍"}), final=True
         )
-        self.assertIn("把数值翻倍", r.companion.display.call_args.args[-1])
+        self.assertIn("把数值翻倍", r.hud.display.call_args.args[-1])
         self.assertFalse(r.job.is_set())
         self.assertFalse(r.hud_pending)
         r.dismiss_hud()
-        r.companion.hide.assert_called_once()
+        r.hud.hide.assert_called_once()
 
     def test_long_highlight_finishes_in_yielding_batches(self):
         pane = CodeEditorPane.__new__(CodeEditorPane)

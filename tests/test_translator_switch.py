@@ -21,7 +21,7 @@ class SelectionTests(unittest.TestCase):
         app = self.app = OverlayController.__new__(OverlayController)
         source = Image.new("L", (80, 16), 0)
         app.session = TranslationSession(
-            tr.LOCAL,
+            tr.OCR_ONLY,
             pr.CARD,
             phase="run",
             live=True,
@@ -46,7 +46,7 @@ class SelectionTests(unittest.TestCase):
         changed = Image.new("L", (80, 16), 255)
         app.grab_source = Mock(return_value=changed)
         app.scan(0)
-        app.workers.submit.assert_called_once_with(0, changed, None, 0, tr.LOCAL)
+        app.workers.submit.assert_called_once_with(0, changed, None, 0, tr.OCR_ONLY)
         app.activate_engine(tr.CUSTOM)
         app.workers.cancel.assert_called_once()
         app.workers.submit.assert_called_with(1, changed, None, 0, tr.CUSTOM)
@@ -87,7 +87,7 @@ class SettingsTests(unittest.TestCase):
         self.remember = self.enterContext(patch.object(saved, "remember"))
         dialog = self.dialog = TranslatorSettings.__new__(TranslatorSettings)
         dialog.app = Mock(policy=OverlayPolicy())
-        dialog.app.session.engine = tr.OFFLINE
+        dialog.app.session.engine = tr.OFFLINE_PACK
         dialog.closed = False
         dialog.close = Mock()
         dialog.profile = Mock(return_value=PROFILE)
@@ -110,7 +110,9 @@ class SettingsTests(unittest.TestCase):
                 self.write.reset_mock()
                 self.remember.side_effect = error
                 self.dialog.accept()
-                self.assertEqual(self.write.call_args_list, [call(tr.CUSTOM), call(tr.OFFLINE)])
+                self.assertEqual(
+                    self.write.call_args_list, [call(tr.CUSTOM), call(tr.OFFLINE_PACK)]
+                )
                 self.dialog.app.activate_engine.assert_not_called()
                 self.dialog.close.assert_not_called()
 

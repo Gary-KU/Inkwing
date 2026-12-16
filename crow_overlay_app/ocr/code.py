@@ -5,6 +5,8 @@ from unicodedata import east_asian_width
 
 from PIL import Image, ImageOps
 
+from crow_overlay_app.config.language import ui
+
 from . import tesseract
 from .tesseract import PADDING, Segmentation
 
@@ -85,9 +87,9 @@ def recognize_layout(im: Image.Image) -> tuple[str, dict[int, _Box]]:
     try:
         tsv = tesseract.recognize_tsv(image, Segmentation.BLOCK)
     except (OSError, AttributeError) as exc:
-        raise RuntimeError("未能加载小乌鸦的 Tesseract 运行库，请改用粘贴。") from exc
+        raise RuntimeError(ui("未能加载墨翎的 Tesseract 运行库，请改用粘贴。")) from exc
     if tsv is None:
-        raise RuntimeError("本地识别失败，请缩小选区或粘贴代码。")
+        raise RuntimeError(ui("本地识别失败，请缩小选区或粘贴代码。"))
     text, boxes = _layout(tsv)
 
     # Account for independent rounding of both dimensions during resize.

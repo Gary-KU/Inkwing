@@ -13,7 +13,7 @@ from crow_overlay_app.code_reader.annotations import (
     annotate,
     comment_format,
 )
-from crow_overlay_app.config.providers import LEVELS
+from crow_overlay_app.config.language import effort_title, model_title, ui
 from crow_overlay_app.ui.controls import retint, surface
 from crow_overlay_app.ui.theme import CODE_FAMILY, SYMBOL_FAMILY, tk_font
 
@@ -341,7 +341,7 @@ class CodeEditorPane:
         self.controller.frame_id = None
         self.result = None
         self.demo = False
-        self.window.meta.configure(text=f"{self.source.index('end-1c').split('.')[0]} 行")
+        self.window.meta.configure(text=ui("{0} 行", self.source.index("end-1c").split(".")[0]))
         if self.color_job:
             self.root.after_cancel(self.color_job)
         self.color_job = self.root.after(140, self.recolor)
@@ -386,12 +386,12 @@ class CodeEditorPane:
                     raise ValueError
                 if len(code) > 12000:
                     self.window.status.configure(
-                        text="内容过长，请分段粘贴，每次不超过 12000 字符。"
+                        text=ui("内容过长，请分段粘贴，每次不超过 12000 字符。")
                     )
                 else:
                     self.replace(code)
             except (tk.TclError, ValueError):
-                self.window.status.configure(text="剪贴板没有可用的代码文本。")
+                self.window.status.configure(text=ui("剪贴板没有可用的代码文本。"))
         return "break"
 
     def copy_text(self, event: tk.Event | None = None) -> str:
@@ -402,10 +402,10 @@ class CodeEditorPane:
                 self.root.clipboard_clear()
                 self.root.clipboard_append(text)
                 self.window.status.configure(
-                    text="已复制带注释的文本。" if with_notes else "已复制原码。"
+                    text=ui("已复制带注释的文本。") if with_notes else ui("已复制原码。")
                 )
             except tk.TclError:
-                self.window.status.configure(text="剪贴板正忙，请重试。")
+                self.window.status.configure(text=ui("剪贴板正忙，请重试。"))
         return "break"
 
     def finish(self, result: Explanation, demo: bool = False) -> None:
@@ -449,22 +449,26 @@ class CodeEditorPane:
             self.window.summary.configure(text=self.result["summary"])
             self.window.summary_icon.configure(text="✦")
             prefix = (
-                "示例  ·  " if self.demo else "本地提示  ·  " if self.result.get("local") else ""
+                ui("示例  ·  ")
+                if self.demo
+                else ui("本地提示  ·  ")
+                if self.result.get("local")
+                else ""
             )
             self.window.meta.configure(
                 text=prefix
                 + self.result["language"]
                 + "   ·   "
                 + str(len(self.result["comments"]))
-                + " 条注释"
+                + ui(" 条注释")
             )
-            self.window.status.configure(text="按住空格看源码，双击复制全文。")
+            self.window.status.configure(text=ui("按住空格看源码，双击复制全文。"))
             if self.controller.capture_info:
-                self.window.status.configure(text="点选区旁的「展开」查看全文，Alt + C 收起。")
+                self.window.status.configure(text=ui("点选区旁的「展开」查看全文，Alt + C 收起。"))
             if comment_format(self.result["language"])[0] == "▸ ":
-                self.window.status.configure(text="此格式仅供阅读，▸ 标记的解释不属于源码。")
+                self.window.status.configure(text=ui("此格式仅供阅读，▸ 标记的解释不属于源码。"))
             self.window.action.configure(
-                text="编辑源码",
+                text=ui("编辑源码"),
                 icon="back",
                 bg=self.window.paper,
                 fg=self.window.accent,
@@ -473,15 +477,22 @@ class CodeEditorPane:
         else:
             self.window.project.pack_forget()
             self.window.summary.configure(
-                text=f"点击「生成注释」会将下方代码发送给 {self.controller.provider()}，请先移除敏感信息。"
+                text=ui(
+                    "点击「生成注释」会将下方代码发送给 {0}，请先移除敏感信息。",
+                    ui(self.controller.provider()),
+                )
             )
             self.window.summary_icon.configure(text="ⓘ")
-            self.window.meta.configure(text=f"{self.source.index('end-1c').split('.')[0]} 行")
+            self.window.meta.configure(text=ui("{0} 行", self.source.index("end-1c").split(".")[0]))
             self.window.status.configure(
-                text=f"{self.window.model_name}  ·  思考强度 {LEVELS[self.window.effort]}"
+                text=ui(
+                    "{0}  ·  思考强度 {1}",
+                    model_title(self.window.model_name),
+                    effort_title(self.window.effort),
+                )
             )
             self.window.action.configure(
-                text="生成注释",
+                text=ui("生成注释"),
                 icon="spark",
                 bg=self.window.primary,
                 fg=self.window.on_primary,

@@ -8,10 +8,10 @@ from unittest.mock import patch
 
 from crow_overlay_app.code_reader import profiles
 from crow_overlay_app.config import providers, settings
-from crow_overlay_app.platform import focus, shortcut, vault
+from crow_overlay_app.platform import shortcut, vault
 from crow_overlay_app.translate import engine as translation
 from crow_overlay_app.ui import projection, theme
-from crow_overlay_app.ui.models import Settings
+from crow_overlay_app.ui.reader_settings import ReaderSettings
 
 
 class SettingsTests(TestCase):
@@ -58,8 +58,15 @@ class SettingsTests(TestCase):
                     reg.OpenKey.call_args.args[:2], (reg.HKEY_CURRENT_USER, r"Software\CrowOverlay")
                 )
                 self.assertEqual(reg.QueryValueEx.call_args.args[1], name)
-        self.assertEqual(focus.LOCK, "LockTranslationScroll")
-        self.assertEqual(focus.IMMERSIVE, "ImmersiveReplace")
+        self.assertEqual(translation.OCR_ONLY, "仅识别文字")
+        self.assertEqual(translation.OFFLINE_PACK, "仅本机翻译")
+        for label in (translation.OCR_ONLY, translation.OFFLINE_PACK):
+            self.registry.QueryValueEx.return_value = (label, self.registry.REG_SZ)
+            self.assertEqual(translation.load_engine(), label)
+            translation.save_engine(label)
+            self.assertEqual(self.registry.SetValueEx.call_args.args[-1], label)
+        self.assertEqual(settings.LOCK_SCROLL, "LockTranslationScroll")
+        self.assertEqual(settings.IMMERSIVE, "ImmersiveReplace")
         profiles.set_hud(None, "model", True)
         self.assertEqual(self.registry.SetValueEx.call_args.args[1], "InlineCapture")
         profiles.save_speed(providers.CODEX, "gpt-6.2-sol", "low")
@@ -110,16 +117,16 @@ class SettingsTests(TestCase):
             profiles.store_profile(providers.DEEPSEEK, service, True, False)
         self.assertFalse(self.vault.mock_calls)
 
-    @patch("crow_overlay_app.ui.models.os.startfile")
+    @patch("crow_overlay_app.ui.reader_settings.os.startfile")
     def test_key_links_only_open_the_selected_provider(self, start):
         for name, host in (
             (providers.DEEPSEEK, "platform.deepseek.com"),
             (providers.QWEN, "help.aliyun.com"),
         ):
-            Settings.open_keys(SimpleNamespace(name=name))
+            ReaderSettings.open_keys(SimpleNamespace(name=name))
             self.assertTrue(start.call_args.args[0].startswith(f"https://{host}/"))
         for name in (providers.CODEX, providers.LOCAL, providers.CUSTOM):
-            Settings.open_keys(SimpleNamespace(name=name))
+            ReaderSettings.open_keys(SimpleNamespace(name=name))
         self.assertEqual(start.call_count, 2)
 
 

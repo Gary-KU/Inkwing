@@ -7,6 +7,7 @@ from collections.abc import Callable
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException, HTTPResponse
 
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.translate.custom import GEMMA_MODELS
 from crow_overlay_app.translate.transport import Unavailable
 
@@ -15,22 +16,22 @@ DOWNLOAD_URL = "https://ollama.com/download/windows"
 LICENSE_URL = "https://ai.google.dev/gemma/terms"
 
 _MAX_LINE = 16 * 1024
-_FAILURE = "模型下载失败，请检查网络和可用磁盘空间"
-_BAD_REPLY = "Ollama 返回的下载状态无效"
+_FAILURE = ui("模型下载失败，请检查网络和可用磁盘空间")
+_BAD_REPLY = ui("Ollama 返回的下载状态无效")
 
 
 def _message(status: str, event: dict) -> str:
     # Ollama reports each layer separately. A layer reaching 100% is not success.
     if status == "pulling manifest":
-        return "正在读取模型清单"
+        return ui("正在读取模型清单")
     if status.startswith("verifying"):
-        return "正在校验模型"
+        return ui("正在校验模型")
     if status in ("writing manifest", "removing any unused layers"):
-        return "正在保存模型"
+        return ui("正在保存模型")
     total, done = event.get("total"), event.get("completed", 0)
     if type(total) is int and type(done) is int and 0 <= done <= total and total > 0:
-        return f"正在下载当前文件 · {100 * done // total}%"
-    return "正在下载模型"
+        return ui("正在下载当前文件 · {0}%", 100 * done // total)
+    return ui("正在下载模型")
 
 
 def _read(response: HTTPResponse, progress: Callable[[str], None], cancel: threading.Event) -> None:
@@ -42,7 +43,7 @@ def _read(response: HTTPResponse, progress: Callable[[str], None], cancel: threa
         if cancel.is_set():
             break
         if not line:
-            raise Unavailable("模型下载中断，请重试")
+            raise Unavailable(ui("模型下载中断，请重试"))
         if len(line) > _MAX_LINE:
             raise Unavailable(_BAD_REPLY)
         if not line.strip():
@@ -69,7 +70,7 @@ def pull(model: str, progress: Callable[[str], None], cancel: threading.Event) -
     if cancel.is_set():
         raise InterruptedError
     if type(model) is not str or model not in GEMMA_MODELS:
-        raise Unavailable("请选择支持的 TranslateGemma 模型")
+        raise Unavailable(ui("请选择支持的 TranslateGemma 模型"))
 
     # A direct connection bypasses system proxies, credentials and redirect handling.
     with closing(HTTPConnection("127.0.0.1", 11434, timeout=3)) as connection:
@@ -108,9 +109,9 @@ def pull(model: str, progress: Callable[[str], None], cancel: threading.Event) -
         except (ValueError, RecursionError):
             raise Unavailable(_BAD_REPLY) from None
         except TimeoutError:
-            raise Unavailable("Ollama 下载超时，请检查网络后重试") from None
+            raise Unavailable(ui("Ollama 下载超时，请检查网络后重试")) from None
         except (OSError, HTTPException):
-            raise Unavailable("无法连接本机 Ollama，请确认服务已启动") from None
+            raise Unavailable(ui("无法连接本机 Ollama，请确认服务已启动")) from None
         finally:
             if cancel.is_set():
                 raise InterruptedError from None

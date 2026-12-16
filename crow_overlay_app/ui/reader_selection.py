@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from typing import TYPE_CHECKING
 
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.platform import shortcut, win32
 from crow_overlay_app.ui.theme import WHITE, dpi_scale, px, tk_font, tokens
 
@@ -39,9 +40,9 @@ class CodeSelection:
             px(47, scale) - y,
             fill=WHITE,
             text=(
-                f"松手发送给 {controller.provider()}    ·    右键取消"
+                ui("松手发送给 {0}    ·    右键取消", ui(controller.provider()))
                 if auto
-                else "框选代码    ·    右键取消"
+                else ui("框选代码    ·    右键取消")
             ),
             font=tk_font(theme.type.title, True, scale=scale),
         )

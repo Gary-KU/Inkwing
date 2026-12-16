@@ -5,6 +5,8 @@ from ctypes import wintypes as wt
 from functools import cache
 from hashlib import sha256
 
+from crow_overlay_app.config.language import ui
+
 _GENERIC = 1
 _LOCAL_MACHINE = 2  # Current user, on this machine only. No roaming.
 _NOT_FOUND = 1168
@@ -74,10 +76,10 @@ def _read(target: str) -> str:
         if not size:
             return ""
         if not data or size > _MAX_BLOB:
-            raise OSError("保存的 API 密钥格式无效，请重新保存。")
+            raise OSError(ui("保存的 API 密钥格式无效，请重新保存。"))
         try:
             if size % 2:
-                raise OSError("保存的 API 密钥格式无效，请重新保存。")
+                raise OSError(ui("保存的 API 密钥格式无效，请重新保存。"))
             return ct.wstring_at(data, size // 2)
         finally:
             ct.memset(data, 0, size)
@@ -88,13 +90,13 @@ def _read(target: str) -> str:
 def save_key(url: str, key: str) -> None:
     """Call only after the user explicitly opts in to remembering this key."""
     if not url or not key:
-        raise ValueError("请填写 API 地址和密钥。")
+        raise ValueError(ui("请填写 API 地址和密钥。"))
     _save(_target(url), key)
 
 
 def save_translation(value: str) -> None:
     if not value or len(value.encode("utf-16-le")) > _MAX_BLOB:
-        raise ValueError("翻译配置过长，无法保存到 Windows 凭据管理器。")
+        raise ValueError(ui("翻译配置过长，无法保存到 Windows 凭据管理器。"))
     _save(_TRANSLATION, value)
 
 

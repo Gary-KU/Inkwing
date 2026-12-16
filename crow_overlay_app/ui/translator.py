@@ -7,6 +7,7 @@ import tkinter as tk
 from queue import Empty, SimpleQueue
 from tkinter import messagebox, ttk
 
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.platform import win32
 from crow_overlay_app.translate import custom, deployment, saved
 from crow_overlay_app.translate import engine as tr
@@ -32,7 +33,7 @@ def _run(
             result = custom.list_models()
         elif action == "download":
             deployment.pull(profile.model, lambda msg: results.put(("progress", msg)), cancel)
-            result = "已下载并校验模型，可以试译了。"
+            result = ui("已下载并校验模型，可以试译了。")
         else:
             start = time.perf_counter()
             translated = custom.translate(
@@ -44,9 +45,9 @@ def _run(
     except InterruptedError:
         return
     except Unavailable as exc:
-        results.put(("error", str(exc)))
+        results.put(("error", ui(str(exc))))
     except Exception:
-        results.put(("error", "请求失败，请检查服务和模型设置。"))
+        results.put(("error", ui("请求失败，请检查服务和模型设置。")))
     else:
         if not cancel.is_set():
             results.put((action, result))
@@ -57,7 +58,7 @@ class TranslatorSettings(InsetForm):
 
     def __init__(self, app):
         self.app = app
-        self.win = win = tk.Toplevel(app.root, class_="CrowModels")
+        self.win = win = tk.Toplevel(app.root, class_="InkwingTranslatorSettings")
         win.withdraw()
         self.theme = t = tokens(app.appearance)
         self.scale = dpi_scale(app.root)
@@ -77,7 +78,7 @@ class TranslatorSettings(InsetForm):
         self.loading = False
         self.closed = False
         self.installed = ()
-        win.title("小乌鸦  ·  接入翻译器")
+        win.title(ui("墨翎  ·  接入翻译器"))
         win.attributes("-topmost", True)
         win.resizable(False, False)
         win.configure(bg=t.bg, padx=self.px(t.space.xl), pady=self.px(t.space.lg))
@@ -104,9 +105,11 @@ class TranslatorSettings(InsetForm):
             fill="x",
             pady=(self.px(t.space.lg), self.px(t.space.sm)),
         )
-        self.url_row = self.entry("接口地址", self.url)
-        self.model_row, area = self.row("模型")
-        self.refresh = self.button(area, "获取本机列表", lambda: self.start("list"), accent=True)
+        self.url_row = self.entry(ui("接口地址"), self.url)
+        self.model_row, area = self.row(ui("模型"))
+        self.refresh = self.button(
+            area, ui("获取本机列表"), lambda: self.start("list"), accent=True
+        )
         self.combo = ttk.Combobox(
             area,
             textvariable=self.model,
@@ -119,16 +122,16 @@ class TranslatorSettings(InsetForm):
         )
         self.combo.pack(side="left", fill="x", expand=True)
         self.key_row = self.entry("API Key", self.key, masked=True)
-        self.deploy_row, area = self.row("部署")
+        self.deploy_row, area = self.row(ui("部署"))
         self.install = self.button(
-            area, "安装 Ollama ↗", lambda: self.open_link(deployment.DOWNLOAD_URL), accent=True
+            area, ui("安装 Ollama ↗"), lambda: self.open_link(deployment.DOWNLOAD_URL), accent=True
         )
         self.install.pack(side="left")
-        self.download = self.button(area, "下载", lambda: self.start("download"), accent=True)
+        self.download = self.button(area, ui("下载"), lambda: self.start("download"), accent=True)
         self.download.pack(side="right")
-        self.terms = self.button(area, "许可 ↗", lambda: self.open_link(deployment.LICENSE_URL))
+        self.terms = self.button(area, ui("许可 ↗"), lambda: self.open_link(deployment.LICENSE_URL))
         self.terms.pack(side="right")
-        self.persist_row, area = self.row("记住配置")
+        self.persist_row, area = self.row(ui("记住配置"))
         self.toggle = self.button(area, "", self.flip)
         self.toggle.pack(side="right")
         self.persist_hint = self.label(area, "", t.type.caption, t.mute)
@@ -140,17 +143,17 @@ class TranslatorSettings(InsetForm):
             label.pack(fill="x", padx=self.px(t.space.sm), pady=(self.px(t.space.sm), 0))
         footer = tk.Frame(win, bg=t.bg)
         footer.pack(fill="x", pady=(self.px(t.space.lg), 0))
-        self.test = self.button(footer, "试译示例", lambda: self.start("test"), accent=True)
+        self.test = self.button(footer, ui("试译示例"), lambda: self.start("test"), accent=True)
         self.test.pack(side="left")
         self.apply = self.button(
             footer,
-            "使用并重译" if app.session.region else "使用翻译器",
+            ui("使用并重译") if app.session.region else ui("使用翻译器"),
             self.accept,
             primary=True,
             width=114,
         )
         self.apply.pack(side="right")
-        self.cancel_button = self.button(footer, "取消", self.cancel_or_close, width=78)
+        self.cancel_button = self.button(footer, ui("取消"), self.cancel_or_close, width=78)
         self.cancel_button.configure(bg=t.well)
         self.cancel_button.pack(side="right", padx=self.px(t.space.sm))
         self.url.trace_add("write", self.address_changed)
@@ -176,7 +179,7 @@ class TranslatorSettings(InsetForm):
         try:
             os.startfile(url)
         except OSError:
-            self.message.configure(text=f"请在浏览器打开 {url}")
+            self.message.configure(text=ui("请在浏览器打开 {0}", url))
 
     def flip(self):
         self.remember.set(not self.remember.get())
@@ -186,11 +189,11 @@ class TranslatorSettings(InsetForm):
         keep = self.remember.get()
         self.toggle.configure(switch=keep)
         note = (
-            "保存在 Windows 凭据管理器"
+            ui("保存在 Windows 凭据管理器")
             if keep
-            else "应用时清除已记住的配置"
+            else ui("应用时清除已记住的配置")
             if self.remembered
-            else "仅本次运行有效"
+            else ui("仅本次运行有效")
         )
         self.persist_hint.configure(text=note)
 
@@ -237,22 +240,24 @@ class TranslatorSettings(InsetForm):
             size = deployment.MODELS.get(name)
             present = name in self.installed
             self.download.configure(
-                text="已安装" if present else f"下载 {size}" if size else "自行安装",
+                text=ui("已安装") if present else ui("下载 {0}", size) if size else ui("自行安装"),
                 state="normal" if size and not present else "disabled",
             )
             self.hint.configure(
-                text="选区文字只发给本机 Ollama。\n建议从 TranslateGemma 4B 开始，下载模型需要联网。"
+                text=ui(
+                    "选区文字只发给本机 Ollama。\n建议从 TranslateGemma 4B 开始，下载模型需要联网。"
+                )
             )
         else:
             address = (
-                "填写模型名与 /v1 基地址"
+                ui("填写模型名与 /v1 基地址")
                 if self.name == custom.OPENAI
-                else "填写 /translate 服务地址"
+                else ui("填写 /translate 服务地址")
             )
             self.hint.configure(
-                text=f"{address}，密钥可选。\n选区文字只发往指定接口，费用以服务商为准。"
+                text=ui("{0}，密钥可选。\n选区文字只发往指定接口，费用以服务商为准。", address)
             )
-        self.message.configure(text=f"试译只发送示例英文「{SAMPLE}」", fg=self.theme.mute)
+        self.message.configure(text=ui("试译只发送示例英文「{0}」", SAMPLE), fg=self.theme.mute)
 
     def profile(self):
         return custom.service(self.name, self.url.get(), self.model.get(), self.key.get())
@@ -263,13 +268,17 @@ class TranslatorSettings(InsetForm):
         try:
             profile = None if action == "list" else self.profile()
         except ValueError as exc:
-            self.message.configure(text=str(exc), fg=self.theme.danger)
+            self.message.configure(text=ui(str(exc)), fg=self.theme.danger)
             return
         if action == "download":
             size = deployment.MODELS.get(profile.model)
             if not size or not messagebox.askokcancel(
-                "下载本地模型",
-                f"将通过 Ollama 下载 {profile.model}（约 {size}），保存在 Ollama 模型目录。请先阅读并接受 Gemma 使用条款。",
+                ui("下载本地模型"),
+                ui(
+                    "将通过 Ollama 下载 {0}（约 {1}），保存在 Ollama 模型目录。请先阅读并接受 Gemma 使用条款。",
+                    profile.model,
+                    size,
+                ),
                 parent=self.win,
             ):
                 return
@@ -281,11 +290,11 @@ class TranslatorSettings(InsetForm):
         self.results = SimpleQueue()
         for widget in (self.test, self.apply, self.refresh, self.download):
             widget.configure(state="disabled")
-        self.cancel_button.configure(text="停止")
+        self.cancel_button.configure(text=ui("停止"))
         status = {
-            "list": "正在读取本机列表…",
-            "test": "正在试译示例…",
-            "download": "正在连接本机 Ollama…",
+            "list": ui("正在读取本机列表…"),
+            "test": ui("正在试译示例…"),
+            "download": ui("正在连接本机 Ollama…"),
         }
         self.message.configure(text=status[action], fg=self.theme.accent)
         threading.Thread(
@@ -313,9 +322,9 @@ class TranslatorSettings(InsetForm):
                 if self.installed and self.model.get() not in self.installed:
                     self.model.set(self.installed[0])
                 payload = (
-                    f"已找到 {len(self.installed)} 个本机模型。"
+                    ui("已找到 {0} 个本机模型。", len(self.installed))
                     if self.installed
-                    else "没有已安装的模型，可从 TranslateGemma 4B 开始。"
+                    else ui("没有已安装的模型，可从 TranslateGemma 4B 开始。")
                 )
             elif kind == "download":
                 self.installed = tuple(dict.fromkeys((*self.installed, self.model.get().strip())))
@@ -335,7 +344,7 @@ class TranslatorSettings(InsetForm):
             self.cancel.set()
             self.results = None
             self.cancel = None
-            self.cancel_button.configure(text="取消")
+            self.cancel_button.configure(text=ui("取消"))
             for widget in (self.test, self.apply, self.refresh):
                 widget.configure(state="normal")
 
@@ -344,7 +353,7 @@ class TranslatorSettings(InsetForm):
             self.close()
         else:
             self.edited()
-            self.message.configure(text="已停止等待。已发出的请求可能仍在服务端处理。")
+            self.message.configure(text=ui("已停止等待。已发出的请求可能仍在服务端处理。"))
 
     def _persist(self, profile: custom.Service) -> None:
         previous = self.app.session.engine
@@ -358,7 +367,7 @@ class TranslatorSettings(InsetForm):
                 try:
                     tr.save_engine(previous)
                 except OSError:
-                    raise ValueError("保存失败，无法恢复原引擎，请重新选择翻译引擎。") from None
+                    raise ValueError(ui("保存失败，无法恢复原引擎，请重新选择翻译引擎。")) from None
             raise
 
     def accept(self):
@@ -369,11 +378,11 @@ class TranslatorSettings(InsetForm):
             if self.app.policy.persist:
                 self._persist(profile)
         except ValueError as exc:
-            self.message.configure(text=str(exc), fg=self.theme.danger)
+            self.message.configure(text=ui(str(exc)), fg=self.theme.danger)
             return
         except OSError:
             self.message.configure(
-                text="无法保存设置，请检查 Windows 凭据和用户权限。", fg=self.theme.danger
+                text=ui("无法保存设置，请检查 Windows 凭据和用户权限。"), fg=self.theme.danger
             )
             return
         self.app.workers.service = profile

@@ -1,6 +1,6 @@
 ﻿; Unicode Inno Setup 6. Supply /DDistDir=... /DOutputDir=... [/DChineseFile=...].
-#define AppTitle "小乌鸦 Crow Overlay"
-#define AppVersion "1.2.0"
+#define AppTitle "Inkwing · 墨翎"
+#define AppVersion "1.3.0"
 #define AppExe "CrowOverlay.exe"
 
 #ifdef ChineseFile
@@ -14,11 +14,12 @@ AppId={{FB5324CE-9B64-4B27-AE5C-25BD4FAF4968}
 AppName={#AppTitle}
 AppVersion={#AppVersion}
 AppPublisher=Gary-KU
-AppPublisherURL=https://github.com/Gary-KU/crow-overlay
+AppPublisherURL=https://github.com/Gary-KU/Inkwing
 VersionInfoVersion={#AppVersion}.0
 VersionInfoDescription={#AppTitle}
 DefaultDirName={localappdata}\Programs\Crow Overlay
 DefaultGroupName={#AppTitle}
+UsePreviousGroup=no
 PrivilegesRequired=lowest
 #if VER >= EncodeVer(6, 3, 0)
 ArchitecturesAllowed=x64compatible
@@ -41,30 +42,36 @@ RestartApplications=no
 Compression=lzma2
 SolidCompression=yes
 OutputDir={#OutputDir}
-OutputBaseFilename=Crow-Overlay-Setup-{#AppVersion}-x64
+OutputBaseFilename=Inkwing-Setup-{#AppVersion}-x64
 
 [Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
 #ifdef UseChinese
 Name: "zhcn"; MessagesFile: "{#ChineseFile}"
-#else
-Name: "english"; MessagesFile: "compiler:Default.isl"
 #endif
 
 [CustomMessages]
+english.Translate=Inkwing - Translate
+english.ReadCode=Inkwing - Code Reader
+english.Launch=Start Inkwing
+english.Running=Inkwing or Crow Overlay is running. Exit translation and close the code reader before upgrading.%n%nSetup will not close your windows.
 #ifdef UseChinese
-Translate=小乌鸦翻译
-ReadCode=小乌鸦代码解读
-Launch=启动小乌鸦翻译
-Running=小乌鸦翻译已在运行。请先从浮条的「···」菜单退出旧版，释放 Alt + X 和 Alt + Shift + X。%n%n安装程序不会关闭正在运行的应用。
-#else
-Translate=Crow Overlay - Translate
-ReadCode=Crow Overlay - Explain code
-Launch=Start Crow Overlay translation
-Running=Crow Overlay is already running. Please exit the previous version from its toolbar menu to release Alt + X and Alt + Shift + X.%n%nSetup will not close running applications.
+zhcn.Translate=墨翎翻译
+zhcn.ReadCode=墨翎代码解读
+zhcn.Launch=启动墨翎翻译
+zhcn.Running=检测到墨翎或旧版小乌鸦正在运行。请退出翻译并关闭代码解读窗口后再升级。%n%n安装程序不会自动关闭你的窗口。
 #endif
 
 [Files]
 Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; Only the known shortcuts from the previous Chinese and English builds.
+Type: files; Name: "{userprograms}\小乌鸦 Crow Overlay\小乌鸦翻译.lnk"
+Type: files; Name: "{userprograms}\小乌鸦 Crow Overlay\小乌鸦代码解读.lnk"
+Type: files; Name: "{userprograms}\小乌鸦 Crow Overlay\Crow Overlay - Translate.lnk"
+Type: files; Name: "{userprograms}\小乌鸦 Crow Overlay\Crow Overlay - Explain code.lnk"
+Type: dirifempty; Name: "{userprograms}\小乌鸦 Crow Overlay"
 
 [Icons]
 Name: "{group}\{cm:Translate}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"

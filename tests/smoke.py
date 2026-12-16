@@ -7,12 +7,10 @@ from ctypes import wintypes as wt
 
 from crow_overlay_app.ocr.tesseract import shutdown
 from crow_overlay_app.ocr.translation import read
-from crow_overlay_app.platform import focus as focus
 from crow_overlay_app.platform import shortcut as crow_shortcut
-from crow_overlay_app.platform import win32
+from crow_overlay_app.platform import wheel, win32
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate import offline
-from crow_overlay_app.translate import paragraph as paragraph
 from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool
 from crow_overlay_app.ui import projection as pr
@@ -203,7 +201,7 @@ class SmokeOverlay(OverlayController):
         box = self.session.region
         handle = win32.get_hwnd(self.overlay)
         assert win32.is_click_through(handle)
-        gesture = focus.InlineClick(box, self.scroll_lock.source, handle, self.keys)
+        gesture = wheel.InlineClick(box, self.scroll_lock.source, handle, self.keys)
         self.scroll_lock.gesture = gesture
         for x, y in ((box[0] + 4, box[1] + 4), ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)):
             point = wt.POINT(x, y)
@@ -287,9 +285,12 @@ def verify_local_pack() -> None:
             ("Keep the window open until the file is ready.", "窗口"),
             ("当前文件已保存。", "saved"),
         ):
-            answer, provider = translator.translate(text, "auto", "", tr.OFFLINE)
+            answer, provider = translator.translate(text, "auto", "", tr.OFFLINE_PACK)
             assert expected in answer.lower() and provider == "本机翻译", answer
-        assert translator.translate("Good night", "auto", "", tr.OFFLINE) == ("晚安", "本地词条")
+        assert translator.translate("Good night", "auto", "", tr.OFFLINE_PACK) == (
+            "晚安",
+            "本地词条",
+        )
     finally:
         client.close()
 

@@ -6,7 +6,7 @@ from ctypes import wintypes as wt
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.platform import focus
+from crow_overlay_app.platform import wheel
 from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.ui import projection as pr
 from crow_overlay_app.ui.overlay import OverlayController
@@ -14,17 +14,25 @@ from crow_overlay_app.ui.overlay import OverlayController
 
 class InlineClickTests(TestCase):
     def setUp(self):
-        self.target = self.enterContext(patch.object(focus, "window_at", return_value=33))
-        self.clock = self.enterContext(patch.object(focus.time, "monotonic", return_value=10.0))
-        self.enterContext(patch.object(focus, "_metric", return_value=6))
-        self.enterContext(patch.object(focus, "_double_time", return_value=500))
+        self.target = self.enterContext(patch.object(wheel, "window_at", return_value=33))
+        self.clock = self.enterContext(patch.object(wheel.time, "monotonic", return_value=10.0))
+        self.enterContext(patch.object(wheel, "_metric", return_value=6))
+        self.enterContext(patch.object(wheel, "_double_time", return_value=500))
         self.box = (-100, 100, 30, 130)
         self.events = queue.Queue()
-        self.gesture = focus.InlineClick(self.box, 33, 44, self.events)
+        self.gesture = wheel.InlineClick(self.box, 33, 44, self.events)
 
     def tap(self, x=-50, y=110, dx=0, captured=True):
         self.assertEqual(self.gesture.button(0x201, wt.POINT(x, y)), captured)
         self.assertEqual(self.gesture.button(0x202, wt.POINT(x + dx, y)), captured)
+
+    def test_click_region_never_inherits_the_toolbar_hover_margin(self):
+        self.tap(-100, 100)
+        self.tap(29, 129)
+        self.tap(-101, 100, captured=False)
+        self.tap(30, 129, captured=False)
+        self.tap(29, 130, captured=False)
+        self.assertTrue(self.events.empty())
 
     def test_needs_two_completed_nearby_clicks_in_one_visible_box(self):
         self.tap()
@@ -52,7 +60,7 @@ class InlineClickTests(TestCase):
         self.assertTrue(self.events.empty())
 
     def test_wheel_switch_does_not_turn_off_inline_close(self):
-        lock = focus.WheelLock()
+        lock = wheel.WheelLock()
         lock.select(self.box)
         result = []
         point = wt.POINT(-50, 110)
@@ -64,10 +72,10 @@ class InlineClickTests(TestCase):
             return 0
 
         with (
-            patch.object(focus, "_hook", return_value=77) as hook,
-            patch.object(focus, "_unhook"),
-            patch.object(focus, "_next", return_value=0),
-            patch.object(focus, "_get", side_effect=pump),
+            patch.object(wheel, "_hook", return_value=77) as hook,
+            patch.object(wheel, "_unhook"),
+            patch.object(wheel, "_next", return_value=0),
+            patch.object(wheel, "_get", side_effect=pump),
         ):
             lock.watch(self.box, 44, self.events)
             lock.thread.join(1)
@@ -99,7 +107,7 @@ class InlineClickTests(TestCase):
         app.overlay = Mock()
         app.overlay.winfo_ismapped.return_value = True
         app.scroll_lock = Mock(gesture=self.gesture)
-        self.events.put(focus.InlineClick(self.box, 33, 44, self.events))
+        self.events.put(wheel.InlineClick(self.box, 33, 44, self.events))
         app._dispatch_keys()
         app.stop.assert_not_called()
         for field, value in (

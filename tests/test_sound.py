@@ -10,7 +10,7 @@ from crow_overlay_app.config import settings
 from crow_overlay_app.platform import sound
 from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.ui.overlay import OverlayController
-from crow_overlay_app.ui.sound_option import sound_row
+from crow_overlay_app.ui.preferences import sound_row
 
 
 class SoundTests(unittest.TestCase):

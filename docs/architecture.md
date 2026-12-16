@@ -1,8 +1,8 @@
-# Crow Overlay v1.2.0 架构与性能
+# 墨翎 · Inkwing 架构与性能
 
 [使用说明](../README.md) · [更新日志](../CHANGELOG.md) · [翻译器配置](translators.md) · [离线基准](#离线基准)
 
-从 v1.1.7 到 v1.2.0，两个 Windows 启动入口保留，框选、识别、翻译和显示分别交给独立模块。要看懂这次改动，可以先看三个用户操作。
+这里按 v1.3.0 代码说明应用边界。入口规模、轮询对比和离线耗时保留 v1.2.0 的历史记录，便于复测。先看三个日常操作。
 
 | 操作 | 决定结果的机制 |
 | --- | --- |
@@ -10,26 +10,40 @@
 | 重选刚看过的文字 | 相同像素可以复用上一次识别。相同文字能否复用译文，还要看语言、引擎和本机优先策略。 |
 | 选择「仅本机翻译」或「自定义翻译器」 | 这两条路径各自独立。服务不可用时显示错误，均不会把待译文字交给内置在线备用服务。 |
 
-## 和 v1.1.7 相比，代码移到了哪里
+## v1.3.0 的职责边界
+
+| 开发时要改什么 | 应该看哪里 | 需要保持的约定 |
+| --- | --- | --- |
+| 滚轮锁定和双击结束 | [wheel.py](../crow_overlay_app/platform/wheel.py) 的 `WheelLock` 与 `InlineClick` | Windows 钩子线程仅处理输入，窗口操作留给 Tk 主线程 |
+| 浮条淡入淡出和自动隐藏 | [immersive.py](../crow_overlay_app/ui/immersive.py) 的 `Fade`、`AutoHide` 和 `near` | 调度和取消动画都在 Tk 线程上进行。选区外的磨砂由 [inline.py](../crow_overlay_app/ui/inline.py) 的 `Focus` 绘制 |
+| 选区、面板和按钮 | [geometry.py](../crow_overlay_app/ui/geometry.py) 计算面板位置，[tool_layout.py](../crow_overlay_app/ui/tool_layout.py) 计算按钮矩形 | 绘制和点击使用相同的缩放边界 |
+| 设置窗口 | [ReaderSettings](../crow_overlay_app/ui/reader_settings.py) 与 [TranslatorSettings](../crow_overlay_app/ui/translator.py) 共用 [InsetForm](../crow_overlay_app/ui/forms.py) | 复用表单行、密钥遮挡和截图保护。两类服务的地址、授权和凭据各自管理 |
+| 原位提示浮条 | [hud.py](../crow_overlay_app/ui/hud.py) 的 `InlineHUD` 呈现状态，[profiles.py](../crow_overlay_app/code_reader/profiles.py) 管理 `hud_id`、`hud_enabled`、`set_hud` | 原位授权对应确认过的服务和模型 |
+| 引擎路由 | [engine.py](../crow_overlay_app/translate/engine.py) 的 `OCR_ONLY` 与 `OFFLINE_PACK` | 前者只提取文字，后者在本机翻译。持久化值仍为「仅识别文字」和「仅本机翻译」 |
+| 语言与显示偏好 | [language.py](../crow_overlay_app/config/language.py)、[english.py](../crow_overlay_app/config/english.py) 与 [preferences.py](../crow_overlay_app/ui/preferences.py) | 在载入界面前选定语言。命令行 `--lang=zh` 或 `--lang=en` 只覆盖当前启动，不改写已保存的偏好 |
+
+两个程序沿用 `HKCU\Software\CrowOverlay` 的偏好、Windows 凭据目标前缀和既有启动路径。解读窗口的唤醒与框选事件由 [shortcut.py](../crow_overlay_app/platform/shortcut.py) 定义，翻译窗口的唤醒事件由 [hotkeys.py](../crow_overlay_app/platform/hotkeys.py) 定义。更换产品显示名称或界面语言不会改变进程间事件名。
+
+## 从 v1.1.7 到 v1.2.0 的五阶段重构
 
 | 可直接核对的项目 | v1.1.7 | v1.2.0 |
 | --- | ---: | ---: |
-| [翻译启动文件](https://github.com/Gary-KU/crow-overlay/blob/v1.1.7/crow_overlay.pyw) | 1,350 行 | [17 行](../crow_overlay.pyw) |
-| [解读启动文件](https://github.com/Gary-KU/crow-overlay/blob/v1.1.7/crow_code.pyw) | 1,132 行 | [6 行](../crow_code.pyw) |
+| [翻译启动文件](https://github.com/Gary-KU/Inkwing/blob/v1.1.7/crow_overlay.pyw) | 1,350 行 | [17 行](https://github.com/Gary-KU/Inkwing/blob/v1.2.0/crow_overlay.pyw) |
+| [解读启动文件](https://github.com/Gary-KU/Inkwing/blob/v1.1.7/crow_code.pyw) | 1,132 行 | [6 行](https://github.com/Gary-KU/Inkwing/blob/v1.2.0/crow_code.pyw) |
 | 单元测试文件 | 5 | 37 |
 | 以 `test_` 开头的测试函数和方法 | 48 | 247 |
 
-行数包含空行与注释。两个启动文件现在只负责选择入口，原先的功能迁到下文的六个包中。测试数量按两个版本中 `test_*.py` 的定义统计。v1.2.0 在 Windows 上实际运行了全部 247 项。另外还有启动真实窗口的冒烟验证和独立的离线基准。测试数无法代替分支覆盖率。
+行数包含空行与注释。在 v1.2.0 中，两个启动文件只负责选择入口，原先的功能迁到下文的六个包中。测试数量按两个版本中 `test_*.py` 的定义统计。v1.2.0 在 Windows 上实际运行了全部 247 项。另外还有启动真实窗口的冒烟验证和独立的离线基准。测试数无法代替分支覆盖率。
 
 ### 五次可以独立审阅的重构
 
 | 提交 | 目标 | 对维护者的影响 |
 | --- | --- | --- |
-| [阶段 1 · `ca89cc3`](https://github.com/Gary-KU/crow-overlay/commit/ca89cc3c950722e18511560081828f50f522c76c) | 保留两个启动入口 | 把实现迁入应用包，解读模块可单独导入，导入不会启动 Tk 主循环。 |
-| [阶段 2 · `a051cf0`](https://github.com/Gary-KU/crow-overlay/commit/a051cf015deb2ca6c142eeb06412e0b15511ee2f) | 收拢平台依赖 | Win32、Tesseract、注册表和模型预设集中维护。Windows 句柄、数据类型和资源释放方式无需各窗口分别定义。 |
-| [阶段 3 · `0ff9f42`](https://github.com/Gary-KU/crow-overlay/commit/0ff9f420c6ad2876c18709063d6befc2b53012d9) | 拆开状态和后台任务 | 窗口负责交互，会话记录当前选区，工作线程处理带取消令牌的任务。离线冒烟验证有了单独入口。 |
-| [阶段 4 · `9c578e9`](https://github.com/Gary-KU/crow-overlay/commit/9c578e9d9d64c58268a8c358a940635b374b59cf) | 统一绘制和交互 | 尺寸和配色来自同一套主题参数。高 DPI 缩放后的按钮边界同时用于绘制和命中测试，切换主题无需重建整个编辑区。 |
-| [阶段 5 · `590fa49`](https://github.com/Gary-KU/crow-overlay/commit/590fa494cd278231a1f01d0a52340d2e4d7d512f) | 把接口变成可检查的约定 | 为关键接口补充类型和说明，统一格式，在打包后的程序上重跑离线验证。 |
+| [阶段 1 · `ca89cc3`](https://github.com/Gary-KU/Inkwing/commit/ca89cc3c950722e18511560081828f50f522c76c) | 保留两个启动入口 | 把实现迁入应用包，解读模块可单独导入，导入不会启动 Tk 主循环。 |
+| [阶段 2 · `a051cf0`](https://github.com/Gary-KU/Inkwing/commit/a051cf015deb2ca6c142eeb06412e0b15511ee2f) | 收拢平台依赖 | Win32、Tesseract、注册表和模型预设集中维护。Windows 句柄、数据类型和资源释放方式无需各窗口分别定义。 |
+| [阶段 3 · `0ff9f42`](https://github.com/Gary-KU/Inkwing/commit/0ff9f420c6ad2876c18709063d6befc2b53012d9) | 拆开状态和后台任务 | 窗口负责交互，会话记录当前选区，工作线程处理带取消令牌的任务。离线冒烟验证有了单独入口。 |
+| [阶段 4 · `9c578e9`](https://github.com/Gary-KU/Inkwing/commit/9c578e9d9d64c58268a8c358a940635b374b59cf) | 统一绘制和交互 | 尺寸和配色来自同一套主题参数。高 DPI 缩放后的按钮边界同时用于绘制和命中测试，切换主题无需重建整个编辑区。 |
+| [阶段 5 · `590fa49`](https://github.com/Gary-KU/Inkwing/commit/590fa494cd278231a1f01d0a52340d2e4d7d512f) | 把接口变成可检查的约定 | 为关键接口补充类型和说明，统一格式，在打包后的程序上重跑离线验证。 |
 
 例如，新增一个兼容翻译服务时，协议和响应校验集中在 [custom.py](../crow_overlay_app/translate/custom.py)，界面只传递不可变的服务配置。请求失败、取消和切换服务可在本机用[回环 HTTP 测试](../tests/test_translator_http.py)与[会话切换测试](../tests/test_translator_switch.py)检查，无需改动全局热键、OCR 或桌面图层。
 
@@ -98,7 +112,7 @@ sequenceDiagram
 - 共享内存共 8 字节，保存 32 位输入时间和 32 位请求编号。编号最低位区分代码与翻译，其余位标识先后。命名互斥量 `Write` 串行化写入。
 - 热键使用 Windows 消息时间 `MSG.time`。比较近期请求时考虑 32 位时钟回绕。即使较早的 `Alt+C` 消息被延迟处理，也不会因后到而抢回较新的 `Alt+X`。同一毫秒的请求按写入顺序决定。
 - Tk 线程以零超时尝试获取 `Screen`，忙时约 10 毫秒后重试。交接时撤掉旧框选和桌面提示，保留解读窗口中的源码。解读预览和最终结果出队时再次核对请求。
-- [鼠标处理](../crow_overlay_app/platform/focus.py)将滚轮锁定与双击结束分开。允许滚动时仍可双击原位译文框结束。手势要匹配当前选区、目标窗口和系统双击阈值，旧手势不能结束新会话。双击卡片正文仍为复制。
+- [鼠标处理](../crow_overlay_app/platform/wheel.py)将滚轮锁定与双击结束分开。允许滚动时仍可双击原位译文框结束。手势要匹配当前选区、目标窗口和系统双击阈值，旧手势不能结束新会话。双击卡片正文仍为复制。
 
 ## 翻译请求会去哪里
 
@@ -108,7 +122,7 @@ sequenceDiagram
 | --- | --- |
 | 仅识别文字 | OCR 线程直接返回原文，不等待模型或网络。 |
 | 仅本机翻译 | 先匹配本地词条，再尝试中英双向离线包。包缺失、模型异常或语言不支持时提示原因。 |
-| 自动切换 | 先查本地词条。开启「本机优先」后可尝试离线包。需要联网时按可用性选择 Google、Mozhi · Google 和 MyMemory。旧设置「增强自动」读作「自动切换」。 |
+| 自动切换 | 先查本地词条。开启「本机优先」后可尝试离线包。需要联网时按可用性选择 Google、Mozhi · Google 和 MyMemory。两个旧自动模式均读取为「自动切换」。 |
 | 固定在线引擎 | 只使用所选服务。Google 有两个请求入口，Mozhi 使用 Google 翻译后端。 |
 | 自定义翻译器 | 仅访问用户指定的 Ollama、OpenAI 兼容服务或 LibreTranslate。配置缺失时提示配置，不加入自动切换。 |
 
@@ -124,6 +138,8 @@ sequenceDiagram
 [离线客户端](../crow_overlay_app/translate/offline.py)按需启动 `offline/CrowOffline.exe`，通过标准输入输出的匿名管道逐行收发 UTF-8 JSON，无需监听端口。[模型进程](../crow_overlay_app/translate/offline_worker.py)使用 SentencePiece 和 CTranslate2 在 CPU 上推理。可在用户框选时用固定短词预热英译中。对轻量模型容易重复或补写的常见英文问候语，仅在整句匹配时用本地短语表，长句仍交给模型。自动模式下，本机翻译失败仍可能联网。处理敏感文本时请选择「仅本机翻译」或「仅识别文字」。
 
 [自定义适配器](../crow_overlay_app/translate/custom.py)限制目标地址和响应大小，拒绝自动重定向，禁用从环境继承的代理和凭据。远端要求 HTTPS，仅回环地址允许 HTTP。Ollama 使用固定的本机地址，并核对已安装的模型及云端标识。下载模型可能联网，用户自行部署的服务也可能向外转发文字，需要信任服务本身。
+
+[部署模块](../crow_overlay_app/translate/deployment.py)只接受预设的 TranslateGemma 型号。用户确认后，它向本机 Ollama 发起下载请求并读取分层进度与校验状态。取消操作关闭本次下载连接，不删除模型。
 
 选择记住配置后，[翻译器设置](../crow_overlay_app/translate/saved.py)通过 [Windows 凭据管理器](../crow_overlay_app/platform/vault.py)保存，与代码解读的服务密钥分开。记录中的 SHA-256 用于发现意外损坏，凭据保护由 Windows 提供。
 
@@ -151,7 +167,7 @@ sequenceDiagram
 
 ## 空闲轮询前后对比
 
-基线选用[完成分层后的 `590fa49`](https://github.com/Gary-KU/crow-overlay/commit/590fa494cd278231a1f01d0a52340d2e4d7d512f)，便于逐个对照同名控制器。下表是源码中的计划间隔，单位为毫秒。Tk 调度、系统负载和用户输入都会影响实际执行时间。
+基线选用[完成分层后的 `590fa49`](https://github.com/Gary-KU/Inkwing/commit/590fa494cd278231a1f01d0a52340d2e4d7d512f)，便于逐个对照同名控制器。下表是源码中的计划间隔，单位为毫秒。Tk 调度、系统负载和用户输入都会影响实际执行时间。
 
 | 任务 | 基线空闲 | v1.2.0 空闲 | 活动时的变化 |
 | --- | --- | --- | --- |
@@ -165,7 +181,7 @@ sequenceDiagram
 
 ## 离线基准
 
-在一台 Intel Core i5-14400、Python 3.12.10 x64、Pillow 12.3.0 的 Windows 电脑上，使用中英双向 CPU 离线包运行[合成图片基准](../tests/bench_translation.py)。下表每格为 **P50 / P95，单位毫秒**。
+以下数据来自 v1.2.0。在一台 Intel Core i5-14400、Python 3.12.10 x64、Pillow 12.3.0 的 Windows 电脑上，使用中英双向 CPU 离线包运行[合成图片基准](../tests/bench_translation.py)。下表每格为 **P50 / P95，单位毫秒**。
 
 | 输入 | 新图到 OCR 预览 | 新图到原位图层完成 | 同图立即重选到图层完成 |
 | --- | ---: | ---: | ---: |

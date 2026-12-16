@@ -10,6 +10,8 @@ import tkinter
 import urllib.request
 from pathlib import Path
 
+from crow_overlay_app.paths import TEMP_SUBDIR
+
 src = Path(__file__).resolve().parent
 local = Path(os.environ["LOCALAPPDATA"])
 base = local / "Programs" / "Crow Translate"
@@ -139,7 +141,7 @@ if __name__ == "__main__":
             "--offline",
         )
     else:
-        work = local / "Temp" / "eda_work"
+        work = local / TEMP_SUBDIR
         work.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=work, prefix="crow-install-") as tmp:
             install(Path(tmp))

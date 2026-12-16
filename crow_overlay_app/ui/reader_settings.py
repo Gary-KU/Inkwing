@@ -1,4 +1,4 @@
-"""Tk model settings. Network requests occur only on explicit catalog queries."""
+"""Code reader settings. Fetch model lists on demand outside the Tk thread."""
 
 import os
 import queue
@@ -8,7 +8,9 @@ from tkinter import ttk
 from typing import TYPE_CHECKING
 
 from crow_overlay_app.code_reader import profiles
+from crow_overlay_app.config.language import effort_title, model_title, ui
 from crow_overlay_app.config.providers import (
+    CLI_DEFAULT,
     CODEX,
     CUSTOM,
     DEEPSEEK,
@@ -30,12 +32,12 @@ if TYPE_CHECKING:
     from crow_overlay_app.ui.reader import CodeReaderWindow
 
 
-class Settings(InsetForm):
+class ReaderSettings(InsetForm):
     """Provider controls share one segmented selector and an inset form."""
 
     def __init__(self, reader: "CodeReaderWindow") -> None:
         self.reader = reader
-        self.win = win = tk.Toplevel(reader.root, class_="CrowModels")
+        self.win = win = tk.Toplevel(reader.root, class_="InkwingReaderSettings")
         reader.settings = win
         self.theme = style_tokens = tokens(reader.theme)
         self.scale = dpi_scale(reader.root)
@@ -48,7 +50,7 @@ class Settings(InsetForm):
         self.model = tk.StringVar(win)
         self.remember = tk.BooleanVar(win, value=False)
         self.rows = []
-        win.title("模型设置")
+        win.title(ui("模型设置"))
         win.transient(reader.root)
         win.resizable(False, False)
         win.configure(
@@ -81,9 +83,9 @@ class Settings(InsetForm):
             fill="x",
             pady=(self.px(style_tokens.space.lg), self.px(style_tokens.space.sm)),
         )
-        self.url_row = self.entry("接口地址", self.url)
-        self.model_row, content = self.row("模型")
-        self.test = self.button(content, "获取模型", self.check, accent=True)
+        self.url_row = self.entry(ui("接口地址"), self.url)
+        self.model_row, content = self.row(ui("模型"))
+        self.test = self.button(content, ui("获取模型"), self.check, accent=True)
         self.combo = ttk.Combobox(
             content,
             textvariable=self.model,
@@ -96,7 +98,7 @@ class Settings(InsetForm):
         )
         self.combo.pack(fill="x", expand=True, side="left")
         self.key_row = self.entry("API Key", self.key, masked=True)
-        self.effort_row, content = self.row("思考强度")
+        self.effort_row, content = self.row(ui("思考强度"))
         self.strength = Segmented(
             content,
             ("",),
@@ -140,12 +142,12 @@ class Settings(InsetForm):
         self.message.pack(anchor="w", pady=(self.px(style_tokens.space.xs), 0))
         actions = tk.Frame(self.win, bg=style_tokens.bg)
         actions.pack(fill="x", pady=(self.px(style_tokens.space.lg), 0))
-        self.apply = self.button(actions, "应用设置", self.accept, primary=True, width=108)
+        self.apply = self.button(actions, ui("应用设置"), self.accept, primary=True, width=108)
         self.apply.pack(side="right")
-        cancel = self.button(actions, "取消", self.close, width=72)
+        cancel = self.button(actions, ui("取消"), self.close, width=72)
         cancel.configure(bg=style_tokens.well)
         cancel.pack(side="right", padx=self.px(style_tokens.space.sm))
-        self.key_link = self.button(actions, "申请密钥 ↗", self.open_keys, accent=True)
+        self.key_link = self.button(actions, ui("申请密钥 ↗"), self.open_keys, accent=True)
 
     def layout_rows(self) -> None:
         """Only visible rows own separators. Credentials stay masked on provider changes."""
@@ -168,7 +170,7 @@ class Settings(InsetForm):
         try:
             os.startfile(page)
         except OSError:
-            self.message.configure(text=f"请在浏览器打开 {page}")
+            self.message.configure(text=ui("请在浏览器打开 {0}", page))
 
     def address_changed(self, *_args: str) -> None:
         """Clear endpoint-specific credentials and models immediately."""
@@ -179,8 +181,8 @@ class Settings(InsetForm):
     def edited(self, *_args: str) -> None:
         """Invalidate in-flight catalog results after a credential change."""
         self.generation += 1
-        self.test.configure(state="normal", text="获取模型")
-        self.message.configure(text="获取模型只查询列表，不会上传代码。")
+        self.test.configure(state="normal", text=ui("获取模型"))
+        self.message.configure(text=ui("获取模型只查询列表，不会上传代码。"))
 
     def toggle_memory(self) -> None:
         """Toggle credential storage or the separate Codex Fast preference."""
@@ -202,11 +204,11 @@ class Settings(InsetForm):
         effort = self.allowed[self.strength.current()]
         self.message.configure(
             text={
-                "default": "由服务商决定思考强度。",
-                "none": "关闭额外思考，优先响应速度。",
-                "low": "低强度思考，优先响应速度。",
-                "medium": "中等强度，兼顾速度和细节。",
-            }.get(effort, "深入思考可能需要更长时间。")
+                "default": ui("由服务商决定思考强度。"),
+                "none": ui("关闭额外思考，优先响应速度。"),
+                "low": ui("低强度思考，优先响应速度。"),
+                "medium": ui("中等强度，兼顾速度和细节。"),
+            }.get(effort, ui("深入思考可能需要更长时间。"))
         )
 
     def choose(self, name: str) -> None:
@@ -230,23 +232,28 @@ class Settings(InsetForm):
             else profiles.speed(name, selected)
         )
         hints = {
-            CODEX: "使用本机 Codex CLI 的登录状态。",
-            DEEPSEEK: "DeepSeek 官方接口  ·  api.deepseek.com",
-            QWEN: "阿里云百炼  ·  北京  ·  dashscope.aliyuncs.com",
-            LOCAL: "localhost:11434  ·  启动 Ollama 后获取模型。",
-            CUSTOM: "兼容 Chat Completions。输入密钥前请核对域名。",
+            CODEX: ui("使用本机 Codex CLI 的登录状态。"),
+            DEEPSEEK: ui("DeepSeek 官方接口  ·  api.deepseek.com"),
+            QWEN: ui("阿里云百炼  ·  北京  ·  dashscope.aliyuncs.com"),
+            LOCAL: ui("localhost:11434  ·  启动 Ollama 后获取模型。"),
+            CUSTOM: ui("兼容 Chat Completions。输入密钥前请核对域名。"),
         }
         self.info.configure(text=hints[name])
         if name == CODEX:
-            self.message.configure(text="仅用于代码注释，不影响翻译或 Codex 全局设置。")
-            self.memory_label.configure(text="Fast 加速")
-            self.memory_hint.configure(text="会消耗更多 Codex 额度")
+            self.message.configure(text=ui("仅用于代码注释，不影响翻译或 Codex 全局设置。"))
+            self.memory_label.configure(text=ui("Fast 加速"))
+            self.memory_hint.configure(text=ui("会消耗更多 Codex 额度"))
         else:
             self.test.pack(side="right", before=self.combo)
-            self.memory_label.configure(text="记住模型" if name == LOCAL else "记住密钥")
-            self.memory_hint.configure(text="" if name == LOCAL else "密钥存入 Windows 凭据管理器")
-        self.combo.configure(state="readonly" if name == CODEX else "normal", values=preset.models)
-        self.model.set(current)
+            self.memory_label.configure(text=ui("记住模型") if name == LOCAL else ui("记住密钥"))
+            self.memory_hint.configure(
+                text="" if name == LOCAL else ui("密钥存入 Windows 凭据管理器")
+            )
+        self.combo.configure(
+            state="readonly" if name == CODEX else "normal",
+            values=tuple(map(model_title, preset.models)),
+        )
+        self.model.set(model_title(current) if name == CODEX else current)
         if preset.key_page:
             self.key_link.pack(side="left")
         if name in KEY_PROVIDERS or name == CUSTOM:
@@ -259,12 +266,12 @@ class Settings(InsetForm):
                 failed = True
             self.key.set(selected[2] if selected else secret)
             if failed:
-                self.message.configure(text="无法读取已保存的密钥，请重新输入。")
+                self.message.configure(text=ui("无法读取已保存的密钥，请重新输入。"))
         self.refresh_levels(level)
         if name in REMEMBERABLE:
             self.remember.set(self.saved or (name == LOCAL and selected is not None))
         if name == CUSTOM:
-            self.message.configure(text="支持基础地址或完整接口，密钥仅在本次运行中使用。")
+            self.message.configure(text=ui("支持基础地址或完整接口，密钥仅在本次运行中使用。"))
         self.layout_rows()
         if name == LOCAL:
             self.combo.focus_set()
@@ -285,8 +292,8 @@ class Settings(InsetForm):
             return
         self.generation += 1
         serial = self.generation
-        self.test.configure(state="disabled", text="查询中…")
-        self.message.configure(text="正在查询服务商的模型列表…")
+        self.test.configure(state="disabled", text=ui("查询中…"))
+        self.message.configure(text=ui("正在查询服务商的模型列表…"))
 
         def worker() -> None:
             try:
@@ -294,7 +301,7 @@ class Settings(InsetForm):
             except (RuntimeError, ValueError) as exc:
                 data = str(exc)
             except Exception:
-                data = "未能查询模型，请检查服务地址。"
+                data = ui("未能查询模型，请检查服务地址。")
             self.responses.put((serial, data))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -305,12 +312,14 @@ class Settings(InsetForm):
             serial, data = self.responses.get_nowait()
             if serial != self.generation:
                 continue
-            self.test.configure(state="normal", text="获取模型")
+            self.test.configure(state="normal", text=ui("获取模型"))
             if isinstance(data, list):
                 self.combo.configure(values=data)
                 if self.model.get() not in data:
                     self.model.set(data[0])
-                self.message.configure(text=f"已获取 {len(data)} 个模型，请选择支持对话的模型。")
+                self.message.configure(
+                    text=ui("已获取 {0} 个模型，请选择支持对话的模型。", len(data))
+                )
             else:
                 self.message.configure(text=data)
         self.win.after(100, self.poll)
@@ -321,6 +330,8 @@ class Settings(InsetForm):
             service = None if self.name == CODEX else self.validate()
             effort = self.allowed[max(0, self.strength.current())]
             model = self.model.get().strip()
+            if self.name == CODEX and model == model_title(CLI_DEFAULT):
+                model = CLI_DEFAULT
             profiles.store_profile(self.name, service, self.remember.get(), self.saved)
             profiles.save_speed(
                 self.name, model, effort, self.remember.get() if self.name == CODEX else False
@@ -329,7 +340,9 @@ class Settings(InsetForm):
             self.message.configure(text=str(exc))
             return
         except OSError:
-            self.message.configure(text="无法保存配置，请检查 Windows 凭据管理器与当前用户权限。")
+            self.message.configure(
+                text=ui("无法保存配置，请检查 Windows 凭据管理器与当前用户权限。")
+            )
             return
         reader = self.reader
         reader.service = service
@@ -338,7 +351,9 @@ class Settings(InsetForm):
         reader.notes_cache.clear()
         self.close()
         reader.view(reader.viewing)
-        reader.status.configure(text=f"{model}  ·  思考强度 {LEVELS[effort]}")
+        reader.status.configure(
+            text=ui("{0}  ·  思考强度 {1}", model_title(model), effort_title(effort))
+        )
 
     def close(self, event: tk.Event | None = None) -> None:
         """Clear the transient key and release the reader’s reference to this window."""

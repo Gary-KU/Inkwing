@@ -1,4 +1,4 @@
-"""Share the optional Alt+C shortcut across Crow windows in a Windows session."""
+"""Coordinate capture ownership, reader events and Alt+C within a Windows session."""
 
 import ctypes as ct
 import logging
@@ -12,6 +12,8 @@ from ctypes import wintypes as wt
 from crow_overlay_app.config import settings
 from crow_overlay_app.platform import win32
 
+READER_SHOW_EVENT = r"Local\CrowCodeReaderShow"
+READER_CAPTURE_EVENT = r"Local\CrowCodeReaderCapture"
 _EVENT = r"Local\CrowCodeAltCActive"
 _CANCEL_PICKER = r"Local\CrowCancelCodeSelection"
 _ID = 4

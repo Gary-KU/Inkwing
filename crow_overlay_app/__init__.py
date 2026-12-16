@@ -1,1 +1,1 @@
-"""Crow Overlay application."""
+"""Inkwing desktop application."""

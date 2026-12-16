@@ -32,9 +32,9 @@ CUSTOM = "自定义翻译器"
 GOOGLE = "Google"
 MOZHI = "Mozhi · Google"
 MEMORY = "MyMemory"
-LOCAL = "仅识别文字"
-OFFLINE = "仅本机翻译"
-ENGINES = (AUTO, OFFLINE, GOOGLE, MOZHI, MEMORY, CUSTOM, LOCAL)
+OCR_ONLY = "仅识别文字"
+OFFLINE_PACK = "仅本机翻译"
+ENGINES = (AUTO, OFFLINE_PACK, GOOGLE, MOZHI, MEMORY, CUSTOM, OCR_ONLY)
 _ROUTES = {
     GOOGLE: (
         "https://translate.google.com/translate_a/single",
@@ -272,8 +272,8 @@ class Translator:
         service: custom.Service | None = None,
     ) -> tuple[str, str]:
         """Try only the selected providers, checking cancellation before each segment."""
-        if engine == LOCAL:
-            return text, LOCAL
+        if engine == OCR_ONLY:
+            return text, OCR_ONLY
         if engine not in ENGINES:
             raise ValueError("未知引擎")
         if not target:
@@ -301,12 +301,12 @@ class Translator:
             )
             return value, service.kind
         automatic = engine == AUTO
-        if automatic or engine == OFFLINE:
+        if automatic or engine == OFFLINE_PACK:
             local = translate_labels(text, source, target)
             if local is not None:
                 return local, "本地词条"
 
-        use_local = engine == OFFLINE or (
+        use_local = engine == OFFLINE_PACK or (
             automatic and self._offline is not None and settings.read_flag(settings.OFFLINE_FIRST)
         )
         key = text, source, target, engine, "local-first" if use_local else "online"
@@ -325,7 +325,7 @@ class Translator:
                     return greeting, "本地词条"
                 value = self._offline.translate(text, pair, active)
             except Unavailable:
-                if engine == OFFLINE:
+                if engine == OFFLINE_PACK:
                     raise
             else:
                 if not active():

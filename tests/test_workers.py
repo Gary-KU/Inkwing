@@ -95,7 +95,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_local_is_snapshot_without_network_or_projection(self):
         supplied = lines("offline")
-        self.pool.submit(1, self.image, supplied, 0, tr.LOCAL)
+        self.pool.submit(1, self.image, supplied, 0, tr.OCR_ONLY)
         supplied.clear()
         self.assertEqual(self.take().original, "offline")
         result = self.take()
@@ -117,7 +117,7 @@ class WorkerTests(unittest.TestCase):
         self.pool.submit(1, self.image, None, 1, tr.AUTO)
         self.assertTrue(entered.wait(2))
         self.pool.cancel()
-        self.pool.submit(1, self.image, lines("replacement"), 1, tr.LOCAL)
+        self.pool.submit(1, self.image, lines("replacement"), 1, tr.OCR_ONLY)
         release.set()
         self.assertEqual(self.take().original, "replacement")
         self.assertEqual(self.take().text, "replacement")

@@ -10,12 +10,12 @@ from PIL import Image, ImageDraw
 
 
 class MaterialTests(unittest.TestCase):
-    def test_companion_uses_drawn_slots_at_each_scale(self):
+    def test_hud_uses_drawn_slots_at_each_scale(self):
         for name in THEMES:
             theme = tokens(name)
             for scale in (1.0, 1.25, 1.5, 2.0):
-                row = hud.companion_layout("本地提示 · AI 解读中", theme, scale)
-                image = hud.companion_image(row, theme, "open")
+                row = hud.hud_layout("本地提示 · AI 解读中", theme, scale)
+                image = hud.hud_image(row, theme, "open")
                 self.assertEqual(row.size, image.size)
                 self.assertEqual(row.hit(-1, 0), "")
                 for action in ("open", "close", "status"):

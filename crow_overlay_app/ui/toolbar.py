@@ -5,6 +5,7 @@ import tkinter as tk
 
 from PIL import ImageTk
 
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.platform import win32
 from crow_overlay_app.translate.workers import OPTIONS
 from crow_overlay_app.ui import projection as pr
@@ -58,7 +59,7 @@ class ToolbarController:
         except OSError:
             from tkinter import messagebox
 
-            messagebox.showwarning("小乌鸦", "无法保存外观设置。", parent=self.bar)
+            messagebox.showwarning(ui("墨翎"), ui("无法保存外观设置。"), parent=self.bar)
             return
         self.apply_theme(name)
 
@@ -170,15 +171,15 @@ class ToolbarController:
             waiting=waiting,
             focus_dark=self.focus_dark,
             capture=self.capture_choice.get(),
-            copied=self.notice == "已复制 ✓",
+            copied=self.notice == ui("已复制 ✓"),
             frame=self.canvas.frame,
         )
         self.canvas.toolbar = ImageTk.PhotoImage(image)
         self.canvas.create_image(0, 0, image=self.canvas.toolbar, anchor="nw")
         self._displayed_tools = row
         self.bird()
-        self.buttons[0].configure(text="原文" if self.session.show else "译文")
-        self.buttons[1].configure(text="显示模式")
+        self.buttons[0].configure(text=ui("原文") if self.session.show else ui("译文"))
+        self.buttons[1].configure(text=ui("显示模式"))
         self.paint_icon(self.icon_buttons["pin"], "pin")
 
     def over_toolbar(self, event: tk.Event) -> None:
@@ -205,7 +206,7 @@ class ToolbarController:
                 live=self.session.live,
                 paused=self.session.paused,
                 capture=self.capture_choice.get(),
-                copied=self.notice == "已复制 ✓",
+                copied=self.notice == ui("已复制 ✓"),
                 waiting=self.session.busy,
             )
             if label:

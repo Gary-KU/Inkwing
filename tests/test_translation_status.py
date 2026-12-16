@@ -65,7 +65,7 @@ class WorkerStatusTests(unittest.TestCase):
         for index in range(2):
             self.send(index)
             self.assertTrue(entered[index].wait(2))
-        self.send(2, tr.LOCAL)
+        self.send(2, tr.OCR_ONLY)
         result = self.pool.results.get(timeout=2)
         self.assertEqual((result.task_id, result.text), (2, "reading"))
         self.assertEqual(self.translator.translate.call_count, 2)

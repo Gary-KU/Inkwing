@@ -29,7 +29,7 @@ class TranslationTests(unittest.TestCase):
 
     def test_local_and_cancel_do_not_send(self):
         self.worker.cached = MagicMock()
-        self.assertEqual(self.worker.translate("原文", "auto", "", tr.LOCAL)[0], "原文")
+        self.assertEqual(self.worker.translate("原文", "auto", "", tr.OCR_ONLY)[0], "原文")
         with self.assertRaises(InterruptedError):
             self.worker.translate("原文", "auto", "", tr.AUTO, lambda: False)
         self.worker.cached.assert_not_called()

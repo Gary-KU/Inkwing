@@ -4,7 +4,7 @@ import tkinter as tk
 
 from crow_overlay_app.platform import shortcut as crow_shortcut
 from crow_overlay_app.platform import win32
-from crow_overlay_app.ui import layout as geo
+from crow_overlay_app.ui import geometry as geo
 from crow_overlay_app.ui.theme import WHITE, px
 
 

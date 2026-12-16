@@ -2,7 +2,7 @@
 
 import unittest
 
-from crow_overlay_app.ui.layout import GAP, layout, resize
+from crow_overlay_app.ui.geometry import GAP, layout, resize
 
 
 class LayoutTests(unittest.TestCase):

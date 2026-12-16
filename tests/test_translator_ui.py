@@ -44,6 +44,7 @@ class TranslatorUITests(TestCase):
     def dialog(self):
         ui = translator.TranslatorSettings(self.app)
         self.addCleanup(ui.close)
+        self.assertEqual(ui.win.winfo_class(), "InkwingTranslatorSettings")
         return ui
 
     def test_key_is_not_reused_after_changing_destination(self):

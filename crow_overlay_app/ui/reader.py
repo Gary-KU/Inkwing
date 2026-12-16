@@ -10,6 +10,7 @@ from PIL import Image, ImageTk
 
 from crow_overlay_app.code_reader.annotations import Explanation
 from crow_overlay_app.code_reader.controller import CodeReaderController
+from crow_overlay_app.config.language import model_title, ui
 from crow_overlay_app.config.providers import PRESETS
 from crow_overlay_app.paths import ICON
 from crow_overlay_app.platform import shortcut as crow_shortcut
@@ -17,12 +18,12 @@ from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.appearance import watch_theme
 from crow_overlay_app.ui.controls import Button, Opacity, Segmented, retint, surface
 from crow_overlay_app.ui.editor import CodeEditorPane
-from crow_overlay_app.ui.hud import Companion
+from crow_overlay_app.ui.hud import InlineHUD
 from crow_overlay_app.ui.inline import Inline, grab_region
 from crow_overlay_app.ui.menu import Menu
-from crow_overlay_app.ui.models import Settings
+from crow_overlay_app.ui.preferences import language_row, sound_row
 from crow_overlay_app.ui.reader_selection import CodeSelection
-from crow_overlay_app.ui.sound_option import sound_row
+from crow_overlay_app.ui.reader_settings import ReaderSettings
 from crow_overlay_app.ui.theme import (
     SYMBOL_FAMILY,
     THEMES,
@@ -36,7 +37,7 @@ from crow_overlay_app.ui.theme import (
     tokens,
 )
 
-VIEWS = ("源代码", "中文注释")
+VIEWS = (ui("源代码"), ui("中文注释"))
 KEY_CHECK_SECONDS = 0.3
 
 SAMPLE = """static int read_sensor(int *value) {
@@ -50,11 +51,11 @@ SAMPLE = """static int read_sensor(int *value) {
 }"""
 DEMO = dict(
     language="C",
-    summary="读取传感器数据，结果通过指针写回。返回值用来报告成功或失败。",
+    summary=ui("读取传感器数据，结果通过指针写回。返回值用来报告成功或失败。"),
     comments={
-        2: "先检查输出指针，避免把空指针传给底层驱动。",
-        5: "底层接口把读数写入 *value，返回的状态码保存在 ret 中。",
-        6: "原样返回负数错误码，方便调用方区分失败原因。",
+        2: ui("先检查输出指针，避免把空指针传给底层驱动。"),
+        5: ui("底层接口把读数写入 *value，返回的状态码保存在 ret 中。"),
+        6: ui("原样返回负数错误码，方便调用方区分失败原因。"),
     },
 )
 
@@ -69,7 +70,7 @@ class CodeReaderWindow:
         self.settings = None
         self.theme_menu = Menu(root)
         self.inline = Inline(root)
-        self.companion = Companion(self)
+        self.hud = InlineHUD(self)
         self.controller = CodeReaderController(self, event, capture_event)
         self.inline.on_change = self.controller.detach_hud
         self.service, self.model_name, self.effort = self.controller.load_profile()
@@ -80,7 +81,7 @@ class CodeReaderWindow:
         self._set_palette(theme_name())
         self.scale = dpi_scale(root)
         self.alpha = tk.IntVar(root, value=self.t.reader_alpha)
-        root.title("小乌鸦  ·  代码解读")
+        root.title(ui("墨翎  ·  代码解读"))
         icon = ICON
         if icon.exists():
             root.iconbitmap(str(icon))
@@ -149,7 +150,14 @@ class CodeReaderWindow:
             )
             for name in THEMES
         ]
-        rows.extend((dict(kind="separator"), sound_row(self.root)))
+        rows.extend(
+            (
+                dict(kind="separator"),
+                language_row(self.root),
+                dict(kind="separator"),
+                sound_row(self.root),
+            )
+        )
         self._menu(self.theme_button, rows)
 
     def model_menu(self) -> None:
@@ -160,7 +168,8 @@ class CodeReaderWindow:
         rows = [
             dict(
                 kind="radio",
-                label=name,
+                label=model_title(name),
+                literal=True,
                 selected=name == self.model_name,
                 command=lambda name=name: self.controller.select_model(name),
             )
@@ -173,7 +182,7 @@ class CodeReaderWindow:
             [
                 dict(
                     kind="command",
-                    label="切换提供商",
+                    label=ui("切换提供商"),
                     children=lambda: [
                         dict(
                             kind="command",
@@ -183,7 +192,7 @@ class CodeReaderWindow:
                         for provider in PRESETS
                     ],
                 ),
-                dict(kind="command", label="模型设置…", command=self.configure_service),
+                dict(kind="command", label=ui("模型设置…"), command=self.configure_service),
             ]
         )
         self._menu(self.model_btn, rows)
@@ -196,7 +205,7 @@ class CodeReaderWindow:
             try:
                 save_theme(name)
             except OSError:
-                self.set_status("无法保存外观设置。")
+                self.set_status(ui("无法保存外观设置。"))
                 return
         self.theme_menu.close()
         self._set_palette(name)
@@ -257,19 +266,18 @@ class CodeReaderWindow:
         if self.controller.job or (value == VIEWS[1] and not self.editor.result):
             self.tabs.set(VIEWS[int(self.viewing)])
             if not self.controller.job:
-                self.set_status("点击「生成注释」后可查看中文注释。")
+                self.set_status(ui("点击「生成注释」后可查看中文注释。"))
             return
         self.editor.view(value == VIEWS[1])
 
     def _model_label(self) -> str:
         # Keep the center control fixed even for long custom model IDs.
-        name = self.model_name[:28]
+        display = model_title(self.model_name)
+        name = display[:28]
         face = font(self.t.type.body)
-        while (
-            len(name) > 1 and face.getlength(name + ("…" if name != self.model_name else "")) > 112
-        ):
+        while len(name) > 1 and face.getlength(name + ("…" if name != display else "")) > 112:
             name = name[:-1]
-        return (name + "…" if name != self.model_name else name) + "  ∨"
+        return (name + "…" if name != display else name) + "  ∨"
 
     def _hint(self, button: Button, caption: str) -> None:
         """Show the purpose of icon-only actions on pointer or keyboard focus."""
@@ -306,12 +314,12 @@ class CodeReaderWindow:
                 self.mark = ImageTk.PhotoImage(icon.resize((side, side), Image.Resampling.LANCZOS))
             self.logo.configure(image=self.mark)
             self.logo.pack(side="left", padx=(0, self.size(space.sm)))
-        self.title = self.label(self.left, "代码解读", t.ink, t.type.code, True)
+        self.title = self.label(self.left, ui("代码解读"), t.ink, t.type.code, True)
         self.title.pack(side="left", padx=(0, self.size(space.sm)))
         self.model_btn = self.button(
             self.left, self._model_label(), self.model_menu, icon="model", pad=space.sm, pill=True
         )
-        self._hint(self.model_btn, "切换模型或打开模型设置")
+        self._hint(self.model_btn, ui("切换模型或打开模型设置"))
         self.tabs = Segmented(
             self.header,
             VIEWS,
@@ -326,10 +334,10 @@ class CodeReaderWindow:
         self.right.grid(row=0, column=2, sticky="e")
         self.tool_buttons = []
         tools = (
-            ("crop", "框选代码", self.controller.capture),
-            ("paste", "粘贴代码", lambda: self.editor.paste()),
-            ("copy", "复制当前文本", lambda: self.editor.copy_text()),
-            ("clear", "清空代码", lambda: self.editor.clear()),
+            ("crop", ui("框选代码"), self.controller.capture),
+            ("paste", ui("粘贴代码"), lambda: self.editor.paste()),
+            ("copy", ui("复制当前文本"), lambda: self.editor.copy_text()),
+            ("clear", ui("清空代码"), lambda: self.editor.clear()),
         )
         for icon, caption, command in tools:
             button = self.button(
@@ -346,7 +354,7 @@ class CodeReaderWindow:
             self.tool_buttons.append(button)
         self.capture_button, self.paste_button, self.copy, self.clear_button = self.tool_buttons
         self.hud_button = self.button(
-            self.right, "原位提示", self.controller.toggle_hud, plain=True, pad=space.sm
+            self.right, ui("原位提示"), self.controller.toggle_hud, plain=True, pad=space.sm
         )
         self.sync_hud()
 
@@ -357,11 +365,16 @@ class CodeReaderWindow:
             side="bottom", fill="x", padx=self.size(space.lg), pady=self.size(space.md)
         )
         self.action = self.button(
-            self.footer, "生成注释", self.controller.generate, "right", icon="spark", min_width=112
+            self.footer,
+            ui("生成注释"),
+            self.controller.generate,
+            "right",
+            icon="spark",
+            min_width=112,
         )
         self.project = self.button(
             self.footer,
-            "贴回行尾",
+            ui("贴回行尾"),
             self.controller.project_notes,
             "right",
             icon="crop",
@@ -379,7 +392,7 @@ class CodeReaderWindow:
         )
         self.theme_button.configure(fg=t.ink)
         self.tool_buttons.append(self.theme_button)
-        self._hint(self.theme_button, "切换外观")
+        self._hint(self.theme_button, ui("切换外观"))
         self.opacity_label = self.label(self.footer, "", t.mute, t.type.small)
         self.opacity_label.pack(side="left", padx=(self.size(space.xs), self.size(space.sm)))
         self.opacity_scale = Opacity(self.footer, self.alpha, self.opacity, t.primary, t.line)
@@ -439,13 +452,13 @@ class CodeReaderWindow:
         if self.settings:
             self.show()
         elif not self.controller.job:
-            dialog = Settings(self)
+            dialog = ReaderSettings(self)
             if provider:
                 dialog.choose(provider)
 
     def opacity(self, value: int) -> None:
         self.root.attributes("-alpha", int(value) / 100)
-        self.opacity_label.configure(text=f"不透明度 {int(value)}%")
+        self.opacity_label.configure(text=ui("不透明度 {0}%", int(value)))
 
     def exclude(self, event: tk.Event) -> None:
         # Do not let a live translation region re-OCR the code window.
@@ -517,7 +530,7 @@ class CodeReaderWindow:
         ):
             widget.configure(state=state)
         self.action.configure(
-            text="取消" if on else ("编辑源码" if self.viewing else "生成注释"),
+            text=ui("取消") if on else (ui("编辑源码") if self.viewing else ui("生成注释")),
             icon=None if on else ("back" if self.viewing else "spark"),
         )
 
@@ -525,7 +538,7 @@ class CodeReaderWindow:
         try:
             crow_shortcut.set_enabled(not crow_shortcut.enabled())
         except OSError:
-            self.status.configure(text="无法保存快捷键偏好。")
+            self.status.configure(text=ui("无法保存快捷键偏好。"))
             return
         self.shortcut_since = time.monotonic()
         self.sync_key(force=True)
@@ -550,17 +563,17 @@ class CodeReaderWindow:
         if not force and state == self.last_key:
             return
         previous, self.last_key = self.last_key, state
-        text = "Alt + C" if active or not enabled else "注册中" if pending else "已占用"
+        text = "Alt + C" if active or not enabled else ui("注册中") if pending else ui("已占用")
         self.key_btn.configure(text=text, switch=active, fg=self.ink if active else self.mute)
         if enabled and not active and not pending:
-            self.status.configure(text="Alt + C 被占用，释放后会自动重试。")
+            self.status.configure(text=ui("Alt + C 被占用，释放后会自动重试。"))
         elif not self.controller.job and (force or (previous and previous[1] != active)):
             self.status.configure(
-                text="Alt + C 已启用，翻译或解读运行时可用。"
+                text=ui("Alt + C 已启用，翻译或解读运行时可用。")
                 if active
-                else "正在注册 Alt + C…"
+                else ui("正在注册 Alt + C…")
                 if pending
-                else "Alt + C 已关闭。"
+                else ui("Alt + C 已关闭。")
             )
 
     def show(self) -> None:
@@ -596,10 +609,6 @@ class CodeReaderWindow:
         self.root.destroy()
 
 
-# Preserve the entry class for existing callers.
-Reader = CodeReaderWindow
-
-
 def main() -> None:
     """Forward repeat launches or start the single reader process."""
     win32.enable_dpi_awareness()
@@ -611,8 +620,8 @@ def main() -> None:
         )
         if ticket != crow_shortcut.captures.current():
             return
-    request, _ = win32.create_event(r"Local\CrowCodeReaderCapture", capture)
-    event, existing = win32.create_event(r"Local\CrowCodeReaderShow")
+    request, _ = win32.create_event(crow_shortcut.READER_CAPTURE_EVENT, capture)
+    event, existing = win32.create_event(crow_shortcut.READER_SHOW_EVENT)
     if existing and event:
         win32.signal(request if capture else event)
         return

@@ -315,4 +315,11 @@ def tk_font(
 @lru_cache(maxsize=128)
 def font(size: int, bold: bool = False, *, face: str | None = None) -> ImageFont.FreeTypeFont:
     """Reuse the physical-size face, including supersampled render sizes."""
-    return ImageFont.truetype(face or ("msyhbd.ttc" if bold else "msyh.ttc"), max(1, round(size)))
+    pixels = max(1, round(size))
+    if face:
+        return ImageFont.truetype(face, pixels)
+    try:
+        return ImageFont.truetype("msyhbd.ttc" if bold else "msyh.ttc", pixels)
+    except OSError:
+        # Simplified Chinese fonts are optional on non-Chinese Windows installations.
+        return ImageFont.truetype("segoeuib.ttf" if bold else "segoeui.ttf", pixels)

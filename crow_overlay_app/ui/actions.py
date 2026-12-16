@@ -1,4 +1,4 @@
-"""Commands shared by the companion, card and menu."""
+"""Tk commands shared by the translation toolbar, card and menu."""
 
 import re
 import subprocess
@@ -8,13 +8,14 @@ import tkinter as tk
 from pathlib import Path
 
 from crow_overlay_app.config import settings
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.paths import CODE_ENTRY
-from crow_overlay_app.platform import focus, win32
+from crow_overlay_app.platform import shortcut, win32
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate import offline
 from crow_overlay_app.translate.workers import OPTIONS
 from crow_overlay_app.ui import projection as pr
-from crow_overlay_app.ui.sound_option import sound_row
+from crow_overlay_app.ui.preferences import language_row, sound_row
 from crow_overlay_app.ui.theme import THEMES
 
 
@@ -39,7 +40,7 @@ class OverlayActions:
                 self.rim.withdraw()
         try:
             if capture:
-                if win32.notify(r"Local\CrowCodeReaderCapture"):
+                if win32.notify(shortcut.READER_CAPTURE_EVENT):
                     return
             pythonw = Path(sys.executable).with_name("pythonw.exe")
             args = (
@@ -53,7 +54,9 @@ class OverlayActions:
         except OSError:
             from tkinter import messagebox
 
-            messagebox.showerror("小乌鸦", "无法启动代码解读，请检查安装目录。", parent=self.bar)
+            messagebox.showerror(
+                ui("墨翎"), ui("无法启动代码解读，请检查安装目录。"), parent=self.bar
+            )
 
     def click(self, event: tk.Event) -> None:
         tool = self.tool_at(event.x, event.y)
@@ -116,14 +119,14 @@ class OverlayActions:
             if self.policy.persist:
                 tr.save_engine(name)
         except OSError:
-            self.show_tip("无法保存引擎设置")
+            self.show_tip(ui("无法保存引擎设置"))
             return
         self.activate_engine(name)
 
     def activate_engine(self, name: str) -> None:
         """Change the selected destination and supersede any previous request."""
         self.session.engine = name
-        self.buttons[3].configure(text="引擎 · " + name)
+        self.buttons[3].configure(text=ui("引擎 · ") + ui(name))
         if self.session.phase == "run":
             if self.session.cached:
                 self.choose(self.session.direction)
@@ -155,7 +158,7 @@ class OverlayActions:
         available = offline.installed()
         labels = {
             tr.CUSTOM: "自定义翻译器",
-            tr.OFFLINE: "仅本机翻译（中英）" if available else "仅本机翻译（未安装）",
+            tr.OFFLINE_PACK: "仅本机翻译（中英）" if available else "仅本机翻译（未安装）",
             tr.AUTO: "自动切换",
             "MyMemory": "MyMemory（第三方在线）",
             "仅识别文字": "仅识别文字（离线）",
@@ -169,7 +172,7 @@ class OverlayActions:
                 kind="radio",
                 label=labels.get(n, n),
                 detail=details.get(n, ""),
-                disabled=n == tr.OFFLINE and not available,
+                disabled=n == tr.OFFLINE_PACK and not available,
                 selected=n == self.session.engine,
                 command=lambda n=n: self.change_engine(n),
             )
@@ -194,7 +197,7 @@ class OverlayActions:
                 try:
                     settings.write_flag(settings.EARLY_MOZHI, not enabled)
                 except OSError:
-                    self.show_tip("无法保存并行加速设置")
+                    self.show_tip(ui("无法保存并行加速设置"))
 
             rows.append(dict(kind="separator"))
             if available:
@@ -204,7 +207,7 @@ class OverlayActions:
                     try:
                         settings.write_flag(settings.OFFLINE_FIRST, not local_first)
                     except OSError:
-                        self.show_tip("无法保存本机优先设置")
+                        self.show_tip(ui("无法保存本机优先设置"))
                         return
                     self.change_engine(tr.AUTO)
 
@@ -269,16 +272,18 @@ class OverlayActions:
         self.change_capture()
 
     def toggle_option(self, key: str) -> None:
-        enabled = not (self.scroll_enabled if key == focus.LOCK else self.immersive)
+        enabled = not (self.scroll_enabled if key == settings.LOCK_SCROLL else self.immersive)
         try:
             if self.policy.persist:
-                focus.save(key, enabled)
+                settings.write_flag(key, enabled)
         except OSError:
             from tkinter import messagebox
 
-            messagebox.showwarning("小乌鸦", "无法保存选项，已保留原来的设置。", parent=self.bar)
+            messagebox.showwarning(
+                ui("墨翎"), ui("无法保存选项，已保留原来的设置。"), parent=self.bar
+            )
             return
-        if key == focus.LOCK:
+        if key == settings.LOCK_SCROLL:
             self.scroll_enabled = enabled
             if self.session.phase == "run" and self.policy.wheel:
                 self.scroll_lock.enable(enabled)
@@ -323,13 +328,13 @@ class OverlayActions:
                     kind="check",
                     detail="自动收起浮条",
                     selected=self.immersive,
-                    command=lambda: self.toggle_option(focus.IMMERSIVE),
+                    command=lambda: self.toggle_option(settings.IMMERSIVE),
                 ),
                 dict(
                     label="框选后锁定滚动",
                     kind="check",
                     selected=self.scroll_enabled,
-                    command=lambda: self.toggle_option(focus.LOCK),
+                    command=lambda: self.toggle_option(settings.LOCK_SCROLL),
                     detail="本次未锁定"
                     if self.scroll_enabled
                     and self.session.phase == "run"
@@ -344,13 +349,14 @@ class OverlayActions:
                     command=self.toggle_capture,
                 ),
                 sound_row(self.bar),
+                language_row(self.bar),
                 dict(kind="separator"),
                 dict(
                     label="复制译文",
                     disabled=not self.session.answer,
-                    command=lambda: self.copy_text(self.session.answer)
-                    if self.session.answer
-                    else None,
+                    command=lambda: (
+                        self.copy_text(self.session.answer) if self.session.answer else None
+                    ),
                 ),
                 dict(label="最近翻译", command=self.recent),
                 dict(
@@ -363,7 +369,7 @@ class OverlayActions:
                     command=self.stop,
                     disabled=self.session.phase != "run",
                 ),
-                dict(label="退出小乌鸦", kind="danger", command=self.root.quit),
+                dict(label="退出墨翎", kind="danger", command=self.root.quit),
             ]
         )
         return rows

@@ -18,7 +18,7 @@ from crow_overlay_app.ui.theme import THEMES, tokens
 class PollTests(unittest.TestCase):
     def setUp(self):
         self.window = window = CodeReaderWindow.__new__(CodeReaderWindow)
-        window.root = window.inline = window.companion = MagicMock()
+        window.root = window.inline = window.hud = MagicMock()
         window.key_btn, window.status = MagicMock(), MagicMock()
         window.mute, window.ink = "gray", "black"
         window.shortcut_since = window._next_key_check = 0.0
@@ -106,8 +106,8 @@ class GutterTests(unittest.TestCase):
         self.first, self.last, self.offset = 1, 4, 0
         pane.output.winfo_width.return_value = 320
         pane.output.winfo_height.return_value = 80
-        pane.output.index.side_effect = (
-            lambda index: f"{self.first if index == '@0,0' else self.last}.0"
+        pane.output.index.side_effect = lambda index: (
+            f"{self.first if index == '@0,0' else self.last}.0"
         )
         pane.output.dlineinfo.side_effect = lambda index: (
             0,

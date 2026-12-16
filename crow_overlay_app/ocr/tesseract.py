@@ -13,6 +13,7 @@ from typing import NamedTuple
 
 from PIL import Image
 
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.paths import ROOT
 
 DLL_NAME = "tesseract54.dll"
@@ -91,13 +92,13 @@ class _Native:
         languages = b"eng+chi_sim" if (self.data / "chi_sim.traineddata").is_file() else b"eng"
         self.api = self.create()
         if not self.api:
-            raise RuntimeError("无法创建 OCR 实例。")
+            raise RuntimeError(ui("无法创建 OCR 实例。"))
         if self.init(self.api, str(self.data).encode("utf-8"), languages):
-            raise RuntimeError("请检查小乌鸦的 OCR 语言包。")
+            raise RuntimeError(ui("请检查墨翎的 OCR 语言包。"))
 
     def read(self, image: Image.Image, mode: Segmentation) -> str | None:
         if image.mode != "L" or min(image.size) < 1:
-            raise ValueError("OCR 需要非空灰度图。")
+            raise ValueError(ui("OCR 需要非空灰度图。"))
         pixels = image.tobytes()
         try:
             # Never carry a previous caller's segmentation or adaptation forward.
@@ -155,7 +156,7 @@ class _Runtime:
     def run(self, image: Image.Image | None, mode: Segmentation) -> str | None:
         with self._lock:
             if self._closed:
-                raise RuntimeError("OCR 已关闭。")
+                raise RuntimeError(ui("OCR 已关闭。"))
             if self._native is None:
                 self._native = _Native(runtime_directory())
                 atexit.register(self.shutdown)

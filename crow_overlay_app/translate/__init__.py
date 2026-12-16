@@ -1,1 +1,1 @@
-"""Crow Overlay translate."""
+"""Translation engines, routing and local model deployment."""

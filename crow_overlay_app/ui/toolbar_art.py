@@ -4,6 +4,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageTk
 
+from crow_overlay_app.config.language import status_label, ui
 from crow_overlay_app.ui.drawing import AA, draw_icon, draw_segmented, rounded
 from crow_overlay_app.ui.projection import MODES
 from crow_overlay_app.ui.theme import THEMES, ThemeTokens, blend, font, px, tokens
@@ -42,6 +43,7 @@ def _text(
     bold: bool = False,
     limit: int | None = None,
 ) -> None:
+    value = status_label(value)
     typeface = font(size, bold)
     if limit and typeface.getlength(value) > limit:
         while value and typeface.getlength(value + "…") > limit:
@@ -60,6 +62,7 @@ def _text(
 @lru_cache(40)
 def tooltip(label: str, dark: bool, scale: float = 1.0) -> Image.Image:
     """A single-line capsule; its width follows the translated label."""
+    label = status_label(label)
     theme = tokens(THEMES[int(dark)])
     size = px(theme.type.small, scale * AA)
     width = round(font(size).getlength(label) / AA) + px(theme.space.md * 2, scale)
@@ -258,7 +261,7 @@ class _Painter:
                 _text(self.draw, (x, y), entry.item.hint, self.text_size, palette.disabled)
                 continue
             self.hover_fill(name)
-            label, shortcut = entry.item.label, entry.item.shortcut
+            label, shortcut = ui(entry.item.label), entry.item.shortcut
             size = self.px(palette.type.caption)
             key_span = font(size).getlength(shortcut) + self.px(palette.space.md)
             title_span = font(self.text_size, True).getlength(label)
@@ -345,7 +348,7 @@ class _Painter:
         if self.row.phase == "idle":
             self.home(available)
         elif self.row.phase in ("pick", "waiting"):
-            hint = ("实时" if live else "单次") + "   ·   框住文字，松手开译"
+            hint = ui("实时" if live else "单次") + ui("   ·   框住文字，松手开译")
             _text(
                 self.draw,
                 (self.image.width / 2, self.mid),

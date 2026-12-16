@@ -206,7 +206,7 @@ def arrange(
     page_index: int = 0,
     page_count: int = 1,
 ) -> ToolbarLayout:
-    """Accumulate logical slot widths once for the companion and all translation bars."""
+    """Accumulate logical slot widths once for the HUD and all translation bars."""
     result = []
     cursor = 0
     left = 0

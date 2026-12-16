@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PIL import ImageTk
 
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.platform import win32
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate.workers import OPTIONS
@@ -32,7 +33,7 @@ class ResultCard:
         self.card_header.pack(fill="x", padx=11, pady=(4, 3))
         self.title = tk.Label(
             self.card_header,
-            text="译文",
+            text=ui("译文"),
             font=tk_font(t.type.body, True, scale=scale),
             bd=0,
             padx=3,
@@ -93,10 +94,10 @@ class ResultCard:
         self.canvas.bind("<MouseWheel>", lambda e: self.turn_page(-1 if e.delta > 0 else 1))
         self.buttons = []
         for text, cmd in [
-            ("原文", self.compare),
-            ("显示模式", self.view_menu),
-            ("最近翻译", self.recent),
-            ("引擎 · " + self.session.engine, lambda: self.engine_popup()),
+            (ui("原文"), self.compare),
+            (ui("显示模式"), self.view_menu),
+            (ui("最近翻译"), self.recent),
+            (ui("引擎 · ") + ui(self.session.engine), lambda: self.engine_popup()),
         ]:
             w = tk.Label(
                 self.card_footer,
@@ -175,7 +176,7 @@ class ResultCard:
         if value:
             self.root.clipboard_clear()
             self.root.clipboard_append(value)
-            self.show_tip("已复制 ✓")
+            self.show_tip(ui("已复制 ✓"))
         return "break"
 
     def quiet(self) -> None:
@@ -186,7 +187,7 @@ class ResultCard:
     def speak(self) -> None:
         if self.speech and self.speech.poll() is None:
             self.quiet()
-            self.show_tip("朗读已停止")
+            self.show_tip(ui("朗读已停止"))
             return
         content = self.body.get("1.0", "end-1c")
         if not content:
@@ -212,7 +213,7 @@ class ResultCard:
         threading.Thread(
             target=lambda: proc.communicate(content.encode("utf8")), daemon=True
         ).start()
-        self.show_tip("再点一次停止")
+        self.show_tip(ui("再点一次停止"))
 
     def recent(self) -> None:
         """List this process’s recent translations without persisting any text."""
@@ -220,7 +221,7 @@ class ResultCard:
             self.popup.lift()
             return
         self.popup = tk.Toplevel(self.root)
-        self.popup.title("小乌鸦  ·  本次翻译")
+        self.popup.title(ui("墨翎  ·  本次翻译"))
         scale = self.tool_scale
         theme = self.tokens
         self.popup.geometry(f"{px(480, scale)}x{px(390, scale)}")
@@ -231,14 +232,14 @@ class ResultCard:
         head.pack(fill="x", padx=18, pady=14)
         tk.Label(
             head,
-            text="最近翻译",
+            text=ui("最近翻译"),
             bg=self.bg,
             fg=self.fg,
             font=tk_font(theme.type.summary, True, scale=scale),
         ).pack(side="left")
         Button(
             head,
-            "清空",
+            ui("清空"),
             lambda: (self.session.history.clear(), self.popup.destroy()),
             color=theme.well,
             ink=theme.danger,
@@ -307,23 +308,25 @@ class ResultCard:
                 "1.0",
                 "\n\n".join(items[history_list.curselection()[0]])
                 if history_list.curselection()
-                else "暂无记录",
+                else ui("暂无记录"),
             )
             preview.config(state="disabled")
 
         history_list.bind("<<ListboxSelect>>", select)
         history_list.bind(
             "<Double-1>",
-            lambda e: self.copy_text(items[history_list.curselection()[0]][1])
-            if history_list.curselection()
-            else None,
+            lambda e: (
+                self.copy_text(items[history_list.curselection()[0]][1])
+                if history_list.curselection()
+                else None
+            ),
         )
         if items:
             history_list.selection_set(0)
         select()
         tk.Label(
             self.popup,
-            text="双击复制译文   ·   仅保留最近 20 条，退出后清空",
+            text=ui("双击复制译文   ·   仅保留最近 20 条，退出后清空"),
             fg=self.muted,
             bg=self.bg,
             font=tk_font(theme.type.caption, scale=scale),
@@ -362,7 +365,7 @@ class ResultCard:
             if self.session.show
             and self.session.answer
             and self.session.original
-            and self.session.engine != tr.LOCAL
+            and self.session.engine != tr.OCR_ONLY
             else ""
         )
         if source:
@@ -403,21 +406,22 @@ class ResultCard:
         )
         self.place(self.bar, left + (width - bar_w) // 2, top, bar_w, bar_h)
         self.apply_capture(self.bar)
-        direction_text = OPTIONS[self.session.direction][0]
+        direction_text = ui(OPTIONS[self.session.direction][0])
         if not self.session.direction:
             direction_text = (
-                "中文 → 英文"
+                ui("中文 → 英文")
                 if len(re.findall("[一-鿿]", self.session.original))
                 > len(re.findall("[A-Za-z]", self.session.original))
-                else "自动 → 中文"
+                else ui("自动 → 中文")
             )
         self.title.configure(
-            text=("离线识别" if self.session.engine == tr.LOCAL else direction_text)
-            if heading == "译文"
+            text=(ui("离线识别") if self.session.engine == tr.OCR_ONLY else direction_text)
+            if heading == ui("译文")
             else heading
         )
         self.metric.configure(
-            text=self.notice or ("滚动查看" if height >= limit else f"{self.session.elapsed:.2f} s")
+            text=self.notice
+            or (ui("滚动查看") if height >= limit else f"{self.session.elapsed:.2f} s")
         )
         self.body.configure(state="normal", font=tk_font(size, scale=scale))
         self.body.delete("1.0", "end")
@@ -442,7 +446,7 @@ class ResultCard:
         if self.session.answer:
             self.display()
         self.paint()
-        self.show_tip("位置已固定" if self.session.locked else "自动避让")
+        self.show_tip(ui("位置已固定") if self.session.locked else ui("自动避让"))
 
     def compare(self) -> None:
         if not self.session.answer and not (self.session.compact and self.pending_note()):

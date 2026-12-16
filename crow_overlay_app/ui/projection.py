@@ -10,6 +10,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 from PIL.ImageFont import FreeTypeFont
 
 from crow_overlay_app.config import settings
+from crow_overlay_app.config.language import english, ui
 from crow_overlay_app.ui import theme
 from crow_overlay_app.ui.drawing import Box, rounded
 from crow_overlay_app.ui.theme import (
@@ -182,7 +183,10 @@ def _glass(
 def progress_panel(dark: bool, frame: int = 0, *, scale: float = 1.0) -> Image.Image:
     """A small, fixed-size indicator. Animation never needs a fresh capture."""
     palette = tokens(THEMES[int(dark)])
-    panel_width, panel_height = px(112, scale), px(palette.size.button_height, scale)
+    panel_width, panel_height = (
+        px(132 if english() else 112, scale),
+        px(palette.size.button_height, scale),
+    )
     panel = Image.new("RGB", (panel_width, panel_height), TRANSPARENT_KEY)
     draw = ImageDraw.Draw(panel)
     rounded(
@@ -193,7 +197,7 @@ def progress_panel(dark: bool, frame: int = 0, *, scale: float = 1.0) -> Image.I
         palette.line,
         px(1, scale),
     )
-    label = "正在翻译"
+    label = ui("正在翻译")
     font = theme.font(px(palette.type.body, scale))
     left, top, _, bottom = font.getbbox(label)
     draw.text(
@@ -231,7 +235,7 @@ def _translation_panel(
     if not lines or capacity < 1:
         return None
     more = len(lines) > capacity
-    hint = "切到「卡片」查看全文"
+    hint = ui("切到「卡片」查看全文")
     if more and (capacity < 2 or width < caption.getlength(hint) + padding):
         return None
     if more:

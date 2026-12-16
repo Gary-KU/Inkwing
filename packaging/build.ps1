@@ -24,7 +24,7 @@ $Dist = Join-Path $Output 'dist/CrowOverlay'
 $Build = Join-Path $Output 'build'
 New-Item -ItemType Directory -Path $Build | Out-Null
 & $Python -B -m PyInstaller --log-level WARN --onedir --windowed --name CrowOverlay `
-    --icon $Icon --add-data "$Icon;packaging" --paths $Project `
+    --icon $Icon --version-file (Join-Path $PSScriptRoot "version.txt") --add-data "$Icon;packaging" --paths $Project `
     --hidden-import tests.smoke --hidden-import concurrent.futures.thread `
     --distpath (Join-Path $Output 'dist') --workpath $Build --specpath $Build `
     (Join-Path $Project 'crow_overlay.pyw')

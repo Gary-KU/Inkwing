@@ -6,7 +6,7 @@ import uuid
 from unittest.mock import MagicMock, patch
 
 from crow_overlay_app.code_reader.controller import CodeReaderController
-from crow_overlay_app.platform import shortcut as shortcut
+from crow_overlay_app.platform import shortcut
 
 
 class CaptureTests(unittest.TestCase):
@@ -60,7 +60,7 @@ class CaptureTests(unittest.TestCase):
                 self.assertTrue(self.switch.acquire(r.capture_ticket))
                 r.job = cancel = threading.Event()
                 r.mode = mode
-                r.inline, r.companion = MagicMock(), MagicMock()
+                r.inline, r.hud = MagicMock(), MagicMock()
                 r.root = MagicMock()
                 r.hud_pending = True
                 r.capture_timer = "after#1"
@@ -71,7 +71,7 @@ class CaptureTests(unittest.TestCase):
                 self.assertFalse(self.switch.held)
                 r.root.after_cancel.assert_called_once_with("after#1")
                 r.inline.hide.assert_called_once()
-                r.companion.hide.assert_called_once()
+                r.hud.hide.assert_called_once()
                 r.receive(cancel, mode, None)
                 r.preview(cancel, None)
                 self.assertFalse(r.hud_pending)
@@ -80,8 +80,8 @@ class CaptureTests(unittest.TestCase):
         with patch.object(shortcut, "captures", self.switch):
             r = CodeReaderController(MagicMock())
             r.capture_ticket = r.last_request = r.selection = r.capture_timer = None
-            r.inline, r.companion = MagicMock(), MagicMock()
-            r.inline.window = r.companion.win = r.job = r.window.settings = None
+            r.inline, r.hud = MagicMock(), MagicMock()
+            r.inline.window = r.hud.win = r.job = r.window.settings = None
             r.hud_pending, r.hud_enabled = False, True
             r.capture = MagicMock()
             stale = self.switch.request(True)

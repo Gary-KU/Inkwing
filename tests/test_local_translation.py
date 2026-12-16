@@ -28,14 +28,16 @@ class LocalTranslationTests(TestCase):
             ("Good Night!", "晚安！"),
             ("Good afternoon", "下午好"),
         ):
-            for mode in (tr.AUTO, tr.OFFLINE):
+            for mode in (tr.AUTO, tr.OFFLINE_PACK):
                 self.assertEqual(
                     self.client.translate(text, "auto", "", mode), (expected, "本地词条")
                 )
         self.local.translate.assert_not_called()
         self.client.cached.assert_not_called()
         for text in ("Good morning everyone", "Good night?", "GOOD NIGHT", "hello world.py"):
-            self.assertEqual(self.client.translate(text, "en", "zh-CN", tr.OFFLINE)[1], "本机翻译")
+            self.assertEqual(
+                self.client.translate(text, "en", "zh-CN", tr.OFFLINE_PACK)[1], "本机翻译"
+            )
         self.assertEqual(
             self.client.translate("Good morning", "en", "zh-CN", tr.GOOGLE)[1], tr.GOOGLE
         )
@@ -62,12 +64,12 @@ class LocalTranslationTests(TestCase):
         self.local.translate.side_effect = tr.Unavailable("模型不可用")
         for text in ("你好", "Hello", "こんにちは"):
             with self.assertRaises(tr.Unavailable):
-                self.client.translate(text, "auto", "", tr.OFFLINE)
+                self.client.translate(text, "auto", "", tr.OFFLINE_PACK)
         with patch.object(tr.Translator, "_plan", side_effect=AssertionError("must stay local")):
             with self.assertRaisesRegex(tr.Unavailable, "安装"):
-                tr.Translator().translate("Hello", "auto", "", tr.OFFLINE)
+                tr.Translator().translate("Hello", "auto", "", tr.OFFLINE_PACK)
             self.assertEqual(
-                self.client.translate("Open file", "auto", "", tr.OFFLINE)[0], "打开文件"
+                self.client.translate("Open file", "auto", "", tr.OFFLINE_PACK)[0], "打开文件"
             )
         stop = Event()
 
@@ -93,7 +95,7 @@ class LocalTranslationTests(TestCase):
         with patch.object(offline, "installed", return_value=False):
             rows = OverlayActions.engine_rows(actions)
             self.assertTrue(
-                next(r for r in rows if r.get("label", "").startswith(tr.OFFLINE))["disabled"]
+                next(r for r in rows if r.get("label", "").startswith(tr.OFFLINE_PACK))["disabled"]
             )
             self.assertFalse(any(r.get("label") == "本机优先" for r in rows))
         with (

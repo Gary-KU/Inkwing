@@ -87,7 +87,7 @@ class MeteredClient(offline.OfflineClient):
 
 def measure(pool, ticket, image):
     start = perf_counter()
-    pool.submit(ticket, image, None, 0, tr.OFFLINE)
+    pool.submit(ticket, image, None, 0, tr.OFFLINE_PACK)
     preview = pool.results.get(timeout=20)
     ocr = perf_counter()
     if preview.task_id != ticket or preview.text is not None or not preview.original:

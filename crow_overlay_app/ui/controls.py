@@ -6,7 +6,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageTk
 
-from crow_overlay_app.platform.win32 import titlebar as titlebar
+from crow_overlay_app.config.language import english, ui
 from crow_overlay_app.ui.drawing import (
     AA,
     draw_icon,
@@ -417,6 +417,7 @@ class Segmented(tk.Label):
             scale=unit,
         )
         for index, (label, box) in enumerate(zip(self.values, self.boxes)):
+            label = ui("关闭推理") if label == "关闭" and english() else ui(label)
             left, top, right, bottom = box
             active = index == self.index
             ink = (

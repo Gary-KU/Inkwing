@@ -8,9 +8,10 @@ from dataclasses import dataclass
 
 from PIL import ImageChops
 
+from crow_overlay_app.config.language import status_label, ui
 from crow_overlay_app.paths import CODE_ENTRY
-from crow_overlay_app.platform import focus, sound, win32
 from crow_overlay_app.platform import shortcut as crow_shortcut
+from crow_overlay_app.platform import sound, wheel, win32
 from crow_overlay_app.platform.hotkeys import (
     CODE,
     ESCAPE,
@@ -157,7 +158,7 @@ class OverlayController(
                     from tkinter import messagebox
 
                     messagebox.showerror(
-                        "小乌鸦", "快捷键被占用，请检查 Alt + X 和 Alt + Shift + X。"
+                        ui("墨翎"), ui("快捷键被占用，请检查 Alt + X 和 Alt + Shift + X。")
                     )
                     return 2
                 self.check_event(signal)
@@ -245,7 +246,7 @@ class OverlayController(
         """Prefer the requested projection and preserve full text when space is limited."""
         status = self.pending_note()
         was_visible = self.overlay.winfo_ismapped() or self.session.peeking
-        self.session.compact = self.session.engine != tr.LOCAL
+        self.session.compact = self.session.engine != tr.OCR_ONLY
         if (
             self.session.compact
             and self.session.view_mode != pr.CARD
@@ -272,28 +273,28 @@ class OverlayController(
         else:
             self.draw_card(
                 self.session.answer if self.session.show else self.session.original,
-                "译文" if self.session.show else "原文",
+                ui("译文") if self.session.show else ui("原文"),
             )
         self.paint()
-        if self.session.view_mode != pr.CARD and self.session.engine != tr.LOCAL and not status:
-            self.show_tip("空间不足，已显示全文")
+        if self.session.view_mode != pr.CARD and self.session.engine != tr.OCR_ONLY and not status:
+            self.show_tip(ui("空间不足，已显示全文"))
 
     def pending_note(self) -> str:
         if (
             self.session.answer
             or not self.session.original
             or not self.session.cached
-            or self.session.engine == tr.LOCAL
+            or self.session.engine == tr.OCR_ONLY
         ):
             return ""
         if self._retry_at:
-            return self.hint + (
-                "  ·  稍后自动重试"
+            return status_label(self.hint) + (
+                ui("  ·  稍后自动重试")
                 if self.session.live and not self.session.paused
-                else "  ·  可切换引擎"
+                else ui("  ·  可切换引擎")
             )
         if self.session.busy and self.hint == "翻译中…":
-            return "正在翻译…"
+            return ui("正在翻译…")
         return ""
 
     def poll_keys(self) -> None:
@@ -312,7 +313,7 @@ class OverlayController(
             self.stop()
         while not self.keys.empty():
             item = self.keys.get()
-            if isinstance(item, focus.InlineClick):
+            if isinstance(item, wheel.InlineClick):
                 if item is self.scroll_lock.gesture:
                     self.finish_inline()
                 continue
@@ -356,19 +357,21 @@ class OverlayController(
                 if self.session.original != result.original:
                     self._retry_at = 0.0
                 self.session.original, self.session.cached = result.original, result.cached
-                self.buttons[3].configure(text="引擎 · " + self.session.engine)
+                self.buttons[3].configure(text=ui("引擎 · ") + ui(self.session.engine))
                 # Retain OCR metadata, but don't flash a preview in front of a result
                 # already waiting in the queue or a retry of the same failed request.
                 if self._retry_at or not self.workers.results.empty():
                     continue
                 self.hint = note
                 if not self.session.answer and (
-                    self.session.view_mode == pr.CARD or self.session.engine == tr.LOCAL
+                    self.session.view_mode == pr.CARD or self.session.engine == tr.OCR_ONLY
                 ):
                     self.session.elapsed = time.perf_counter() - self.session.started
                     self.draw_card(
                         self.session.original,
-                        "离线识别" if self.session.engine == tr.LOCAL else "原文  ·  正在翻译",
+                        ui("离线识别")
+                        if self.session.engine == tr.OCR_ONLY
+                        else ui("原文  ·  正在翻译"),
                     )
                     self.paint()
                 elif not self.session.answer and self.session.view_mode == pr.DUAL:
@@ -393,7 +396,7 @@ class OverlayController(
             if layers is not None:
                 self.session.layers = layers
                 if result.providers and self.session.engine in (tr.AUTO, tr.CUSTOM):
-                    self.buttons[3].configure(text="引擎 · " + result.providers[-1])
+                    self.buttons[3].configure(text=ui("引擎 · ") + ui(result.providers[-1]))
                 self.session.remember()
                 self.display()
                 self.bird(True)
@@ -424,7 +427,7 @@ class OverlayController(
 
 
 def main() -> int:
-    """Launch one desktop companion per Windows session."""
+    """Launch one desktop translator per Windows session."""
     win32.enable_dpi_awareness()
     signal = StartupSignal()
     try:

@@ -11,7 +11,7 @@ from crow_overlay_app.code_reader import profiles
 from crow_overlay_app.config import providers, settings
 from crow_overlay_app.ui import drawing, theme
 from crow_overlay_app.ui.controls import Segmented, retint, surface
-from crow_overlay_app.ui.models import Settings
+from crow_overlay_app.ui.reader_settings import ReaderSettings
 from PIL import Image, ImageDraw
 
 
@@ -89,7 +89,7 @@ class ComponentTests(TestCase):
 
     @patch.object(settings, "winreg")
     @patch.object(profiles, "vault")
-    @patch("crow_overlay_app.ui.models.win32.titlebar")
+    @patch("crow_overlay_app.ui.reader_settings.win32.titlebar")
     def test_grouped_settings_reset_key_on_provider_change(self, titlebar, vault, registry):
         registry.QueryValueEx.side_effect = FileNotFoundError
         vault.read_key.return_value = "dummy"
@@ -100,8 +100,9 @@ class ComponentTests(TestCase):
             model_name=providers.CODEX_MODELS[0],
             effort="low",
         )
-        dialog = Settings(reader)
+        dialog = ReaderSettings(reader)
         self.addCleanup(dialog.close)
+        self.assertEqual(dialog.win.winfo_class(), "InkwingReaderSettings")
         self.assertEqual(dialog.provider.values, tuple(providers.PRESETS))
         self.assertEqual(dialog.strength.get(), "低")
         dialog.provider._select(1)

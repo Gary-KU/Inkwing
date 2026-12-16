@@ -1,9 +1,10 @@
-"""A non-activating, capture-excluded companion for the inline notes."""
+"""Render the inline notes HUD on the Tk thread without activating it or capturing it."""
 
 import tkinter as tk
 
 from PIL import Image, ImageDraw, ImageTk
 
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.drawing import AA, draw_icon, rounded
 from crow_overlay_app.ui.theme import ThemeTokens, dpi_scale, font, px, tk_font, tokens
@@ -30,18 +31,18 @@ def position(area: tuple, width: int, height: int) -> tuple[int, int]:
     return work_right - width - 8, work_bottom - height - 8
 
 
-def companion_layout(title: str, theme: ThemeTokens, scale: float) -> ToolbarLayout:
+def hud_layout(title: str, theme: ThemeTokens, scale: float) -> ToolbarLayout:
     """The status doubles as an open button. Extra space is reserved for longer messages."""
     title_width = max(144, round(font(px(theme.type.small, AA), True).getlength(title) / AA) + 54)
     tools = (
         Tool("status", title_width, title),
-        Tool("open", 60, "展开"),
-        Tool("close", 42, hint="关闭"),
+        Tool("open", 60, ui("展开")),
+        Tool("close", 42, hint=ui("关闭")),
     )
     return arrange(tools, height=px(44, scale), scale=scale)
 
 
-def companion_image(row: ToolbarLayout, t: ThemeTokens, hover: str = "") -> Image.Image:
+def hud_image(row: ToolbarLayout, t: ThemeTokens, hover: str = "") -> Image.Image:
     """Rasterize the controls at four times physical resolution."""
     width, height = row.width * AA, row.height * AA
     image = Image.new("RGB", (width, height), t.bg)
@@ -92,7 +93,7 @@ def companion_image(row: ToolbarLayout, t: ThemeTokens, hover: str = "") -> Imag
     return image.resize(row.size, Image.Resampling.LANCZOS)
 
 
-class Companion:
+class InlineHUD:
     """Keep the capsule independent of the annotated screen pixels and input focus."""
 
     def __init__(self, reader):
@@ -128,13 +129,11 @@ class Companion:
         win32.make_tool_window(self.handle)
         if not win32.set_capture(self.handle):
             self.hide()
-            raise OSError("无法排除原位提示窗口。")
+            raise OSError(ui("无法排除原位提示窗口。"))
 
     def _paint(self, hover: str) -> None:
         self.hover = hover
-        self.photo = ImageTk.PhotoImage(
-            companion_image(self.row, self.theme, hover), master=self.bar
-        )
+        self.photo = ImageTk.PhotoImage(hud_image(self.row, self.theme, hover), master=self.bar)
         self.bar.configure(image=self.photo)
 
     def _over(self, event) -> None:
@@ -157,7 +156,7 @@ class Companion:
             return
         if not self.win:
             self._create()
-        self.row = companion_layout(title, t, scale)
+        self.row = hud_layout(title, t, scale)
         width, height = self.row.size
         self._paint("")
         win = self.win
@@ -184,5 +183,5 @@ class Companion:
         win32.round_region(self.handle, width, height, self.row.height)
         if not win32.place(self.handle, x, y, width, height) or not win32.set_capture(self.handle):
             self.hide()
-            raise OSError("无法安全显示原位提示。")
+            raise OSError(ui("无法安全显示原位提示。"))
         self.last = state

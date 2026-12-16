@@ -5,6 +5,7 @@ from math import ceil
 
 from PIL import Image, ImageDraw, ImageFont
 
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.ui.drawing import AA, Box, draw_icon, draw_toggle, rounded
 from crow_overlay_app.ui.theme import THEMES, ThemeTokens, blend, font, px, tokens
 
@@ -23,7 +24,7 @@ _ICONS = {
     "最近翻译": "history",
     "外观": "appearance",
     "结束本次": "close",
-    "退出小乌鸦": "quit",
+    "退出墨翎": "quit",
     "交换翻译方向": "swap",
 }
 
@@ -61,7 +62,9 @@ def _layout(
     for row in rows:
         kind = row.get("kind", "command")
         label, detail = row.get("label") or "", row.get("detail") or ""
-        icon = _symbol_name(row, label, kind)
+        icon = "" if row.get("literal") else _symbol_name(row, label, kind)
+        detail = ui(detail)
+        display_label = label if row.get("literal") else ui(label)
         face = font(px(style_tokens.type.body, unit), kind == "back")
         keys = tuple(
             (key, max(20, ceil(caption.getlength(key) / unit) + style_tokens.space.md))
@@ -81,7 +84,7 @@ def _layout(
         left = style_tokens.size.icon + style_tokens.space.md if icon else 0
         width = max(
             width,
-            ceil(face.getlength(label) / unit)
+            ceil(face.getlength(display_label) / unit)
             + left
             + right
             + 2 * style_tokens.space.xl
@@ -96,7 +99,7 @@ def _layout(
                 height,
                 height + row_height,
                 kind,
-                label,
+                label if icon == "swatch" else display_label,
                 detail,
                 icon,
                 keys,
@@ -217,7 +220,7 @@ def render(
                 )
             x += icon_size + style_tokens.space.md
         face = font(px(style_tokens.type.body, unit), row.kind == "back")
-        draw_text(x, center_y, row.label, face, ink)
+        draw_text(x, center_y, ui(row.label) if row.icon == "swatch" else row.label, face, ink)
         end = width - margin
         if row.keys:
             for label, size in reversed(row.keys):

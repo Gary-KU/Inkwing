@@ -1,8 +1,17 @@
 # 更新日志
 
+## v1.3.0 · 墨翎 Inkwing 与中英文界面
+
+[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0) · [36 秒中英双语宣传片](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0.mp4) · [English guide](README.en.md) · [对比 v1.2.0](https://github.com/Gary-KU/Inkwing/compare/v1.2.0...v1.3.0)
+
+- **名称与升级**　小乌鸦 Crow Overlay 更名为墨翎 Inkwing。仓库迁至 [Gary-KU/Inkwing](https://github.com/Gary-KU/Inkwing)。保留程序文件名、安装路径、注册表偏好、Windows 凭据与跨进程事件名。
+- **中英文界面**　默认跟随 Windows 显示语言。翻译浮条「···」和解读窗口的外观菜单都可更改「Language / 界面语言」，分别在下次启动时生效。代码解读的注释跟随界面语言，翻译方向独立。用 `--lang=zh` 或 `--lang=en` 可临时指定语言。
+- **翻译服务**　[翻译器指南](docs/translators.md)说明自动切换、仅本机翻译和自定义服务各自的请求边界，并列出 Ollama、OpenAI 兼容接口和 LibreTranslate 的配置方法。
+- **架构分层**　Windows 鼠标钩子与 Tk 窗口动画分开维护，选区几何与工具条布局各有独立模块。两类设置窗口共用表单控件，分别保存服务配置。[查看模块、线程与缓存边界](docs/architecture.md)
+
 ## v1.2.0 · 本机翻译、自定义引擎与架构升级
 
-[下载安装包与可选离线包](https://github.com/Gary-KU/crow-overlay/releases/tag/v1.2.0) · [两张流程图和性能实测](docs/architecture.md) · [部署本地模型](docs/translators.md) · [对比 v1.1.7](https://github.com/Gary-KU/crow-overlay/compare/v1.1.7...v1.2.0)
+[下载安装包与可选离线包](https://github.com/Gary-KU/Inkwing/releases/tag/v1.2.0) · [两张流程图和性能实测](docs/architecture.md) · [部署本地模型](docs/translators.md) · [对比 v1.1.7](https://github.com/Gary-KU/Inkwing/compare/v1.1.7...v1.2.0)
 
 ### 升级前请留意
 

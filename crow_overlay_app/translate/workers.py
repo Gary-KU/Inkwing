@@ -118,7 +118,7 @@ class WorkerPool:
 
     def prepare_translation(self, engine: str) -> None:
         """Overlap first model load with picking, without capturing or sending text."""
-        if self._offline is None or self._preparing or engine not in (tr.AUTO, tr.OFFLINE):
+        if self._offline is None or self._preparing or engine not in (tr.AUTO, tr.OFFLINE_PACK):
             return
 
         def warm() -> None:
@@ -252,7 +252,7 @@ class WorkerPool:
                 with self._ready:
                     if task.token.active():
                         self.results.put(preview)
-                        if task.engine == tr.LOCAL:
+                        if task.engine == tr.OCR_ONLY:
                             # Do not wait for a free HTTP worker to display an OCR snapshot.
                             self.results.put(
                                 WorkerResult(task.task_id, (None, None, None), preview.original, "")

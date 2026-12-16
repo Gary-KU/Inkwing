@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 from crow_overlay_app.config import settings
+from crow_overlay_app.config.language import ui
 from crow_overlay_app.config.providers import (
     CODEX,
     CODEX_MODELS,
@@ -17,8 +18,6 @@ from crow_overlay_app.config.providers import (
     REMEMBERABLE,
     levels,
 )
-from crow_overlay_app.config.providers import DEEPSEEK as DEEPSEEK
-from crow_overlay_app.config.providers import QWEN as QWEN
 from crow_overlay_app.platform import vault
 
 type Service = tuple[str, str, str]  # URL, model, in-memory credential
@@ -109,7 +108,7 @@ def store_profile(name: str, service: Service | None, remember: bool, forget: bo
     active = {}
     if name in REMEMBERABLE:
         if not service or service[0] != PRESETS[name].url:
-            raise ValueError("请核对服务地址。")
+            raise ValueError(ui("请核对服务地址。"))
         if remember:
             if name in KEY_PROVIDERS:
                 vault.save_key(service[0], service[2])
@@ -123,7 +122,7 @@ def selected_service(name: str, address: str, model: str, key: str) -> Service:
     """Accept editable endpoints only from the explicit custom profile."""
     url = endpoint(address) if name == CUSTOM else PRESETS[name].url
     if name in KEY_PROVIDERS and not key.strip():
-        raise ValueError("请先填写该服务的 API Key。")
+        raise ValueError(ui("请先填写该服务的 API Key。"))
     return validate_service((url, model, "" if name == LOCAL else key))
 
 
@@ -143,14 +142,16 @@ def validate_service(service: Service) -> Service:
         ):
             raise ValueError
     except (ValueError, TypeError, AttributeError):
-        raise ValueError("请填写完整的 /chat/completions 网址，勿附加账号或查询参数。") from None
+        raise ValueError(
+            ui("请填写完整的 /chat/completions 网址，勿附加账号或查询参数。")
+        ) from None
     local = target.hostname in ("localhost", "127.0.0.1", "::1")
     if target.scheme != "https" and not (target.scheme == "http" and local):
-        raise ValueError("请使用 HTTPS，仅允许本机服务使用 HTTP。")
+        raise ValueError(ui("请使用 HTTPS，仅允许本机服务使用 HTTP。"))
     if not model or not model.isprintable():
-        raise ValueError("请填写模型名称。")
+        raise ValueError(ui("请填写模型名称。"))
     if key and not re.fullmatch(r"[!-~]+", key):
-        raise ValueError("请检查 API Key 中的空格和特殊字符。")
+        raise ValueError(ui("请检查 API Key 中的空格和特殊字符。"))
     return url, model, key
 
 
@@ -171,12 +172,12 @@ def list_models(url: str, key: str) -> list[str]:
                 stream=True,
             ) as response:
                 if response.status_code in (401, 403):
-                    raise RuntimeError("密钥无效或没有权限，请核对服务与密钥。")
+                    raise RuntimeError(ui("密钥无效或没有权限，请核对服务与密钥。"))
                 if response.status_code == 402:
-                    raise RuntimeError("账户余额不足，请检查服务商账户。")
+                    raise RuntimeError(ui("账户余额不足，请检查服务商账户。"))
                 if response.status_code != 200:
                     raise RuntimeError(
-                        f"无法读取模型列表（HTTP {response.status_code}），也可以手填模型名。"
+                        ui("无法读取模型列表（HTTP {0}），也可以手填模型名。", response.status_code)
                     )
                 raw = bytearray()
                 for chunk in response.iter_content(16384):
@@ -196,6 +197,6 @@ def list_models(url: str, key: str) -> list[str]:
                     raise ValueError
                 return list(dict.fromkeys(ids))[:800]
     except requests.RequestException:
-        raise RuntimeError("无法连接，请检查网络或本地服务是否正在运行。") from None
+        raise RuntimeError(ui("无法连接，请检查网络或本地服务是否正在运行。")) from None
     except (KeyError, TypeError, ValueError, RecursionError):
-        raise RuntimeError("未获取到模型列表，请手动填写模型名。") from None
+        raise RuntimeError(ui("未获取到模型列表，请手动填写模型名。")) from None

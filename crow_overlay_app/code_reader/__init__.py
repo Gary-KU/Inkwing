@@ -1,1 +1,1 @@
-"""Crow Overlay code_reader."""
+"""Code capture orchestration, model profiles and streaming annotations."""

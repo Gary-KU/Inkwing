@@ -4,9 +4,12 @@ import tkinter as tk
 
 from PIL import Image, ImageTk
 
-from crow_overlay_app.platform import focus, win32
+from crow_overlay_app.config import settings
+from crow_overlay_app.config.language import ui
+from crow_overlay_app.platform import wheel, win32
 from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.ui import layout as geo
+from crow_overlay_app.ui import geometry as geo
+from crow_overlay_app.ui import immersive
 from crow_overlay_app.ui import projection as pr
 from crow_overlay_app.ui.theme import THEMES, TRANSPARENT_KEY, WHITE, px, tokens
 
@@ -30,12 +33,12 @@ class OverlayWindows:
         self.adjusting = None
         self.focus_dark = None
         self.allow_shade = True
-        self.scroll_lock = focus.WheelLock()
-        self.scroll_enabled = focus.preference(focus.LOCK)
-        self.immersive = focus.preference(focus.IMMERSIVE)
-        self.bar_fade = focus.Fade(self.bar)
-        self.overlay_fade = focus.Fade(self.overlay)
-        self.autohide = focus.AutoHide()
+        self.scroll_lock = wheel.WheelLock()
+        self.scroll_enabled = settings.read_flag(settings.LOCK_SCROLL)
+        self.immersive = settings.read_flag(settings.IMMERSIVE)
+        self.bar_fade = immersive.Fade(self.bar)
+        self.overlay_fade = immersive.Fade(self.overlay)
+        self.autohide = immersive.AutoHide()
         self.outline.bind("<Motion>", self.rim_hover)
         self.outline.bind("<ButtonPress-1>", self.rim_down)
         self.outline.bind("<B1-Motion>", self.rim_drag)
@@ -101,7 +104,7 @@ class OverlayWindows:
             from tkinter import messagebox
 
             messagebox.showwarning(
-                "小乌鸦", "无法更改截图选项，已恢复之前的设置。", parent=self.bar
+                ui("墨翎"), ui("无法更改截图选项，已恢复之前的设置。"), parent=self.bar
             )
         self.paint()
 
@@ -488,7 +491,7 @@ class OverlayWindows:
 
     def wait_view(self) -> None:
         self.hide_layer()
-        self.session.compact = self.session.engine != tr.LOCAL
+        self.session.compact = self.session.engine != tr.OCR_ONLY
         if self.session.compact:
             if self.session.view_mode == pr.DUAL:
                 self.focus_dark = True

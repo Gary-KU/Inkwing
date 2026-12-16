@@ -1,24 +1,11 @@
-"""Session controls for the translation HUD. Windows only."""
+"""Filter wheel and inline mouse input on the Win32 hook thread, without Tk."""
 
 import ctypes as ct
 import threading
 import time
 from ctypes import wintypes as wt
 
-from crow_overlay_app.config import settings
 from crow_overlay_app.platform import win32
-
-LOCK = settings.LOCK_SCROLL
-IMMERSIVE = settings.IMMERSIVE
-
-
-def preference(name: str) -> bool:
-    return settings.read_flag(name)
-
-
-def save(name: str, enabled: bool) -> None:
-    settings.write_flag(name, enabled)
-
 
 _CALLBACK = ct.WINFUNCTYPE(ct.c_ssize_t, ct.c_int, wt.WPARAM, wt.LPARAM)
 _WHEELS = (0x020A, 0x020E)  # WM_MOUSEWHEEL and WM_MOUSEHWHEEL
@@ -57,13 +44,18 @@ class InlineClick:
         self.dy = max(1, _metric(37) // 2)  # SM_CYDOUBLECLK
         self.down = self.first = None
 
+    def _inside(self, x: int, y: int) -> bool:
+        """Clicks belong to the exact half-open capture, without a hover margin."""
+        left, top, right, bottom = self.box
+        return left <= x < right and top <= y < bottom
+
     def _near(self, click, x, y):
         return abs(x - click[0]) <= self.dx and abs(y - click[1]) <= self.dy
 
     def button(self, message, point):
         x, y = point.x, point.y
         if message == _LEFT_DOWN:
-            if not near(self.box, x, y, 0) or window_at(point) not in (self.source, self.overlay):
+            if not self._inside(x, y) or window_at(point) not in (self.source, self.overlay):
                 self.first = self.down = None
                 return False
             self.down = x, y, time.monotonic()
@@ -72,7 +64,7 @@ class InlineClick:
         if not click:
             return False
         # Consume the matching release, even when the pointer left the crop.
-        if not self._near(click, x, y) or not near(self.box, x, y, 0):
+        if not self._near(click, x, y) or not self._inside(x, y):
             self.first = None
         elif (
             self.first
@@ -180,59 +172,3 @@ class WheelLock:
                 _unhook(handle)
             if self.thread is thread:
                 self.active = False
-
-
-class Fade:
-    """One interruptible Tk opacity animation per window."""
-
-    def __init__(self, window):
-        self.window = window
-        self.alpha = self.target = 1.0
-        self.job = None
-
-    def set(self, target: float, duration: float = 0) -> None:
-        if duration and target == self.target:
-            return
-        if self.job is not None:
-            self.window.after_cancel(self.job)
-            self.job = None
-        self.target = target
-        initial = self.alpha
-        start = time.monotonic()
-
-        def step():
-            self.job = None
-            t = min(1.0, (time.monotonic() - start) / duration) if duration else 1.0
-            self.alpha = target if t == 1 else initial + (target - initial) * t * t * (3 - 2 * t)
-            self.window.attributes("-alpha", self.alpha)
-            if t < 1:
-                self.job = self.window.after(15, step)
-
-        step()
-
-
-def near(box: win32.Rect, x: int, y: int, margin: int = 20) -> bool:
-    left, top, right, bottom = box
-    return left - margin <= x < right + margin and top - margin <= y < bottom + margin
-
-
-class AutoHide:
-    """A still pointer left at the end of a selection shouldn't pin the bar."""
-
-    def __init__(self):
-        self.reset()
-
-    def reset(self) -> None:
-        self.point = None
-        self.until = time.monotonic() + 1.5
-
-    def visible(
-        self, region: win32.Rect, bar: win32.Rect, x: int, y: int, hold: bool = False
-    ) -> bool:
-        now = time.monotonic()
-        if hold or near(bar, x, y, 10):
-            self.until = now + 0.7
-        elif near(region, x, y) and self.point != (x, y):
-            self.until = max(self.until, now + 1.0)
-        self.point = (x, y)
-        return now < self.until
