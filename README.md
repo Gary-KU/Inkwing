@@ -8,6 +8,8 @@
 
 ![透明行尾注释效果示意，使用应用的行尾渲染器绘制](packaging/inline-preview.png)
 
+以上下载和示意图对应已发布的 v1.1.7。下文介绍当前源码版。
+
 ## 安装与升级
 
 1. 下载上方的 EXE，双击安装。内含 Python 运行环境、识别库及中英文语言包，无需另装 Crow Translate。安装包未签名，请核对来源和发布页的 SHA-256。
@@ -18,11 +20,11 @@
 
 ## 外观与模型设置
 
-点击「代码解读」标题旁的外观按钮，或在翻译浮条上右键选择「外观」，可切换冰蓝玻璃、深色编辑器和奶油暖色。浮条、翻译卡片、代码解读和模型设置共用这项偏好。冰蓝玻璃采用浅蓝配色和半透明窗口。
+在代码解读窗口点击外观按钮，或右键点击翻译浮条并选择「外观」，可切换白昼玻璃、暗夜磨砂和暖调纸感。旧版的三种主题会依次对应到新主题。切换时保留编辑内容、光标和滚动位置。支持的 Windows 11 环境会使用原生圆角和窗口背景材质。
 
 翻译浮条「···」直接显示当前引擎、方向、显示模式和截图开关。点击选项进入子菜单，点左上角返回。也可以用上下键选中，按 Enter 确认，左方向键或 Esc 返回。代码解读的外观菜单使用相同的操作方式。
 
-在代码解读窗口点击「模型设置」。选择预设服务后即可配置模型，无需手填完整接口地址。
+点击代码解读窗口左上角的模型名称，选择「模型设置」。选择预设服务后即可配置模型，无需手填完整接口地址。
 
 | 服务 | 使用方法 |
 | --- | --- |
@@ -114,3 +116,30 @@ Codex 的 Sol 和 Astra 预设可单独开启「Fast 加速」，默认关闭。
 源码方式使用 Python 3.12 x64（含 Tk），双击 `Setup.cmd` 联网安装依赖。此入口沿用旧版的 Crow Translate 目录，和 EXE 安装版二选一即可。已有源码版运行库时也可用 `Crow Code.cmd` 单独试用解读。使用 `py -3.12 -B install.py --check` 校验语言包和翻译离线示例，在源码目录运行 `py -3.12 -B -m unittest discover -s tests -p "test_*.py"`，检查注释、翻译引擎、快捷键互斥和浮层布局。离线测试不验证外部翻译或模型服务。
 
 安装包随附 `notices` 目录。OCR 组件来自 [Crow Translate 4.1.0](https://download.kde.org/stable/crow-translate/4.1.0/) 的 Tesseract 运行库及 [Tesseract 语言包](https://github.com/tesseract-ocr/tessdata_fast)。
+
+
+## 开发与验证
+
+| 目录 | 职责 |
+| --- | --- |
+| `crow_overlay_app/config` | 兼容旧版键名的偏好设置、服务预设 |
+| `crow_overlay_app/platform` | 延迟绑定的 Win32 API、凭据、快捷键与选区互斥、滚轮锁定 |
+| `crow_overlay_app/ocr` | Tesseract 生命周期、普通文字与代码布局识别 |
+| `crow_overlay_app/translate` | 翻译服务、段落重排、会话状态、可取消任务队列 |
+| `crow_overlay_app/code_reader` | 解读控制器、服务配置、静态提示、注释映射和模型调用 |
+| `crow_overlay_app/ui` | 主题、绘图、控件、工具布局、各窗口与透明图层 |
+| `tests` | 单元测试与 Windows 离线窗口验证 |
+| `packaging` | 图标、截图、PyInstaller 构建入口与 Inno Setup 脚本 |
+
+在源码根目录使用 Python 3.12 x64。下列命令不会向在线服务发送文本。窗口验证会临时显示示例并自动退出。
+
+```powershell
+py -3.12 -B -m unittest discover -s tests -p "test_*.py" -v
+py -3.12 -B install.py --check
+py -3.12 -B crow_overlay.pyw --verify --offline --single
+py -3.12 -B crow_overlay.pyw --test --offline
+```
+
+`crow_overlay.pyw --code` 与 `crow_code.pyw` 都能打开解读窗口。加上 `--capture` 会立即框选代码，已开启原位提示时松手即按当前授权调用模型。
+
+要构建 Windows 目录版，在含项目依赖和 PyInstaller 的环境中运行 `packaging/build.ps1`。参数 `-Python` 指向该环境的 python.exe，`-RuntimeSource` 指向含 `runtime` 与 `notices` 的可信发行目录，`-Output` 指向一个新目录。脚本会验证单次和实时两种模式。使用 Inno Setup 打包时，将 `DistDir` 指向生成的 `dist/CrowOverlay`，将 `OutputDir` 指向安装包目标目录。

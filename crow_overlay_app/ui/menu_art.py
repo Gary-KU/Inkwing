@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from math import ceil
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from crow_overlay_app.ui.drawing import AA, Box, draw_icon, draw_toggle, rounded
 from crow_overlay_app.ui.theme import THEMES, ThemeTokens, blend, font, px, tokens
@@ -51,38 +51,46 @@ def _symbol_name(row: dict, label: str, kind: str) -> str:
     return row.get("icon") or _ICONS.get(label, "")
 
 
-def _layout(rows: list[dict], t: ThemeTokens, unit: float) -> tuple[int, int, list[_Row]]:
-    width = t.size.menu_width
-    height = t.space.sm
-    caption = font(px(t.type.caption, unit))
+def _layout(
+    rows: list[dict], style_tokens: ThemeTokens, unit: float
+) -> tuple[int, int, list[_Row]]:
+    width = style_tokens.size.menu_width
+    height = style_tokens.space.sm
+    caption = font(px(style_tokens.type.caption, unit))
     result = []
     for row in rows:
         kind = row.get("kind", "command")
         label, detail = row.get("label") or "", row.get("detail") or ""
         icon = _symbol_name(row, label, kind)
-        face = font(px(t.type.body, unit), kind == "back")
+        face = font(px(style_tokens.type.body, unit), kind == "back")
         keys = tuple(
-            (key, max(20, ceil(caption.getlength(key) / unit) + t.space.md))
+            (key, max(20, ceil(caption.getlength(key) / unit) + style_tokens.space.md))
             for key in map(str.strip, (row.get("shortcut") or "").split("+"))
             if key
         )
         if keys:
-            right = sum(width + t.space.xs for _, width in keys)
+            right = sum(key_width + style_tokens.space.xs for _, key_width in keys)
         elif kind == "check":
-            right = t.size.toggle_width
+            right = style_tokens.size.toggle_width
         elif kind in ("cascade", "radio"):
-            right = t.size.icon
+            right = style_tokens.size.icon
         else:
             right = 0
         if detail:
-            right += ceil(caption.getlength(detail) / unit) + t.space.sm
-        left = t.size.icon + t.space.md if icon else 0
+            right += ceil(caption.getlength(detail) / unit) + style_tokens.space.sm
+        left = style_tokens.size.icon + style_tokens.space.md if icon else 0
         width = max(
-            width, ceil(face.getlength(label) / unit) + left + right + 2 * t.space.xl + t.space.md
+            width,
+            ceil(face.getlength(label) / unit)
+            + left
+            + right
+            + 2 * style_tokens.space.xl
+            + style_tokens.space.md,
         )
-        row_height = {"separator": t.size.menu_separator, "back": t.size.menu_back}.get(
-            kind, t.size.menu_row
-        )
+        row_height = {
+            "separator": style_tokens.size.menu_separator,
+            "back": style_tokens.size.menu_back,
+        }.get(kind, style_tokens.size.menu_row)
         result.append(
             _Row(
                 height,
@@ -97,33 +105,44 @@ def _layout(rows: list[dict], t: ThemeTokens, unit: float) -> tuple[int, int, li
             )
         )
         height += row_height
-    return width, height + t.space.sm, result
+    return width, height + style_tokens.space.sm, result
 
 
-def render(rows, theme, hover=-1, title="", scale=1.0) -> tuple[Image.Image, list[Box | None]]:
+def render(
+    rows: list[dict], theme: str, hover: int = -1, title: str = "", scale: float = 1.0
+) -> tuple[Image.Image, list[Box | None]]:
     """Return artwork and exclusive hit boxes. Separators are never interactive."""
-    t = tokens(theme)
+    style_tokens = tokens(theme)
     scale = max(0.5, float(scale))
     unit = scale * AA
-    width, height, layout = _layout(rows, t, unit)
+    width, height, layout = _layout(rows, style_tokens, unit)
     target = px(width, scale), px(height, scale)
-    w, h = target[0] * AA, target[1] * AA
-    image = Image.new("RGBA", (w, h))
+    image_width, image_height = target[0] * AA, target[1] * AA
+    image = Image.new("RGBA", (image_width, image_height))
     draw = ImageDraw.Draw(image)
     stroke = max(1, round(unit))
-    radius = px(t.radius.menu, unit)
-    rounded(draw, (0, 0, w - 1, h - 1), radius, t.paper, t.line, stroke)
-    draw.line((radius, 0, w - radius, 0), fill=t.specular, width=stroke)
-    caption = font(px(t.type.caption, unit))
+    radius = px(style_tokens.radius.menu, unit)
+    rounded(
+        draw,
+        (0, 0, image_width - 1, image_height - 1),
+        radius,
+        style_tokens.paper,
+        style_tokens.line,
+        stroke,
+    )
+    draw.line((radius, 0, image_width - radius, 0), fill=style_tokens.specular, width=stroke)
+    caption = font(px(style_tokens.type.caption, unit))
     hits = []
-    inset = t.space.sm
-    margin = t.space.lg
-    icon_size = t.size.icon
+    inset = style_tokens.space.sm
+    margin = style_tokens.space.lg
+    icon_size = style_tokens.size.icon
 
-    def coords(*values):
+    def coords(*values: float) -> tuple[int, ...]:
         return tuple(px(value, unit) for value in values)
 
-    def draw_text(x, y, label, face, color, align="l"):
+    def draw_text(
+        x: float, y: float, label: str, face: ImageFont.FreeTypeFont, color: str, align: str = "l"
+    ) -> None:
         left, top, right, bottom = face.getbbox(label)
         offset = {"l": left, "r": right, "c": (left + right) / 2}[align]
         draw.text(
@@ -135,9 +154,13 @@ def render(rows, theme, hover=-1, title="", scale=1.0) -> tuple[Image.Image, lis
 
     for index, row in enumerate(layout):
         top, bottom = row.top, row.bottom
-        mid = (top + bottom) / 2
+        center_y = (top + bottom) / 2
         if row.kind == "separator":
-            draw.line(coords(margin, mid, width - margin, mid), fill=t.line, width=stroke)
+            draw.line(
+                coords(margin, center_y, width - margin, center_y),
+                fill=style_tokens.line,
+                width=stroke,
+            )
             hits.append(None)
             continue
         hits.append(tuple(px(value, scale) for value in (inset, top, width - inset, bottom)))
@@ -145,21 +168,42 @@ def render(rows, theme, hover=-1, title="", scale=1.0) -> tuple[Image.Image, lis
         danger = row.kind == "danger"
         selected = row.kind == "radio" and row.selected
         if hot or selected:
-            fill = t.danger_bg if danger else t.hover if hot else blend(t.paper, t.accent, 0.09)
+            fill = (
+                style_tokens.danger_bg
+                if danger
+                else style_tokens.hover
+                if hot
+                else blend(style_tokens.paper, style_tokens.accent, 0.09)
+            )
             rounded(
-                draw, coords(inset, top + 1, width - inset, bottom - 1), t.radius.field * unit, fill
+                draw,
+                coords(inset, top + 1, width - inset, bottom - 1),
+                style_tokens.radius.field * unit,
+                fill,
             )
         ink = (
-            t.disabled if row.disabled else t.danger if danger else t.accent if selected else t.ink
+            style_tokens.disabled
+            if row.disabled
+            else style_tokens.danger
+            if danger
+            else style_tokens.accent
+            if selected
+            else style_tokens.ink
         )
-        icon_color = ink if row.disabled or danger or selected else t.accent if hot else t.mute
+        icon_color = (
+            ink
+            if row.disabled or danger or selected
+            else style_tokens.accent
+            if hot
+            else style_tokens.mute
+        )
         x = margin
         if row.icon:
             if row.icon == "swatch":
                 draw.ellipse(
-                    coords(x + 1, mid - 8, x + 17, mid + 8),
+                    coords(x + 1, center_y - 8, x + 17, center_y + 8),
                     fill=tokens(row.label).swatch,
-                    outline=t.line,
+                    outline=style_tokens.line,
                     width=stroke,
                 )
             else:
@@ -167,31 +211,39 @@ def render(rows, theme, hover=-1, title="", scale=1.0) -> tuple[Image.Image, lis
                     draw,
                     row.icon,
                     x * unit,
-                    (mid - icon_size / 2) * unit,
+                    (center_y - icon_size / 2) * unit,
                     icon_color,
                     size=icon_size * unit,
                 )
-            x += icon_size + t.space.md
-        face = font(px(t.type.body, unit), row.kind == "back")
-        draw_text(x, mid, row.label, face, ink)
+            x += icon_size + style_tokens.space.md
+        face = font(px(style_tokens.type.body, unit), row.kind == "back")
+        draw_text(x, center_y, row.label, face, ink)
         end = width - margin
         if row.keys:
             for label, size in reversed(row.keys):
                 rounded(
-                    draw, coords(end - size, mid - 10, end, mid + 10), unit * 5, t.well_on(t.paper)
+                    draw,
+                    coords(end - size, center_y - 10, end, center_y + 10),
+                    unit * 5,
+                    style_tokens.well_on(style_tokens.paper),
                 )
                 draw_text(
-                    end - size / 2, mid, label, caption, t.disabled if row.disabled else t.mute, "c"
+                    end - size / 2,
+                    center_y,
+                    label,
+                    caption,
+                    style_tokens.disabled if row.disabled else style_tokens.mute,
+                    "c",
                 )
-                end -= size + t.space.xs
+                end -= size + style_tokens.space.xs
         elif row.kind == "check":
-            end -= t.size.toggle_width
+            end -= style_tokens.size.toggle_width
             draw_toggle(
                 draw,
                 end * unit,
-                (mid - t.size.toggle_height / 2) * unit,
+                (center_y - style_tokens.size.toggle_height / 2) * unit,
                 row.selected and not row.disabled,
-                t,
+                style_tokens,
                 scale=unit,
             )
         elif row.kind == "cascade" or selected:
@@ -200,17 +252,17 @@ def render(rows, theme, hover=-1, title="", scale=1.0) -> tuple[Image.Image, lis
                 draw,
                 "next" if row.kind == "cascade" else "check",
                 end * unit,
-                (mid - icon_size / 2) * unit,
+                (center_y - icon_size / 2) * unit,
                 icon_color,
                 size=icon_size * unit,
             )
         if row.detail:
             draw_text(
-                end - t.space.sm,
-                mid,
+                end - style_tokens.space.sm,
+                center_y,
                 row.detail,
                 caption,
-                t.disabled if row.disabled else t.mute,
+                style_tokens.disabled if row.disabled else style_tokens.mute,
                 "r",
             )
 

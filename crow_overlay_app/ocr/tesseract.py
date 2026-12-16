@@ -47,9 +47,7 @@ def words(tsv: str) -> Iterator[Word]:
         fields = row.split("\t", 11)
         if len(fields) == 12 and fields[0] == "5" and fields[11].strip():
             x, y, width, height = map(int, fields[6:10])
-            yield Word(
-                tuple(fields[1:5]), x, y, width, height, float(fields[10]), fields[11]
-            )
+            yield Word(tuple(fields[1:5]), x, y, width, height, float(fields[10]), fields[11])
 
 
 def runtime_directory() -> Path:

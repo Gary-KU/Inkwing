@@ -1,5 +1,9 @@
 """Geometry for a translation panel and toolbar around a screen selection."""
 
+from crow_overlay_app.platform.win32 import Rect
+
+Point = tuple[int, int]
+
 GAP = 12
 
 
@@ -7,81 +11,95 @@ def _clamp(x, low, high):
     return max(low, min(x, high))
 
 
-def _slots(region, area, size):
+def _slots(region: Rect, area: Rect, size: Point):
     """Allowed top-left ranges above, below, right and left of the selection."""
-    x, y, r, b = region
-    l, t, e, d = area
-    w, h = size
-    limits = ((l, t, e-w, min(d, y-GAP)-h),
-              (l, max(t, b+GAP), e-w, d-h),
-              (max(l, r+GAP), t, e-w, d-h),
-              (l, t, min(e, x-GAP)-w, d-h))
-    for side, (a, c, u, v) in enumerate(limits):
-        if a <= u and c <= v:
-            yield side, ((a, u), (c, v))
+    x, y, right, bottom = region
+    work_left, work_top, work_right, work_bottom = area
+    width, height = size
+    limits = (
+        (work_left, work_top, work_right - width, min(work_bottom, y - GAP) - height),
+        (work_left, max(work_top, bottom + GAP), work_right - width, work_bottom - height),
+        (max(work_left, right + GAP), work_top, work_right - width, work_bottom - height),
+        (work_left, work_top, min(work_right, x - GAP) - width, work_bottom - height),
+    )
+    for side, (min_x, min_y, max_x, max_y) in enumerate(limits):
+        if min_x <= max_x and min_y <= max_y:
+            yield side, ((min_x, max_x), (min_y, max_y))
 
 
-def layout(region, area, panel_size, bar_size, pinned=None):
+def layout(
+    region: Rect, area: Rect, panel_size: Point, bar_size: Point, pinned: Point | None = None
+) -> tuple[Point, Point] | None:
     """Return panel and bar origins, or None when there is no clear placement."""
-    x, y, r, b = region
+    x, y, right, bottom = region
 
     def center(size):
-        return (x+r-size[0])//2, (y+b-size[1])//2
+        return (x + right - size[0]) // 2, (y + bottom - size[1]) // 2
 
     panel_target = center(panel_size)
     bar_target = pinned if pinned is not None else center(bar_size)
     best = result = None
-    for ps, panel in _slots(region, area, panel_size):
-        for bs, bar in _slots(region, area, bar_size):
+    for panel_side, panel in _slots(region, area, panel_size):
+        for bar_side, bar in _slots(region, area, bar_size):
             # Prefer vertical pairs, then a vertical stack, then side placement.
-            rank = {(0, 1): 0, (1, 0): 1}.get((ps, bs), 2 + (ps >= 2) + (bs >= 2))
+            rank = {(0, 1): 0, (1, 0): 1}.get(
+                (panel_side, bar_side), 2 + (panel_side >= 2) + (bar_side >= 2)
+            )
             # The rectangles must be separated on at least one axis. Reserve
             # enough space on that axis before clamping the preferred origins.
             for axis, sign in ((1, 1), (1, -1), (0, 1), (0, -1)):
-                p = [_clamp(v, *slot) for v, slot in zip(panel_target, panel)]
-                q = [_clamp(v, *slot) for v, slot in zip(bar_target, bar)]
+                panel_position = [_clamp(v, *slot) for v, slot in zip(panel_target, panel)]
+                bar_position = [_clamp(v, *slot) for v, slot in zip(bar_target, bar)]
                 delta = GAP + (panel_size if sign == 1 else bar_size)[axis]
                 if sign == 1:
                     lo, hi = panel[axis][0], bar[axis][1]
                 else:
                     lo, hi = -panel[axis][1], -bar[axis][0]
-                if hi-lo < delta:
+                if hi - lo < delta:
                     continue
-                a, c = sign*p[axis], sign*q[axis]
+                panel_axis, bar_axis = sign * panel_position[axis], sign * bar_position[axis]
                 if pinned is not None:
-                    c = max(c, lo+delta)
-                    a = min(a, c-delta)
+                    bar_axis = max(bar_axis, lo + delta)
+                    panel_axis = min(panel_axis, bar_axis - delta)
                 else:
-                    a = min(a, hi-delta)
-                    c = max(c, a+delta)
-                p[axis], q[axis] = sign*a, sign*c
-                pd = sum(abs(i-j) for i, j in zip(p, panel_target))
-                bd = sum(abs(i-j) for i, j in zip(q, bar_target))
-                score = (bd if pinned is not None else 0, rank, pd, bd)
+                    panel_axis = min(panel_axis, hi - delta)
+                    bar_axis = max(bar_axis, panel_axis + delta)
+                panel_position[axis], bar_position[axis] = sign * panel_axis, sign * bar_axis
+                panel_distance = sum(abs(i - j) for i, j in zip(panel_position, panel_target))
+                bar_distance = sum(abs(i - j) for i, j in zip(bar_position, bar_target))
+                score = (
+                    bar_distance if pinned is not None else 0,
+                    rank,
+                    panel_distance,
+                    bar_distance,
+                )
                 if best is None or score < best:
-                    best, result = score, (tuple(p), tuple(q))
+                    best, result = score, (tuple(panel_position), tuple(bar_position))
     return result
 
 
-def resize(region, area, edge, dx, dy):
+def resize(region: Rect, area: Rect, edge: str, dx: int, dy: int) -> Rect:
     """Apply a drag relative to the initial rectangle, in desktop coordinates."""
-    if edge not in ('move', 'n', 's', 'w', 'e', 'ne', 'nw', 'se', 'sw'):
+    if edge not in ("move", "n", "s", "w", "e", "ne", "nw", "se", "sw"):
         raise ValueError(edge)
-    l, t, e, d = area
-    x, y, r, b = region
-    min_w, min_h = min(24, e-l), min(12, d-t)
-    w, h = _clamp(r-x, min_w, e-l), _clamp(b-y, min_h, d-t)
-    x = _clamp(x + (dx if edge == 'move' else 0), l, e-w)
-    y = _clamp(y + (dy if edge == 'move' else 0), t, d-h)
-    r, b = x+w, y+h
-    if edge == 'move':
-        return x, y, r, b
-    if 'w' in edge:
-        x = _clamp(x+dx, l, r-min_w)
-    if 'e' in edge:
-        r = _clamp(r+dx, x+min_w, e)
-    if 'n' in edge:
-        y = _clamp(y+dy, t, b-min_h)
-    if 's' in edge:
-        b = _clamp(b+dy, y+min_h, d)
-    return x, y, r, b
+    work_left, work_top, work_right, work_bottom = area
+    x, y, right, bottom = region
+    min_w, min_h = min(24, work_right - work_left), min(12, work_bottom - work_top)
+    width, height = (
+        _clamp(right - x, min_w, work_right - work_left),
+        _clamp(bottom - y, min_h, work_bottom - work_top),
+    )
+    x = _clamp(x + (dx if edge == "move" else 0), work_left, work_right - width)
+    y = _clamp(y + (dy if edge == "move" else 0), work_top, work_bottom - height)
+    right, bottom = x + width, y + height
+    if edge == "move":
+        return x, y, right, bottom
+    if "w" in edge:
+        x = _clamp(x + dx, work_left, right - min_w)
+    if "e" in edge:
+        right = _clamp(right + dx, x + min_w, work_right)
+    if "n" in edge:
+        y = _clamp(y + dy, work_top, bottom - min_h)
+    if "s" in edge:
+        bottom = _clamp(bottom + dy, y + min_h, work_bottom)
+    return x, y, right, bottom

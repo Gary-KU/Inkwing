@@ -7,10 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
-from PIL import Image, ImageDraw, ImageFont
-
 from crow_overlay_app.ocr import code, tesseract, translation
 from crow_overlay_app.ocr.tesseract import Segmentation
+from PIL import Image, ImageDraw, ImageFont
 
 
 def word(text, confidence=96, x=16, y=16, line=1):
@@ -46,7 +45,9 @@ class RuntimeTests(unittest.TestCase):
                 native.assert_called_once()
                 timer.assert_called_once()
                 with (
-                    patch.object(tesseract.threading, "current_thread", return_value=timer.return_value),
+                    patch.object(
+                        tesseract.threading, "current_thread", return_value=timer.return_value
+                    ),
                     patch.object(tesseract.time, "monotonic", return_value=runtime._deadline + 1),
                 ):
                     timer.return_value.start.assert_called_once()
@@ -105,7 +106,9 @@ class LayoutTests(unittest.TestCase):
     def test_translation_retries_only_low_confidence(self):
         image = Image.new("L", (180, 40), 255)
         ImageDraw.Draw(image).rectangle((8, 10, 160, 20), fill=0)
-        with patch.object(tesseract, "recognize_tsv", side_effect=[word("bad", 50), word("ok")]) as read:
+        with patch.object(
+            tesseract, "recognize_tsv", side_effect=[word("bad", 50), word("ok")]
+        ) as read:
             result = translation.read(image)
             self.assertEqual(result[0][1], "ok")
             self.assertEqual(

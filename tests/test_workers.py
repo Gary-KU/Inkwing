@@ -1,15 +1,14 @@
 """Deterministic worker tests. No desktop, DLL, or live translation service."""
 
+import unittest
 from dataclasses import FrozenInstanceError
 from queue import Empty
 from threading import Event
-import unittest
 from unittest.mock import Mock
-
-from PIL import Image
 
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate.workers import WorkerPool
+from PIL import Image
 
 
 def lines(text):

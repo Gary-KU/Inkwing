@@ -3,33 +3,36 @@
 import sys
 import time
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import messagebox
 
 from PIL import Image, ImageTk
 
-from crow_overlay_app.paths import ICON
-from crow_overlay_app.platform import win32, shortcut as crow_shortcut
+from crow_overlay_app.code_reader.annotations import Explanation
 from crow_overlay_app.code_reader.controller import CodeReaderController
-from crow_overlay_app.ui.editor import CodeEditorPane
-from crow_overlay_app.ui.reader_selection import CodeSelection
-from crow_overlay_app.ui.menu import Menu
-from crow_overlay_app.ui.controls import Button, Opacity, Segmented, surface, retint
-from crow_overlay_app.ui.appearance import watch_theme
 from crow_overlay_app.config.providers import PRESETS
-from crow_overlay_app.ui.models import Settings
-from crow_overlay_app.ui.inline import Inline, grab_region
+from crow_overlay_app.paths import ICON
+from crow_overlay_app.platform import shortcut as crow_shortcut
+from crow_overlay_app.platform import win32
+from crow_overlay_app.ui.appearance import watch_theme
+from crow_overlay_app.ui.controls import Button, Opacity, Segmented, retint, surface
+from crow_overlay_app.ui.editor import CodeEditorPane
 from crow_overlay_app.ui.hud import Companion
+from crow_overlay_app.ui.inline import Inline, grab_region
+from crow_overlay_app.ui.menu import Menu
+from crow_overlay_app.ui.models import Settings
+from crow_overlay_app.ui.reader_selection import CodeSelection
 from crow_overlay_app.ui.theme import (
     SYMBOL_FAMILY,
     THEMES,
-    theme_name,
-    save_theme,
-    palette,
-    tokens,
-    tk_font,
     dpi_scale,
-    px,
     font,
+    palette,
+    px,
+    save_theme,
+    theme_name,
+    tk_font,
+    tokens,
 )
 
 VIEWS = ("源代码", "中文注释")
@@ -57,7 +60,9 @@ DEMO = dict(
 class CodeReaderWindow:
     """Compose a Tk window and connect user actions to its controller."""
 
-    def __init__(self, root: tk.Tk, event=None, capture_event=None):
+    def __init__(
+        self, root: tk.Tk, event: int | None = None, capture_event: int | None = None
+    ) -> None:
         self.root = root
         self.settings = None
         self.theme_menu = Menu(root)
@@ -111,7 +116,7 @@ class CodeReaderWindow:
         self.hud_button.configure(switch=enabled, fg=self.ink if enabled else self.mute)
 
     @property
-    def notes_cache(self):
+    def notes_cache(self) -> dict[bytes, Explanation]:
         return self.controller.notes_cache
 
     @property
@@ -121,7 +126,7 @@ class CodeReaderWindow:
     def view(self, use_notes: bool) -> None:
         self.editor.view(use_notes)
 
-    def _menu(self, button, rows) -> None:
+    def _menu(self, button: Button, rows: list[dict]) -> None:
         self.theme_menu.open(
             rows,
             self.theme,
@@ -260,7 +265,7 @@ class CodeReaderWindow:
             name = name[:-1]
         return (name + "…" if name != self.model_name else name) + "  ∨"
 
-    def _hint(self, button, caption) -> None:
+    def _hint(self, button: Button, caption: str) -> None:
         """Show the purpose of icon-only actions on pointer or keyboard focus."""
 
         def enter(event):
@@ -432,11 +437,11 @@ class CodeReaderWindow:
             if provider:
                 dialog.choose(provider)
 
-    def opacity(self, value):
+    def opacity(self, value: int) -> None:
         self.root.attributes("-alpha", int(value) / 100)
         self.opacity_label.configure(text=f"不透明度 {int(value)}%")
 
-    def exclude(self, event):
+    def exclude(self, event: tk.Event) -> None:
         # Do not let a live translation region re-OCR the code window.
         if event.widget is self.root and self.root.state() != "iconic":
             self.controller.clear_hud()
@@ -444,23 +449,23 @@ class CodeReaderWindow:
 
     def button(
         self,
-        parent,
-        text,
-        callback,
-        side="left",
+        parent: tk.Misc,
+        text: str,
+        callback: Callable[[], object],
+        side: str = "left",
         *,
-        icon=None,
-        primary=False,
-        tab=False,
-        plain=False,
-        pad=14,
-        min_width=0,
-        pill=False,
-    ):
+        icon: str | None = None,
+        primary: bool = False,
+        tab: bool = False,
+        plain: bool = False,
+        pad: int = 14,
+        min_width: int = 0,
+        pill: bool = False,
+    ) -> Button:
         t = self.t
         color = self.primary if primary else parent["bg"] if plain else self.tile
         ink = self.on_primary if primary else self.mute if plain or tab else self.ink
-        b = Button(
+        button = Button(
             parent,
             text,
             callback,
@@ -478,10 +483,10 @@ class CodeReaderWindow:
             icon_only=not text and bool(icon),
             bold=primary or tab,
         )
-        b.pack(side=side, padx=0 if tab or plain else self.size(t.space.xs))
-        return b
+        button.pack(side=side, padx=0 if tab or plain else self.size(t.space.xs))
+        return button
 
-    def label(self, parent, text, fg, size, bold=False):
+    def label(self, parent: tk.Misc, text: str, fg: str, size: int, bold: bool = False) -> tk.Label:
         return tk.Label(
             parent,
             text=text,
@@ -491,9 +496,9 @@ class CodeReaderWindow:
             font=tk_font(size, bold, scale=self.scale),
         )
 
-    def busy(self, on):
+    def busy(self, on: bool) -> None:
         state = "disabled" if on else "normal"
-        for w in (
+        for widget in (
             self.capture_button,
             self.paste_button,
             self.clear_button,
@@ -504,13 +509,13 @@ class CodeReaderWindow:
             self.hud_button,
             self.theme_button,
         ):
-            w.configure(state=state)
+            widget.configure(state=state)
         self.action.configure(
             text="取消" if on else ("编辑源码" if self.viewing else "生成注释"),
             icon=None if on else ("back" if self.viewing else "spark"),
         )
 
-    def toggle_key(self):
+    def toggle_key(self) -> None:
         try:
             crow_shortcut.set_enabled(not crow_shortcut.enabled())
         except OSError:
@@ -519,7 +524,7 @@ class CodeReaderWindow:
         self.shortcut_since = time.monotonic()
         self.sync_key(force=True)
 
-    def sync_key(self, force=False):
+    def sync_key(self, force: bool = False) -> None:
         enabled = crow_shortcut.enabled()
         active = enabled and self.controller.hotkey.active()
         pending = enabled and not active and time.monotonic() - self.shortcut_since < 0.8
@@ -540,7 +545,7 @@ class CodeReaderWindow:
                 else "Alt + C 已关闭。"
             )
 
-    def show(self):
+    def show(self) -> None:
         self.controller.clear_hud()
         self.root.deiconify()
         self.root.lift()
@@ -552,7 +557,7 @@ class CodeReaderWindow:
         else:
             self.editor.box.focus_force()
 
-    def escape(self, event):
+    def escape(self, event: tk.Event) -> str:
         if self.controller.job:
             self.controller.generate()
         elif self.controller.selection:
@@ -578,6 +583,7 @@ Reader = CodeReaderWindow
 
 
 def main() -> None:
+    """Forward repeat launches or start the single reader process."""
     win32.enable_dpi_awareness()
     capture = "--capture" in sys.argv
     if capture:

@@ -1,60 +1,74 @@
 """Screen selection widgets. Capture ownership and task state live in the controller."""
 
+from __future__ import annotations
+
 import tkinter as tk
-from crow_overlay_app.platform import win32, shortcut
-from crow_overlay_app.ui.theme import WHITE,dpi_scale,px,tk_font,tokens
+from typing import TYPE_CHECKING
+
+from crow_overlay_app.platform import shortcut, win32
+from crow_overlay_app.ui.theme import WHITE, dpi_scale, px, tk_font, tokens
+
+if TYPE_CHECKING:
+    from crow_overlay_app.code_reader.controller import CodeReaderController
 
 
 class CodeSelection:
     """Watch a single drag and return its screen-space rectangle to the controller."""
 
-    def __init__(self, controller, ticket: int, auto: bool):
+    def __init__(self, controller: CodeReaderController, ticket: int, auto: bool) -> None:
         self.root = controller.root
-        theme=tokens(controller.window.theme)
-        scale=dpi_scale(self.root)
+        theme = tokens(controller.window.theme)
+        scale = dpi_scale(self.root)
         self.win = win = tk.Toplevel(self.root)
         switch = shortcut.captures
         win.withdraw()
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.attributes("-alpha", 0.19 if auto else 0.35)
-        x, y, w, h = win32.virtual_screen()
-        pad = tk.Canvas(win, bg=theme.selector, cursor="crosshair", highlightthickness=0)
-        pad.pack(fill="both", expand=True)
-        win.geometry(f"{w}x{h}+0+0")
+        x, y, width, height = win32.virtual_screen()
+        canvas = tk.Canvas(win, bg=theme.selector, cursor="crosshair", highlightthickness=0)
+        canvas.pack(fill="both", expand=True)
+        win.geometry(f"{width}x{height}+0+0")
         win.deiconify()
         win.update_idletasks()
         hwnd = win32.get_hwnd(win)
-        win32.activate_picker(hwnd, x, y, w, h)
+        win32.activate_picker(hwnd, x, y, width, height)
         win32.set_capture(hwnd)
-        pad.create_text(
+        canvas.create_text(
             win32.primary_width() // 2 - x,
-            px(47,scale) - y,
+            px(47, scale) - y,
             fill=WHITE,
             text=(
                 f"松手发送给 {controller.provider()}    ·    右键取消"
                 if auto
                 else "框选代码    ·    右键取消"
             ),
-            font=tk_font(theme.type.title,True,scale=scale),
+            font=tk_font(theme.type.title, True, scale=scale),
         )
         self.anchor = None
 
-        def down(e):
+        def down(event: tk.Event) -> None:
             if controller.selection is not self:
                 return
-            pad.grab_set()
-            self.anchor = e.x_root, e.y_root
+            canvas.grab_set()
+            self.anchor = event.x_root, event.y_root
 
-        def drag(e):
+        def drag(event: tk.Event) -> None:
             if controller.selection is self and self.anchor:
-                pad.delete("box")
-                a, b = self.anchor
-                pad.create_rectangle(
-                    a - x, b - y, e.x, e.y, outline=theme.mark, width=px(3,scale), fill=WHITE, tags="box"
+                canvas.delete("box")
+                start_x, start_y = self.anchor
+                canvas.create_rectangle(
+                    start_x - x,
+                    start_y - y,
+                    event.x,
+                    event.y,
+                    outline=theme.mark,
+                    width=px(3, scale),
+                    fill=WHITE,
+                    tags="box",
                 )
 
-        def up(e):
+        def up(event: tk.Event) -> None:
             if controller.selection is not self or not self.anchor:
                 return
             if self.picker_escape.cancelled() or ticket != switch.current():
@@ -62,28 +76,33 @@ class CodeSelection:
                     controller.last_request = ticket + 2
                 controller.end_selection(background=True)
                 return
-            a, b = self.anchor
-            if abs(a - e.x_root) < 22 or abs(b - e.y_root) < 10:
+            start_x, start_y = self.anchor
+            if abs(start_x - event.x_root) < 22 or abs(start_y - event.y_root) < 10:
                 self.anchor = None
-                pad.delete("box")
-                if pad.grab_current() == pad:
-                    pad.grab_release()
+                canvas.delete("box")
+                if canvas.grab_current() == canvas:
+                    canvas.grab_release()
                 return
             controller.end_selection(
-                (min(a, e.x_root), min(b, e.y_root), max(a, e.x_root), max(b, e.y_root))
+                (
+                    min(start_x, event.x_root),
+                    min(start_y, event.y_root),
+                    max(start_x, event.x_root),
+                    max(start_y, event.y_root),
+                )
             )
 
-        pad.bind("<Button-1>", down)
-        pad.bind("<B1-Motion>", drag)
-        pad.bind("<ButtonRelease-1>", up)
+        canvas.bind("<Button-1>", down)
+        canvas.bind("<B1-Motion>", drag)
+        canvas.bind("<ButtonRelease-1>", up)
         win.bind("<Button-3>", lambda e: controller.end_selection())
         win.bind("<Escape>", lambda e: controller.end_selection())
-        pad.focus_force()
+        canvas.focus_force()
         self.picker_escape = shortcut.SelectionEscape(
             lambda: controller.events.put(("cancel_picker", self))
         )
 
-        def guard():
+        def guard() -> None:
             if controller.selection is not self:
                 return
             if self.picker_escape.cancelled() or not (switch.current() & 1):

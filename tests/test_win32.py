@@ -1,4 +1,5 @@
 """Window policy regressions without launching the GUI or reading the screen."""
+
 import ctypes as ct
 import unittest
 from unittest.mock import patch
@@ -29,8 +30,10 @@ class Win32Tests(unittest.TestCase):
     def test_click_through_preserves_other_styles(self):
         base = win32.WS_EX_LAYERED | win32.WS_EX_TOOLWINDOW
         full = base | win32.WS_EX_NOACTIVATE | win32.WS_EX_TRANSPARENT
-        with patch.object(win32, "_get_style", side_effect=[base, full]), \
-                patch.object(win32, "_set_style") as setter:
+        with (
+            patch.object(win32, "_get_style", side_effect=[base, full]),
+            patch.object(win32, "_set_style") as setter,
+        ):
             win32.click_through(10)
             setter.assert_called_with(10, win32.GWL_EXSTYLE, full)
             win32.click_through(10, False)

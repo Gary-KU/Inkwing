@@ -2,11 +2,11 @@
 
 import threading
 import unittest
-from unittest.mock import MagicMock, patch
 import uuid
+from unittest.mock import MagicMock, patch
 
-from crow_overlay_app.platform import shortcut as shortcut
 from crow_overlay_app.code_reader.controller import CodeReaderController
+from crow_overlay_app.platform import shortcut as shortcut
 
 
 class CaptureTests(unittest.TestCase):

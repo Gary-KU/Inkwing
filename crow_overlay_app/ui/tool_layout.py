@@ -1,4 +1,5 @@
 """Immutable toolbar declarations, shared by rendering, hit testing and tips."""
+
 from dataclasses import dataclass
 from functools import lru_cache
 from math import isfinite
@@ -113,11 +114,21 @@ class ToolbarLayout:
             y = self.height // 2
         for tool in self.tools:
             if tool.rect.contains(x, y):
-                return "" if self.phase in ("pick", "waiting") and tool.name == "bird" else tool.name
+                return (
+                    "" if self.phase in ("pick", "waiting") and tool.name == "bird" else tool.name
+                )
         return ""
 
-    def hint(self, name: str, *, live: bool = False, paused: bool = False,
-             capture: bool = False, copied: bool = False, waiting: bool = False) -> str:
+    def hint(
+        self,
+        name: str,
+        *,
+        live: bool = False,
+        paused: bool = False,
+        capture: bool = False,
+        copied: bool = False,
+        waiting: bool = False,
+    ) -> str:
         """Use the label attached to the displayed item and its current state."""
         for tool in self.tools:
             if tool.name != name:
@@ -134,9 +145,15 @@ class ToolbarLayout:
             return tool.item.hint
         return ""
 
-    def tip_position(self, name: str, size: tuple[int, int],
-                     bar: tuple[int, int, int, int], area: tuple[int, int, int, int],
-                     *, above: bool = False) -> tuple[int, int]:
+    def tip_position(
+        self,
+        name: str,
+        size: tuple[int, int],
+        bar: tuple[int, int, int, int],
+        area: tuple[int, int, int, int],
+        *,
+        above: bool = False,
+    ) -> tuple[int, int]:
         """Anchor above or below the tool's midpoint, including any pager."""
         width, height = size
         left, top, right, bottom = area
@@ -148,12 +165,18 @@ class ToolbarLayout:
         y = above_y if above or below_y + height > bottom else below_y
         if y < top:
             y = below_y
-        return max(left, min(x, right-width)), max(top, min(y, bottom-height))
+        return max(left, min(x, right - width)), max(top, min(y, bottom - height))
 
 
 @lru_cache(64)
-def layout(phase: str, *, compact: bool = False, scale: float = 1.0,
-           page_index: int = 0, page_count: int = 1) -> ToolbarLayout:
+def layout(
+    phase: str,
+    *,
+    compact: bool = False,
+    scale: float = 1.0,
+    page_index: int = 0,
+    page_count: int = 1,
+) -> ToolbarLayout:
     """Lay out a logical row, rounding cumulative edges only once at fractional DPI."""
     if not isfinite(scale) or scale <= 0:
         raise ValueError("scale must be a positive finite number")
@@ -162,12 +185,27 @@ def layout(phase: str, *, compact: bool = False, scale: float = 1.0,
     else:
         tools = {"idle": _HOME, "pick": _PICK, "waiting": _PICK, "run": _RUN}[phase]
     height = px(40 if compact else 62, scale)
-    return arrange(tools,height=height,scale=scale,phase=phase,compact=compact,
-                   page_index=page_index,page_count=page_count)
+    return arrange(
+        tools,
+        height=height,
+        scale=scale,
+        phase=phase,
+        compact=compact,
+        page_index=page_index,
+        page_count=page_count,
+    )
 
 
-def arrange(tools:tuple[Tool,...],*,height:int,scale:float,phase:str="hud",
-            compact:bool=False,page_index:int=0,page_count:int=1) -> ToolbarLayout:
+def arrange(
+    tools: tuple[Tool, ...],
+    *,
+    height: int,
+    scale: float,
+    phase: str = "hud",
+    compact: bool = False,
+    page_index: int = 0,
+    page_count: int = 1,
+) -> ToolbarLayout:
     """Accumulate logical slot widths once for the companion and all translation bars."""
     result = []
     cursor = 0
@@ -178,5 +216,4 @@ def arrange(tools:tuple[Tool,...],*,height:int,scale:float,phase:str="hud",
         if item.name:
             result.append(PlacedTool(item, Rect(left, 0, right, height)))
         left = right
-    return ToolbarLayout(phase, compact, scale, page_index, page_count,
-                         left, height, tuple(result))
+    return ToolbarLayout(phase, compact, scale, page_index, page_count, left, height, tuple(result))

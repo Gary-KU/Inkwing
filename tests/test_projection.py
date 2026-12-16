@@ -2,10 +2,11 @@
 
 import unittest
 from unittest.mock import patch
-from PIL import Image, ImageDraw
 
 from crow_overlay_app.config import settings
 from crow_overlay_app.ui import projection as pr
+from crow_overlay_app.ui import theme
+from PIL import Image, ImageDraw
 
 
 class ProjectionTests(unittest.TestCase):
@@ -30,7 +31,7 @@ class ProjectionTests(unittest.TestCase):
             self.assertEqual(panel.tobytes(), other.tobytes())
             self.assertEqual(actual, dark)
             self.assertLess(panel.width, im.width // 2)
-            self.assertGreaterEqual(panel.width, pr.face(16).getlength("这是译文") + 30)
+            self.assertGreaterEqual(panel.width, theme.font(16).getlength("这是译文") + 30)
             self.assertEqual(panel.height, 38)
             self.assertEqual(panel.getpixel((0, 0)), (255, 0, 254))
 

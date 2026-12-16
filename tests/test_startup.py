@@ -16,18 +16,23 @@ def check_imports() -> None:
     import tkinter as tk
     import winreg
 
-    import requests
-    from PIL import ImageTk, ImageFont
-
     import crow_overlay_app as package
+    import requests
+    from PIL import ImageFont, ImageTk
 
     # Standard library and dependency bootstrap is outside the app contract.
     del ImageTk, ImageFont
     with ExitStack() as stack:
         for owner, method in (
-            (tk, "Tk"), (tk, "Toplevel"), (ctypes, "WinDLL"), (ctypes, "CDLL"),
-            (threading.Thread, "start"), (subprocess, "Popen"), (winreg, "OpenKey"),
-            (winreg, "CreateKey"), (requests.Session, "request"),
+            (tk, "Tk"),
+            (tk, "Toplevel"),
+            (ctypes, "WinDLL"),
+            (ctypes, "CDLL"),
+            (threading.Thread, "start"),
+            (subprocess, "Popen"),
+            (winreg, "OpenKey"),
+            (winreg, "CreateKey"),
+            (requests.Session, "request"),
         ):
             stack.enter_context(patch.object(owner, method, side_effect=AssertionError(method)))
         modules = list(pkgutil.walk_packages(package.__path__, package.__name__ + "."))

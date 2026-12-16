@@ -8,7 +8,7 @@ from PIL import ImageTk
 from crow_overlay_app.platform import win32
 from crow_overlay_app.translate.workers import OPTIONS
 from crow_overlay_app.ui import projection as pr
-from crow_overlay_app.ui.theme import dpi_scale, palette, px, save_theme, tk_font, tokens
+from crow_overlay_app.ui.theme import dpi_scale, px, save_theme, tk_font, tokens
 from crow_overlay_app.ui.tool_layout import ToolbarLayout, layout
 from crow_overlay_app.ui.toolbar_art import mascot, render, tooltip
 
@@ -18,9 +18,11 @@ class ToolbarController:
 
     @property
     def tool_scale(self) -> float:
+        """Read the same DPI scale used for the window and its contents."""
         return dpi_scale(self.root)
 
     def tool_layout(self, *, compact: bool | None = None) -> ToolbarLayout:
+        """Return geometry for the toolbar, including any active page controls."""
         pages = self.page_controls()
         return layout(
             self.session.phase,
@@ -31,6 +33,7 @@ class ToolbarController:
         )
 
     def page_controls(self) -> pr.InlinePages | None:
+        """Show pagination only for a multi-page inline replacement."""
         if (
             self.session.compact
             and self.session.view_mode == pr.REPLACE
@@ -49,6 +52,7 @@ class ToolbarController:
         return row.hit(x, y) if row else ""
 
     def choose_theme(self, name: str) -> None:
+        """Save a theme choice before applying it to the current windows."""
         try:
             save_theme(name)
         except OSError:
@@ -60,34 +64,41 @@ class ToolbarController:
 
     def apply_theme(self, name: str) -> None:
         """Update existing widgets and repaint only the visible toolbar frame."""
-        t = self.tokens = tokens(name)
+        palette = self.tokens = tokens(name)
         scale = self.tool_scale
-        self.appearance = t.name
-        self.colors = palette(t.name)
-        self.dark = t.dark
-        self.fg, self.bg, self.plate = t.ink, t.bg, t.paper
-        self.accent, self.soft, self.muted = t.accent, t.hover, t.mute
-        self.card.configure(bg=t.specular)
+        self.appearance = palette.name
+        self.dark = palette.dark
+        self.fg, self.bg = palette.ink, palette.bg
+        self.accent, self.soft, self.muted = palette.accent, palette.hover, palette.mute
+        self.card.configure(bg=palette.specular)
         self.bar_fade.set(self.bar_opacity())
         if self.card.winfo_ismapped():
-            self.card.attributes("-alpha", t.reader_alpha / 100)
+            self.card.attributes("-alpha", palette.reader_alpha / 100)
         for widget in (self.card_box, self.card_header, self.metric, self.title, self.card_footer):
-            widget.configure(bg=t.bg)
-        self.divider.configure(bg=t.specular)
-        self.title.configure(fg=t.ink, font=tk_font(t.type.body, True, scale=scale))
-        self.metric.configure(fg=t.mute, font=tk_font(t.type.caption, scale=scale))
-        self.preview.configure(fg=t.mute, bg=t.bg, font=tk_font(t.type.small, scale=scale))
-        self.panel.configure(bg=t.paper)
+            widget.configure(bg=palette.bg)
+        self.divider.configure(bg=palette.specular)
+        self.title.configure(fg=palette.ink, font=tk_font(palette.type.body, True, scale=scale))
+        self.metric.configure(fg=palette.mute, font=tk_font(palette.type.caption, scale=scale))
+        self.preview.configure(
+            fg=palette.mute, bg=palette.bg, font=tk_font(palette.type.small, scale=scale)
+        )
+        self.panel.configure(bg=palette.paper)
         self.body.configure(
-            bg=t.paper, fg=t.ink, selectbackground=t.active, selectforeground=t.on_primary
+            bg=palette.paper,
+            fg=palette.ink,
+            selectbackground=palette.active,
+            selectforeground=palette.on_primary,
         )
         for button in self.buttons:
-            button.configure(bg=t.bg, fg=t.accent, font=tk_font(t.type.caption, scale=scale))
+            button.configure(
+                bg=palette.bg, fg=palette.accent, font=tk_font(palette.type.caption, scale=scale)
+            )
         for action, button in self.icon_buttons.items():
             self.paint_icon(button, action)
         self.paint()
 
     def bird(self, blink: bool = False) -> None:
+        """Refresh the mascot in the current frame without redrawing the rest."""
         row = getattr(self, "_displayed_tools", None)
         if self.session.compact or row is None or row.compact:
             return
@@ -104,6 +115,7 @@ class ToolbarController:
         self.canvas.create_image(*row.rect("bird").center, image=self.canvas.bird, tags="bird")
 
     def wink(self) -> None:
+        """Schedule a brief blink and return to the current mood."""
         self.bird(True)
         self.root.after(130, self.bird)
         self.root.after(4100, self.wink)
@@ -151,15 +163,17 @@ class ToolbarController:
         self.buttons[1].configure(text="显示模式")
         self.paint_icon(self.icon_buttons["pin"], "pin")
 
-    def over_toolbar(self, e: tk.Event) -> None:
+    def over_toolbar(self, event: tk.Event) -> None:
+        """Update hover state outside a running translation session."""
         if self.session.phase == "run":
             return
-        target = self.tool_at(e.x, e.y) if e.type != tk.EventType.Leave else ""
+        target = self.tool_at(event.x, event.y) if event.type != tk.EventType.Leave else ""
         if self.hover != target:
             self.hover = target
             self.paint()
 
     def tool_hint(self, tool: str = "") -> None:
+        """Delay the tooltip until the pointer rests over one rendered tool."""
         target = None
         if (
             tool
@@ -204,6 +218,7 @@ class ToolbarController:
         win32.set_capture(win32.get_hwnd(self.tip))
 
     def animate_progress(self) -> None:
+        """Animate either the toolbar or the progress panel while a request runs."""
         if not self.session.busy or not self.session.compact:
             return
         if not self.overlay.winfo_ismapped():
@@ -226,6 +241,7 @@ class ToolbarController:
         self.pane.configure(image=self.pane.image)
 
     def interaction(self) -> None:
+        """Poll pointer transitions across the toolbar, card and click-through regions."""
         if self.session.phase == "run":
             x, y = self.root.winfo_pointerxy()
             down = bool(win32.button_down())
@@ -272,6 +288,7 @@ class ToolbarController:
         self.root.after(45 if self.session.phase == "run" else 140, self.interaction)
 
     def home(self) -> None:
+        """Center the starter toolbar on the primary monitor."""
         self.position(
             (win32.primary_width() - self.tool_layout(compact=False).width) // 2,
             px(60, self.tool_scale),

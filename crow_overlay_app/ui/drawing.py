@@ -8,10 +8,16 @@ from crow_overlay_app.ui.theme import BLACK, WHITE, ThemeTokens, blend
 
 AA = 4
 type Box = tuple[int, int, int, int]
+type Color = str | tuple[int, ...]
 
 
 def rounded(
-    draw: ImageDraw.ImageDraw, box: tuple, radius: float, fill=None, outline=None, width=1
+    draw: ImageDraw.ImageDraw,
+    box: tuple[float, float, float, float],
+    radius: float,
+    fill: Color | None = None,
+    outline: Color | None = None,
+    width: float = 1,
 ) -> None:
     """Draw a rounded rectangle using Pillow's inclusive bounds."""
     draw.rounded_rectangle(
@@ -24,7 +30,7 @@ def draw_segmented(
     box: Box,
     count: int,
     selected: int,
-    t: ThemeTokens,
+    theme: ThemeTokens,
     *,
     scale: float = 1.0,
 ) -> list[Box]:
@@ -36,15 +42,15 @@ def draw_segmented(
     segments = [(start, top, end, bottom) for start, end in zip(edges, edges[1:])]
     stroke = max(1, round(scale))
     gap = max(1, round(2 * scale))
-    radius = min(round(t.radius.tabs * scale), (bottom - top) // 2)
-    rounded(draw, (left, top, right - 1, bottom - 1), radius, t.well)
-    draw.line((left + radius, top, right - radius, top), fill=t.specular, width=stroke)
+    radius = min(round(theme.radius.tabs * scale), (bottom - top) // 2)
+    rounded(draw, (left, top, right - 1, bottom - 1), radius, theme.well)
+    draw.line((left + radius, top, right - radius, top), fill=theme.specular, width=stroke)
     for index in range(1, count):
         if selected not in (index - 1, index):
             height = (bottom - top) // 4
             draw.line(
                 (edges[index], top + height, edges[index], bottom - height),
-                fill=blend(t.well, t.ink, 0.16),
+                fill=blend(theme.well, theme.ink, 0.16),
                 width=stroke,
             )
     if 0 <= selected < count:
@@ -60,11 +66,11 @@ def draw_segmented(
                 slider[2] + inset,
                 slider[3] + stroke + inset,
             )
-            rounded(draw, shadow, edge + inset, blend(t.well, t.shadow, alpha))
-        rounded(draw, slider, edge, t.slider)
+            rounded(draw, shadow, edge + inset, blend(theme.well, theme.shadow, alpha))
+        rounded(draw, slider, edge, theme.slider)
         draw.line(
             (slider[0] + edge, slider[1], slider[2] - edge, slider[1]),
-            fill=blend(t.slider, WHITE, 0.22),
+            fill=blend(theme.slider, WHITE, 0.22),
             width=stroke,
         )
     return segments
@@ -75,22 +81,31 @@ def draw_toggle(
     x: float,
     y: float,
     enabled: bool,
-    t: ThemeTokens,
+    theme: ThemeTokens,
     *,
     scale: float = 1.0,
 ) -> None:
     """Paint a 34×18 logical-pixel switch with a soft shadow under the thumb."""
-    width, height = t.size.toggle_width * scale, t.size.toggle_height * scale
-    track = t.switch_on if enabled else t.switch_off
+    width, height = theme.size.toggle_width * scale, theme.size.toggle_height * scale
+    track = theme.switch_on if enabled else theme.switch_off
     rounded(draw, (x, y, x + width - 1, y + height - 1), height / 2, track)
-    cx = x + (width - height / 2 if enabled else height / 2)
-    cy = y + height / 2
+    center_x = x + (width - height / 2 if enabled else height / 2)
+    center_y = y + height / 2
     radius = height / 2 - 1.5 * scale
     shadow = blend(track, BLACK, 0.18)
     draw.ellipse(
-        (cx - radius, cy - radius + scale, cx + radius - 1, cy + radius + scale - 1), fill=shadow
+        (
+            center_x - radius,
+            center_y - radius + scale,
+            center_x + radius - 1,
+            center_y + radius + scale - 1,
+        ),
+        fill=shadow,
     )
-    draw.ellipse((cx - radius, cy - radius, cx + radius - 1, cy + radius - 1), fill=WHITE)
+    draw.ellipse(
+        (center_x - radius, center_y - radius, center_x + radius - 1, center_y + radius - 1),
+        fill=WHITE,
+    )
 
 
 def draw_icon(
@@ -106,37 +121,53 @@ def draw_icon(
     unit = size / 18
     stroke = max(1, round(1.5 * unit))
 
-    def point(a, b):
-        return round(x + unit * a), round(y + unit * b)
+    def point(local_x: float, local_y: float) -> tuple[int, int]:
+        return round(x + unit * local_x), round(y + unit * local_y)
 
-    def line(*coords):
-        points = [point(a, b) for a, b in zip(coords[::2], coords[1::2])]
+    def line(*coords: float) -> None:
+        points = [point(local_x, local_y) for local_x, local_y in zip(coords[::2], coords[1::2])]
         draw.line(points, fill=color, width=stroke, joint="curve")
         radius = (stroke - 1) / 2
-        for a, b in (points[0], points[-1]):
-            draw.ellipse((a - radius, b - radius, a + radius, b + radius), fill=color)
+        for local_x, local_y in (points[0], points[-1]):
+            draw.ellipse(
+                (local_x - radius, local_y - radius, local_x + radius, local_y + radius), fill=color
+            )
 
-    def box(a, b, c, d, radius=2):
-        rounded(draw, (*point(a, b), *point(c, d)), radius * unit, outline=color, width=stroke)
+    def box(local_x: float, local_y: float, right: float, bottom: float, radius: float = 2) -> None:
+        rounded(
+            draw,
+            (*point(local_x, local_y), *point(right, bottom)),
+            radius * unit,
+            outline=color,
+            width=stroke,
+        )
 
-    def dot(a, b, radius=1.25, *, solid=True):
+    def dot(local_x: float, local_y: float, radius: float = 1.25, *, solid: bool = True) -> None:
         draw.ellipse(
-            (*point(a - radius, b - radius), *point(a + radius, b + radius)),
+            (
+                *point(local_x - radius, local_y - radius),
+                *point(local_x + radius, local_y + radius),
+            ),
             outline=color,
             fill=color if solid else None,
             width=stroke,
         )
 
     if kind in ("crop", "single"):
-        for a, b, dx, dy in ((2, 2, 4, 4), (16, 2, -4, 4), (2, 16, 4, -4), (16, 16, -4, -4)):
-            line(a + dx, b, a, b, a, b + dy)
+        for local_x, local_y, dx, dy in (
+            (2, 2, 4, 4),
+            (16, 2, -4, 4),
+            (2, 16, 4, -4),
+            (16, 16, -4, -4),
+        ):
+            line(local_x + dx, local_y, local_x, local_y, local_x, local_y + dy)
         line(6, 9, 12, 9)
         line(9, 6, 9, 12)
     elif kind == "live":
         line(1, 9, 5, 9, 7.5, 3, 10.5, 15, 13, 9, 17, 9)
     elif kind == "model":
-        for n in range(3):
-            angle = 2 * pi * n / 3
+        for side in range(3):
+            angle = 2 * pi * side / 3
             delta = pi / 3
             line(
                 9 + 7 * cos(angle),
@@ -158,10 +189,10 @@ def draw_icon(
     elif kind in ("copied", "check"):
         line(2.5, 9, 7, 13.5, 15.5, 4.5)
     elif kind in ("tune", "settings"):
-        for b, a in ((5, 6), (13, 12)):
-            line(1, b, a - 2, b)
-            line(a + 2, b, 17, b)
-            dot(a, b, 2.25, solid=False)
+        for local_y, local_x in ((5, 6), (13, 12)):
+            line(1, local_y, local_x - 2, local_y)
+            line(local_x + 2, local_y, 17, local_y)
+            dot(local_x, local_y, 2.25, solid=False)
     elif kind in ("clear", "trash"):
         line(2, 4, 16, 4)
         line(7, 1, 11, 1)
@@ -175,7 +206,7 @@ def draw_icon(
         dot(9, 9, 7.5, solid=False)
         draw.pieslice((*point(3.5, 3.5), *point(14.5, 14.5)), 90, 270, fill=color)
     elif kind == "spark":
-        for a, b, r in ((7.5, 10, 6.75), (14, 3.75, 2.75)):
+        for local_x, local_y, spark_radius in ((7.5, 10, 6.75), (14, 3.75, 2.75)):
             shape = (
                 (0, -1),
                 (0.3, -0.3),
@@ -186,10 +217,16 @@ def draw_icon(
                 (-1, 0),
                 (-0.3, -0.3),
             )
-            draw.polygon([point(a + i * r, b + j * r) for i, j in shape], fill=color)
+            draw.polygon(
+                [
+                    point(local_x + dx * spark_radius, local_y + dy * spark_radius)
+                    for dx, dy in shape
+                ],
+                fill=color,
+            )
     elif kind in ("menu", "ellipsis"):
-        for a in (3, 9, 15):
-            dot(a, 9)
+        for local_x in (3, 9, 15):
+            dot(local_x, 9)
     elif kind in ("close", "x"):
         line(4, 4, 14, 14)
         line(4, 14, 14, 4)

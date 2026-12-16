@@ -1,17 +1,25 @@
 """Offline checks for translation routing. No credentials or network needed."""
+
 import unittest
 from unittest.mock import MagicMock
+
 from crow_overlay_app.translate import engine as tr
+
+
 class TranslationTests(unittest.TestCase):
     def setUp(self):
         self.worker = tr.Translator()
 
     def test_auto_fallback_and_cooldown(self):
-        self.worker.cached = MagicMock(side_effect=[tr.Unavailable(), tr.Unavailable(), "你好", "再见"])
+        self.worker.cached = MagicMock(
+            side_effect=[tr.Unavailable(), tr.Unavailable(), "你好", "再见"]
+        )
         self.assertEqual(self.worker.translate("Hello", "auto", "", tr.AUTO), ("你好", tr.MOZHI))
         self.worker.translate("Bye", "auto", "", tr.AUTO)
-        self.assertEqual([call.args[0] for call in self.worker.cached.call_args_list],
-                         [tr.GOOGLE, tr.GOOGLE, tr.MOZHI, tr.MOZHI])
+        self.assertEqual(
+            [call.args[0] for call in self.worker.cached.call_args_list],
+            [tr.GOOGLE, tr.GOOGLE, tr.MOZHI, tr.MOZHI],
+        )
 
     def test_explicit_provider_is_strict(self):
         self.worker.cached = MagicMock(side_effect=tr.requests.Timeout())

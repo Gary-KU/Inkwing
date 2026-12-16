@@ -1,4 +1,5 @@
 """Windows launcher. Importing this file never starts a GUI."""
+
 import sys
 
 

@@ -1,6 +1,7 @@
 """Coordinate reader tasks, capture ownership and transparent results on the UI thread."""
 
 from __future__ import annotations
+
 import hashlib
 import queue
 import threading
@@ -10,14 +11,23 @@ from typing import TYPE_CHECKING, Callable
 from urllib.parse import urlsplit
 
 from crow_overlay_app.code_reader import profiles
-from crow_overlay_app.code_reader.annotations import comment_format
+from crow_overlay_app.code_reader.annotations import Explanation, comment_format
 from crow_overlay_app.code_reader.engine import explain
 from crow_overlay_app.code_reader.quick import preview as quick_preview
 from crow_overlay_app.config.providers import CUSTOM, KEY_PROVIDERS, PRESETS, levels
 from crow_overlay_app.platform import shortcut, win32
 
 if TYPE_CHECKING:
+    from PIL import Image
+
+    from crow_overlay_app.ui.editor import CodeEditorPane
     from crow_overlay_app.ui.reader import CodeReaderWindow
+
+
+type Area = tuple[int, int, int, int]
+type CaptureInfo = tuple[Area, Image.Image, dict[int, Area], int]
+type FrameId = tuple[tuple[int, int], bytes]
+type OcrResult = tuple[str, CaptureInfo, bool, FrameId]
 
 MAX_CACHED_RESULTS = 12
 
@@ -29,7 +39,9 @@ class CodeReaderController:
     calls and capture ownership changes run on the Tk thread.
     """
 
-    def __init__(self, window: CodeReaderWindow, event=None, capture_event=None):
+    def __init__(
+        self, window: CodeReaderWindow, event: int | None = None, capture_event: int | None = None
+    ) -> None:
         self.window = window
         self.root = window.root
         self.inline, self.companion = window.inline, window.companion
@@ -43,13 +55,14 @@ class CodeReaderController:
         self.quick_result = self.first_result = None
         self.hud_area = self.hud_result = None
         self.hud_pending = self.hud_enabled = False
-        self.notes_cache = {}
+        self.notes_cache: dict[bytes, Explanation] = {}
 
     @property
-    def editor(self):
+    def editor(self) -> CodeEditorPane:
         return self.window.editor
 
     def start(self) -> None:
+        """Start hotkey delivery after the window and editor have been assembled."""
         self.hotkey.start()
         self.window.sync_key()
         self.root.after(10, self.poll)
@@ -68,12 +81,14 @@ class CodeReaderController:
         self.notes_cache.clear()
 
     @staticmethod
-    def load_profile():
+    def load_profile() -> tuple[profiles.Service | None, str, str]:
+        """Restore the service, model and reasoning preference together."""
         service = profiles.load_profile()
         model, effort = profiles.speed(profiles.identify(service), service)
         return service, model, effort
 
     def sync_hud(self) -> None:
+        """Refresh consent for this exact endpoint and model."""
         self.hud_enabled = profiles.hud_enabled(self.window.service, self.window.model_name)
         self.window.set_hud_switch(self.hud_enabled)
 
@@ -108,7 +123,8 @@ class CodeReaderController:
         window.view(window.viewing)
         window.set_status(f"本次使用 {model}。")
 
-    def toggle_hud(self):
+    def toggle_hud(self) -> None:
+        """Require consent before sending recognized text automatically."""
         if self.job:
             return
         if not self.hud_enabled:
@@ -151,8 +167,8 @@ class CodeReaderController:
                 self.window.set_status("已复用本次运行的注释，未请求模型。")
                 return "break"
 
-            def request(cancel):
-                def preview(result):
+            def request(cancel: threading.Event) -> Explanation:
+                def preview(result: Explanation) -> None:
                     if not cancel.is_set():
                         self.events.put(("preview", (cancel, result)))
 
@@ -173,7 +189,8 @@ class CodeReaderController:
             self.window.set_status("请先粘贴、输入或框选一段代码。")
         return "break"
 
-    def run(self, mode: str, work: Callable[[threading.Event], object]) -> None:
+    def run(self, mode: str, work: Callable[[threading.Event], Explanation | OcrResult]) -> None:
+        """Run one cancellable task and post its outcome to the UI queue."""
         cancel = self.job = threading.Event()
         self.started = time.monotonic()
         self.first_result = None
@@ -182,7 +199,7 @@ class CodeReaderController:
         self.quick_result = None
         self.mode = mode
 
-        def worker():
+        def worker() -> None:
             try:
                 data = work(cancel)
             except (RuntimeError, ValueError, InterruptedError, TimeoutError) as exc:
@@ -200,25 +217,27 @@ class CodeReaderController:
         self.window.busy(True)
         self.show_progress()
 
-    def show_progress(self):
+    def show_progress(self) -> None:
         if self.job.is_set():
             return
-        wait = int(time.monotonic() - self.started)
-        msg = self.window.model_name + " 解读中" if self.mode == "model" else "本地识别中"
+        elapsed_seconds = int(time.monotonic() - self.started)
+        message = self.window.model_name + " 解读中" if self.mode == "model" else "本地识别中"
         if self.quick_result:
-            msg = "本地提示  ·  等待模型解读"
+            message = "本地提示  ·  等待模型解读"
         if self.first_result is not None:
-            msg = f"首条结果 {self.first_result:.1f} 秒  ·  继续生成"
-        current = f"{msg}…  {wait} s"
+            message = f"首条结果 {self.first_result:.1f} 秒  ·  继续生成"
+        current = f"{message}…  {elapsed_seconds} s"
         if current != self.progress_text:
             self.window.set_status(current)
             self.progress_text = current
             if self.hud_pending and not self.hud_result:
                 self.hud_message(
-                    ("正在解读" if self.mode == "model" else "正在识别") + f"  ·  {wait} 秒"
+                    ("正在解读" if self.mode == "model" else "正在识别")
+                    + f"  ·  {elapsed_seconds} 秒"
                 )
 
-    def preview(self, cancel: threading.Event, result: dict) -> None:
+    def preview(self, cancel: threading.Event, result: Explanation) -> None:
+        """Present a partial answer only if its request is still active."""
         if self.job is not cancel or cancel.is_set():
             return
         if self.first_result is None:
@@ -237,7 +256,10 @@ class CodeReaderController:
         self.progress_text = None
         self.show_progress()
 
-    def receive(self, cancel: threading.Event, kind: str, data) -> None:
+    def receive(
+        self, cancel: threading.Event, kind: str, data: Explanation | OcrResult | str
+    ) -> None:
+        """Apply one task completion and discard results from superseded workers."""
         if self.job is not cancel:
             return
         self.job = None
@@ -283,33 +305,33 @@ class CodeReaderController:
                 self.window.show()
             self.window.set_status("没有识别到代码，请放大字号后重试，或直接粘贴。")
 
-    def clear_hud(self):
+    def clear_hud(self) -> None:
         self.hud_pending = False
         self.hud_area = self.hud_result = None
         self.inline.hide()
         self.companion.hide()
 
-    def dismiss_hud(self):
+    def dismiss_hud(self) -> None:
         # Only an explicit close cancels the request. Losing the original
         # screen coordinates must not silently throw away a result.
         if self.hud_pending and self.job:
             self.job.set()
         self.clear_hud()
 
-    def hud_message(self, title, detail=""):
+    def hud_message(self, title: str, detail: str = "") -> None:
         if self.hud_area:
             try:
                 self.companion.display(self.hud_area, title, detail)
             except (OSError, TclError):
                 self.window.show()
 
-    def detach_hud(self):
+    def detach_hud(self) -> None:
         if self.hud_result:
             self.hud_card(self.hud_result)
         elif self.hud_pending:
             self.hud_message("正在解读…")
 
-    def hud_card(self, result):
+    def hud_card(self, result: Explanation) -> None:
         notes = result["comments"]
         rows = [result["summary"]]
         for number, note in sorted(notes.items())[:3]:
@@ -318,12 +340,13 @@ class CodeReaderController:
             rows.append(f"展开查看全部 {len(notes)} 条注释")
         self.hud_message("本地提示" if result.get("local") else "选段解读", "\n".join(rows))
 
-    def begin_hud(self):
-        area, snapshot, boxes, _ = self.capture_info
+    def begin_hud(self) -> None:
+        """Check local recognition and credentials before automatic generation."""
+        area, snapshot, boxes, line_count = self.capture_info
         if (
             not boxes
             or len(self.editor.text()) > 12000
-            or self.capture_info[3] > 300
+            or line_count > 300
             or self.provider() in KEY_PROVIDERS
             and not self.window.service[2]
         ):
@@ -331,15 +354,18 @@ class CodeReaderController:
             self.window.set_status("请检查选段长度、识别结果或模型密钥。")
             return
         try:
-            n = min(boxes, key=lambda line: boxes[line][2])
-            self.inline.show(area, snapshot, boxes, {n: "解读中…"}, "· ", 0.7, pending=True)
+            shortest_line = min(boxes, key=lambda line: boxes[line][2])
+            self.inline.show(
+                area, snapshot, boxes, {shortest_line: "解读中…"}, "· ", 0.7, pending=True
+            )
         except (OSError, RuntimeError, TclError):
             # Captured text is still valid. Show the answer in the companion
             # when the editor moved or the transparent layer is unavailable.
             self.inline.hide()
         self.generate()
 
-    def update_hud(self, result: dict, final: bool = False) -> None:
+    def update_hud(self, result: Explanation, final: bool = False) -> None:
+        """Refresh line-end hints, falling back to the companion card if needed."""
         if not self.hud_pending:
             return
         prefix, end = comment_format(result["language"])
@@ -364,7 +390,7 @@ class CodeReaderController:
                 self.inline.hide()
             self.hud_card(result)
 
-    def yield_capture(self):
+    def yield_capture(self) -> None:
         """Remove each stage of the screen operation before releasing the desktop."""
         if self.selection:
             self.end_selection(background=True)
@@ -382,7 +408,7 @@ class CodeReaderController:
         self.capture_ticket = None
         shortcut.captures.release()
 
-    def check_capture(self):
+    def check_capture(self) -> None:
         if self.capture_ticket is None:
             return
         current = shortcut.captures.current()
@@ -400,6 +426,7 @@ class CodeReaderController:
             shortcut.captures.release()
 
     def request_capture(self, ticket: int | None) -> None:
+        """Handle each reader ticket once, including the second-press cancellation."""
         if (
             not (ticket and ticket & 1)
             or ticket != shortcut.captures.current()
@@ -434,6 +461,7 @@ class CodeReaderController:
             self.capture(auto=self.hud_enabled, ticket=ticket)
 
     def capture(self, auto: bool = False, ticket: int | None = None) -> None:
+        """Acquire the shared selection slot before hiding the reader."""
         self.window.theme_menu.close()
         if self.window.settings:
             self.window.show()
@@ -457,7 +485,8 @@ class CodeReaderController:
         self.hud_pending = auto
         self.selection = self.window.open_selection(ticket, auto)
 
-    def end_selection(self, area=None, background=False):
+    def end_selection(self, area: Area | None = None, background: bool = False) -> str | None:
+        """Close the picker before capturing the pixels beneath it."""
         if not self.selection:
             return
         selection, self.selection = self.selection, None
@@ -471,7 +500,8 @@ class CodeReaderController:
             self.window.show()
         return "break"
 
-    def read_region(self, area):
+    def read_region(self, area: Area) -> None:
+        """Reuse unchanged crops or send the selected image to the local OCR worker."""
         self.capture_timer = None
         if self.capture_ticket != shortcut.captures.current():
             self.yield_capture()
@@ -479,7 +509,7 @@ class CodeReaderController:
         try:
             from crow_overlay_app.ocr.code import recognize_layout
 
-            im = self.window.grab_region(area)
+            image = self.window.grab_region(area)
         except Exception:
             self.window.show()
             self.window.set_status("请检查截图权限和 Pillow，或改用粘贴。")
@@ -492,7 +522,7 @@ class CodeReaderController:
             self.window.show()
         # Reuse only a pixel-identical last selection with unedited text.
         # A different origin is fine because line boxes are crop-relative.
-        frame_id = (im.size, hashlib.sha256(im.tobytes()).digest())
+        frame_id = (image.size, hashlib.sha256(image.tobytes()).digest())
         if self.capture_info and self.frame_id == frame_id:
             _, snapshot, boxes, count = self.capture_info
             self.capture_info = area, snapshot, boxes, count
@@ -504,13 +534,13 @@ class CodeReaderController:
                 self.window.set_status("选区相同，已复用本地识别结果，请校对。")
             return
 
-        def read(_):
-            code, boxes = recognize_layout(im)
-            return code, (area, im.convert("L"), boxes, len(code.split("\n"))), auto, frame_id
+        def read(_: threading.Event) -> OcrResult:
+            code, boxes = recognize_layout(image)
+            return code, (area, image.convert("L"), boxes, len(code.split("\n"))), auto, frame_id
 
         self.run("ocr", read)
 
-    def project_notes(self):
+    def project_notes(self) -> None:
         if self.window.settings:
             self.window.show()
             return
@@ -520,7 +550,7 @@ class CodeReaderController:
         self.capture_ticket = shortcut.captures.request(True)
         self.capture_timer = self.root.after(280, self.place_notes)
 
-    def place_notes(self):
+    def place_notes(self) -> None:
         self.capture_timer = None
         if self.capture_ticket != shortcut.captures.current():
             self.yield_capture()

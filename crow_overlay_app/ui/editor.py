@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import re
 import tkinter as tk
+from collections.abc import Iterator
 from tkinter import ttk
 from typing import TYPE_CHECKING
 
-from crow_overlay_app.code_reader.annotations import annotate, comment_format
+from crow_overlay_app.code_reader.annotations import (
+    Explanation,
+    annotate,
+    comment_format,
+)
 from crow_overlay_app.config.providers import LEVELS
-from crow_overlay_app.ui.controls import surface, retint
-from crow_overlay_app.ui.theme import tk_font, CODE_FAMILY, SYMBOL_FAMILY
+from crow_overlay_app.ui.controls import retint, surface
+from crow_overlay_app.ui.theme import CODE_FAMILY, SYMBOL_FAMILY, tk_font
 
 if TYPE_CHECKING:
+    from crow_overlay_app.code_reader.controller import CaptureInfo
     from crow_overlay_app.ui.reader import CodeReaderWindow
 
 # A lightweight highlighter. Never evaluate code or use generated code as source.
@@ -29,7 +35,9 @@ TOKEN = re.compile(
 )
 
 
-def _syntax_ranges(box, numbers):
+def _syntax_ranges(
+    box: tk.Text, numbers: list[int | None] | None
+) -> Iterator[tuple[str, str, str] | None]:
     """Yield work units per token and per line, including empty lines.
 
     Read one line at a time so large pastes do not copy the whole document.
@@ -50,7 +58,7 @@ def _syntax_ranges(box, numbers):
 class CodeEditorPane:
     """Own both text widgets and cancel stale highlighting when a document changes."""
 
-    def __init__(self, window: CodeReaderWindow):
+    def __init__(self, window: CodeReaderWindow) -> None:
         self.window = window
         self.controller = window.controller
         self.root = window.root
@@ -189,7 +197,7 @@ class CodeEditorPane:
         if self._redraw is None:
             self._redraw = self.root.after_idle(self._redraw_numbers)
 
-    def _redraw_numbers(self):
+    def _redraw_numbers(self) -> None:
         self._redraw = None
         self.draw_numbers()
 
@@ -200,8 +208,8 @@ class CodeEditorPane:
     def text(self) -> str:
         return self.source.get("1.0", "end-1c")
 
-    def select_all(self, e):
-        e.widget.tag_add("sel", "1.0", "end-1c")
+    def select_all(self, event: tk.Event) -> str:
+        event.widget.tag_add("sel", "1.0", "end-1c")
         return "break"
 
     def draw_numbers(self, *args) -> None:
@@ -211,10 +219,14 @@ class CodeEditorPane:
         box = self.box
         self.gutter.delete("all")
         size, t = self.window.size, self.window.t
-        n = int(box.index("@0,0").split(".")[0])
+        line_number = int(box.index("@0,0").split(".")[0])
         last = int(box.index("end-1c").split(".")[0])
-        while n <= last and (info := box.dlineinfo(f"{n}.0")) is not None:
-            value = self.row_map[n - 1] if self.viewing and n <= len(self.row_map) else n
+        while line_number <= last and (info := box.dlineinfo(f"{line_number}.0")) is not None:
+            value = (
+                self.row_map[line_number - 1]
+                if self.viewing and line_number <= len(self.row_map)
+                else line_number
+            )
             center = info[1] + info[3] // 2
             if value:
                 self.gutter.create_text(
@@ -242,17 +254,17 @@ class CodeEditorPane:
                     fill=t.note,
                     font=tk_font(t.type.small, scale=self.window.scale, family=SYMBOL_FAMILY),
                 )
-            n += 1
+            line_number += 1
 
     @staticmethod
-    def visibility(bar, low, high):
+    def visibility(bar: ttk.Scrollbar, low: str, high: str) -> None:
         needed = float(low) > 0 or float(high) < 0.99999
         if needed and not bar.winfo_manager():
             bar.grid()
         elif not needed and bar.winfo_manager():
             bar.grid_remove()
 
-    def scroll_x(self, low, high):
+    def scroll_x(self, low: str, high: str) -> None:
         self.xbar.set(low, high)
         self.visibility(self.xbar, low, high)
 
@@ -288,7 +300,7 @@ class CodeEditorPane:
 
         batch()
 
-    def modified(self, event=None):
+    def modified(self, event: tk.Event | None = None) -> None:
         if not self.source.edit_modified():
             return
         self.source.edit_modified(False)
@@ -302,11 +314,12 @@ class CodeEditorPane:
         self.color_job = self.root.after(140, self.recolor)
         self.draw_numbers()
 
-    def recolor(self):
+    def recolor(self) -> None:
         self.color_job = None
         self.highlight(self.source)
 
-    def replace(self, code: str, capture=None) -> None:
+    def replace(self, code: str, capture: CaptureInfo | None = None) -> None:
+        """Install new source text and discard results tied to the old document."""
         if self.color_job:
             self.root.after_cancel(self.color_job)
             self.color_job = None
@@ -327,12 +340,12 @@ class CodeEditorPane:
         self.highlight(self.source)
         self.view(False)
 
-    def clear(self):
+    def clear(self) -> None:
         if not self.controller.job:
             self.controller.notes_cache.clear()
             self.replace("")
 
-    def paste(self, event=None) -> str:
+    def paste(self, event: tk.Event | None = None) -> str:
         if not self.controller.job:
             try:
                 code = self.root.clipboard_get()
@@ -348,7 +361,7 @@ class CodeEditorPane:
                 self.window.status.configure(text="剪贴板没有可用的代码文本。")
         return "break"
 
-    def copy_text(self, event=None) -> str:
+    def copy_text(self, event: tk.Event | None = None) -> str:
         with_notes = self.viewing and not self.peek
         text = self.output.get("1.0", "end-1c") if with_notes else self.text()
         if text:
@@ -362,7 +375,8 @@ class CodeEditorPane:
                 self.window.status.configure(text="剪贴板正忙，请重试。")
         return "break"
 
-    def finish(self, result: dict, demo: bool = False) -> None:
+    def finish(self, result: Explanation, demo: bool = False) -> None:
+        """Render a read-only annotated view while preserving the editable source."""
         self.result, self.demo = result, demo
         content, self.row_map = annotate(self.text(), result)
         self.output.configure(state="normal")
@@ -443,7 +457,7 @@ class CodeEditorPane:
         self.box.focus_set()
         self.queue_numbers()
 
-    def peek_source(self, on):
+    def peek_source(self, on: bool) -> str:
         if self.viewing and self.peek != on:
             self.peek = on
             self.output.tag_configure("note", elide=on)

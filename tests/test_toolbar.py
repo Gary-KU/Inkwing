@@ -2,13 +2,12 @@
 
 import unittest
 
-from PIL import ImageChops
-
 from crow_overlay_app.ui.projection import MODES, REPLACE
 from crow_overlay_app.ui.theme import THEMES
 from crow_overlay_app.ui.tool_layout import layout
 from crow_overlay_app.ui.toolbar import ToolbarController
 from crow_overlay_app.ui.toolbar_art import render, tooltip
+from PIL import ImageChops
 
 
 class ToolbarTests(unittest.TestCase):

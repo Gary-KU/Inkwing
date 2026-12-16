@@ -1,10 +1,13 @@
 """Conservative, ephemeral previews. Only static syntax; never run selected code."""
+
 import ast
 import re
 import textwrap
 
+from crow_overlay_app.code_reader.annotations import Explanation
 
-def _python(node):
+
+def _python(node: ast.AST | None) -> str | None:
     if isinstance(node, ast.If) and isinstance(node.test, ast.Compare):
         if any(isinstance(v, ast.Constant) and v.value is None for v in node.test.comparators):
             if isinstance(node.test.ops[0], ast.Is):
@@ -12,9 +15,11 @@ def _python(node):
     if isinstance(node, ast.For) and isinstance(node.iter, ast.Call):
         call = node.iter
         if isinstance(call.func, ast.Name):
-            return {"enumerate": "遍历时同时取得序号和元素",
-                    "range": "循环范围不包含终点",
-                    "zip": "按位置配对遍历多个序列"}.get(call.func.id)
+            return {
+                "enumerate": "遍历时同时取得序号和元素",
+                "range": "循环范围不包含终点",
+                "zip": "按位置配对遍历多个序列",
+            }.get(call.func.id)
     if isinstance(node, ast.With):
         return "离开代码块时自动调用退出逻辑"
     if isinstance(node, ast.Yield):
@@ -25,45 +30,70 @@ def _python(node):
         if isinstance(node.func, ast.Name):
             name = node.func.id
             if name in ("min", "max") and any(
-                isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name)
-                and (name, arg.func.id) in (("min", "max"), ("max", "min")) for arg in node.args
+                isinstance(arg, ast.Call)
+                and isinstance(arg.func, ast.Name)
+                and (name, arg.func.id) in (("min", "max"), ("max", "min"))
+                for arg in node.args
             ):
                 return "用上下界限制结果的取值范围"
-            return {"sorted": "返回排序后的新列表",
-                    "set": "去重后不保证原有顺序",
-                    "sum": "把可迭代对象中的值累加",
-                    "any": "遇到第一个真值就停止",
-                    "all": "遇到第一个假值就停止"}.get(name)
+            return {
+                "sorted": "返回排序后的新列表",
+                "set": "去重后不保证原有顺序",
+                "sum": "把可迭代对象中的值累加",
+                "any": "遇到第一个真值就停止",
+                "all": "遇到第一个假值就停止",
+            }.get(name)
         if isinstance(node.func, ast.Attribute):
-            return {"append": "把参数作为一个元素追加到末尾",
-                    "extend": "逐个追加参数中的元素",
-                    "items": "同时取得字典的键和值",
-                    "strip": "只从两端移除指定字符或空白",
-                    "join": "用分隔符把各段拼接起来"}.get(node.func.attr)
+            return {
+                "append": "把参数作为一个元素追加到末尾",
+                "extend": "逐个追加参数中的元素",
+                "items": "同时取得字典的键和值",
+                "strip": "只从两端移除指定字符或空白",
+                "join": "用分隔符把各段拼接起来",
+            }.get(node.func.attr)
     if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice):
-        s = node.slice
-        if (not s.lower and not s.upper and isinstance(s.step, ast.UnaryOp)
-                and isinstance(s.step.op, ast.USub) and isinstance(s.step.operand, ast.Constant)
-                and s.step.operand.value == 1):
+        slice_node = node.slice
+        if (
+            not slice_node.lower
+            and not slice_node.upper
+            and isinstance(slice_node.step, ast.UnaryOp)
+            and isinstance(slice_node.step.op, ast.USub)
+            and isinstance(slice_node.step.operand, ast.Constant)
+            and slice_node.step.operand.value == 1
+        ):
             return "从末尾向前取，得到逆序结果"
-        if s.upper is not None:
+        if slice_node.upper is not None:
             return "切片不包含结束位置"
     if isinstance(node, ast.BinOp):
-        if isinstance(node.op, ast.Div) and all(
-            isinstance(side, ast.Call) and isinstance(side.func, ast.Name)
-            and side.func.id == fn and len(side.args) == 1 and isinstance(side.args[0], ast.Name)
-            for side, fn in ((node.left, "sum"), (node.right, "len"))
-        ) and node.left.args[0].id == node.right.args[0].id:
+        if (
+            isinstance(node.op, ast.Div)
+            and all(
+                isinstance(side, ast.Call)
+                and isinstance(side.func, ast.Name)
+                and side.func.id == fn
+                and len(side.args) == 1
+                and isinstance(side.args[0], ast.Name)
+                for side, fn in ((node.left, "sum"), (node.right, "len"))
+            )
+            and node.left.args[0].id == node.right.args[0].id
+        ):
             return "用总和求平均值，空序列会除以零"
         if isinstance(node.op, ast.Mult):
             if isinstance(node.right, ast.Constant) and node.right.value == 2:
                 return "数值翻倍，序列则重复两次"
-            if (isinstance(node.left, ast.Name) and isinstance(node.right, ast.Name)
-                    and node.left.id == node.right.id):
+            if (
+                isinstance(node.left, ast.Name)
+                and isinstance(node.right, ast.Name)
+                and node.left.id == node.right.id
+            ):
                 return "对数值求平方"
         if isinstance(node.op, ast.FloorDiv):
             return "整除向下取整，负数也向下舍入"
-        if isinstance(node.op, ast.Mod) and isinstance(node.right, ast.Constant) and node.right.value == 2:
+        if (
+            isinstance(node.op, ast.Mod)
+            and isinstance(node.right, ast.Constant)
+            and node.right.value == 2
+        ):
             return "整数除以二的余数可判断奇偶"
     if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp)):
         return "遍历输入并把结果收集为新容器"
@@ -112,7 +142,7 @@ _RULES = (
 _RULES = tuple((re.compile(pattern), note) for pattern, note in _RULES)
 
 
-def preview(code):
+def preview(code: str) -> Explanation | None:
     """Return a labelled preview or None. No guess for unsupported statements."""
     if not code.strip() or len(code) > 12000:
         return None
@@ -144,20 +174,28 @@ def preview(code):
         elif re.search(r"[;{}]|^\s*#include", code):
             language = "C/C++" if re.search(r"\b(?:int|void|NULL|uint\w+_t)\b", code) else "Unknown"
         # Ignore quoted strings, blocks of comments and unfinished string lines.
-        masked = re.sub(r'/\*[\s\S]*?(?:\*/|\Z)|""".*?(?:"""|\Z)|\x27{3}.*?(?:\x27{3}|\Z)',
-                        lambda m: "\n" * m[0].count("\n"), code, flags=re.S)
-        for n, row in enumerate(masked.split("\n"), 1):
+        masked = re.sub(
+            r'/\*[\s\S]*?(?:\*/|\Z)|""".*?(?:"""|\Z)|\x27{3}.*?(?:\x27{3}|\Z)',
+            lambda match: "\n" * match[0].count("\n"),
+            code,
+            flags=re.S,
+        )
+        for line_number, row in enumerate(masked.split("\n"), 1):
             line = re.split(r'//|#|["\x27\x60]', row, 1)[0].strip()
             if not line or line.startswith(("* ", "--", "/*")):
                 continue
             for pattern, hint in _RULES:
                 if pattern.search(line):
                     if hint not in hints.values():
-                        hints[n] = hint
+                        hints[line_number] = hint
                     break
             if len(hints) == 3:
                 break
     if not hints:
         return None
-    return {"language": language, "summary": "本地提示 · 正在等待模型解读",
-            "comments": dict(sorted(hints.items())), "local": True}
+    return {
+        "language": language,
+        "summary": "本地提示 · 正在等待模型解读",
+        "comments": dict(sorted(hints.items())),
+        "local": True,
+    }

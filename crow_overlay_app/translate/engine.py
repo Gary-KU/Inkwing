@@ -1,10 +1,12 @@
 """Translation backends with thread-local HTTP connections."""
-from collections import Counter
+
 import functools
 import html
 import re
-import time
 import threading
+import time
+from collections import Counter
+from collections.abc import Callable, Iterator
 
 import requests
 
@@ -18,8 +20,10 @@ MEMORY = "MyMemory"
 LOCAL = "仅识别文字"
 ENGINES = (AUTO, ENHANCED, GOOGLE, MOZHI, MEMORY, LOCAL)
 _ROUTES = {
-    GOOGLE: ("https://translate.google.com/translate_a/single",
-             "https://translate.googleapis.com/translate_a/single"),
+    GOOGLE: (
+        "https://translate.google.com/translate_a/single",
+        "https://translate.googleapis.com/translate_a/single",
+    ),
     MOZHI: ("https://mozhi.ducks.party/api/translate",),
     MEMORY: ("https://api.mymemory.translated.net/get",),
 }
@@ -37,12 +41,13 @@ class Unavailable(Exception):
     pass
 
 
-def chunks(text, limit):
+def chunks(text: str, limit: int) -> Iterator[str]:
     # Keep UTF-8 boundaries intact, preferring spaces or punctuation.
+    """Yield UTF-8 bounded segments, breaking at punctuation where possible."""
     while len(text.encode()) > limit:
         cut = len(text.encode()[:limit].decode("utf8", "ignore"))
         for i in range(cut, cut // 2, -1):
-            if text[i-1] in " \n。！？；，.?!;,":
+            if text[i - 1] in " \n。！？；，.?!;,":
                 cut = i
                 break
         yield text[:cut]
@@ -60,12 +65,12 @@ class Translator:
         self.cached = functools.lru_cache(256)(self._request)
 
     @property
-    def client(self):
+    def client(self) -> requests.Session:
         if not hasattr(self.clients, "session"):
             self.clients.session = requests.Session()
         return self.clients.session
 
-    def _request(self, name, url, text, source, target):
+    def _request(self, name: str, url: str, text: str, source: str, target: str) -> str:
         if name == MEMORY:
             if source == "auto":
                 source = "en" if target == "zh-CN" else "zh-CN"
@@ -75,8 +80,11 @@ class Translator:
         else:
             params = {"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": text}
         with self.client.get(url, params=params, timeout=(4, 6), allow_redirects=False) as response:
-            if response.status_code == 429 or (name == MOZHI and response.status_code == 500
-                                               and "status code: 429" in response.text[:256]):
+            if response.status_code == 429 or (
+                name == MOZHI
+                and response.status_code == 500
+                and "status code: 429" in response.text[:256]
+            ):
                 raise Unavailable("服务限流")
             if response.status_code != 200:
                 raise Unavailable("服务暂不可用")
@@ -85,11 +93,15 @@ class Translator:
                 if str(data.get("responseStatus")) != "200" or data.get("quotaFinished"):
                     raise Unavailable("额度不足或服务受限")
                 value = html.unescape(data["responseData"]["translatedText"])
-                exact = Counter(html.unescape(m["translation"]).strip()
-                                for m in data.get("matches") or [] if isinstance(m, dict)
-                                and str(m.get("segment", "")).strip().rstrip(".。").casefold()
-                                == text.strip().rstrip(".。").casefold()
-                                and isinstance(m.get("translation"), str) and m["translation"].strip())
+                exact = Counter(
+                    html.unescape(m["translation"]).strip()
+                    for m in data.get("matches") or []
+                    if isinstance(m, dict)
+                    and str(m.get("segment", "")).strip().rstrip(".。").casefold()
+                    == text.strip().rstrip(".。").casefold()
+                    and isinstance(m.get("translation"), str)
+                    and m["translation"].strip()
+                )
                 if exact:
                     candidate, votes = exact.most_common(1)[0]
                     if votes >= 2 and votes * 2 > sum(exact.values()):
@@ -102,17 +114,37 @@ class Translator:
                 raise Unavailable("未返回译文")
             return value.strip()
 
-    def translate(self, text, source, target, engine, active=lambda: True):
+    def translate(
+        self,
+        text: str,
+        source: str,
+        target: str,
+        engine: str,
+        active: Callable[[], bool] = lambda: True,
+    ) -> tuple[str, str]:
+        """Try only the selected providers, checking cancellation before each segment."""
         if engine == LOCAL:
             return text, LOCAL
         if engine not in ENGINES:
             raise ValueError("未知引擎")
         if not target:
-            target = "en" if len(re.findall("[一-鿿]", text)) > len(re.findall("[A-Za-z]", text)) else "zh-CN"
-        providers = {AUTO: (GOOGLE, MOZHI), ENHANCED: (GOOGLE, MOZHI, MEMORY)}.get(engine, (engine,))
-        routes = [(n, u) for n in providers for u in _ROUTES[n]]
+            target = (
+                "en"
+                if len(re.findall("[一-鿿]", text)) > len(re.findall("[A-Za-z]", text))
+                else "zh-CN"
+            )
+        providers = {AUTO: (GOOGLE, MOZHI), ENHANCED: (GOOGLE, MOZHI, MEMORY)}.get(
+            engine, (engine,)
+        )
+        routes = [(provider, endpoint) for provider in providers for endpoint in _ROUTES[provider]]
         now = time.monotonic()
-        routes.sort(key=lambda r: (self.cooldown.get(r, 0) > now, r[0] == MEMORY, self.last.get(engine) != r))
+        routes.sort(
+            key=lambda r: (
+                self.cooldown.get(r, 0) > now,
+                r[0] == MEMORY,
+                self.last.get(engine) != r,
+            )
+        )
         reason = "连接失败"
         for route in routes:
             name, url = route

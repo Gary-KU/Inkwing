@@ -30,8 +30,7 @@ def _layout(tsv: str) -> tuple[str, dict[int, _Box]]:
         if cells >= 3 and width:
             pitches.append(width / (cells - 0.2))
         rows.setdefault(token.line, []).append(
-            (x + width / 2, y + height / 2, height, cells, word,
-             (x, y, x + width, y + height))
+            (x + width / 2, y + height / 2, height, cells, word, (x, y, x + width, y + height))
         )
     if not rows:
         return "", {}

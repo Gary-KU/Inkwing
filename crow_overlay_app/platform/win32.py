@@ -1,4 +1,5 @@
 """Pointer-safe, lazy Win32 API bindings shared by the desktop UIs."""
+
 from __future__ import annotations
 
 import ctypes as ct
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import tkinter as tk
+
     from PIL import Image
 
 Rect = tuple[int, int, int, int]
@@ -58,9 +60,7 @@ VK_ESCAPE, VK_LBUTTON, KEY_PRESSED = 27, 1, 0x8000
 
 
 class MONITORINFO(ct.Structure):
-    _fields_ = [
-        ("size", wt.DWORD), ("screen", wt.RECT), ("work", wt.RECT), ("flags", wt.DWORD)
-    ]
+    _fields_ = [("size", wt.DWORD), ("screen", wt.RECT), ("work", wt.RECT), ("flags", wt.DWORD)]
 
 
 class _Composition(ct.Structure):
@@ -74,6 +74,7 @@ def _library(name: str):
 
 def bind(library: str, name: str, result, *argtypes):
     """Defer loading and binding until first call. Use an independent prototype per binding."""
+
     @cache
     def resolve():
         # Indexing returns a private function object rather than changing a shared prototype.
@@ -117,7 +118,9 @@ _create_rect = _gdi("CreateRectRgn", wt.HRGN, *([ct.c_int] * 4))
 _create_round = _gdi("CreateRoundRectRgn", wt.HRGN, *([ct.c_int] * 6))
 _combine = _gdi("CombineRgn", ct.c_int, wt.HRGN, wt.HRGN, wt.HRGN, ct.c_int)
 _delete = _gdi("DeleteObject", wt.BOOL, wt.HANDLE)
-_set_attr = bind("dwmapi", "DwmSetWindowAttribute", ct.c_long, wt.HWND, wt.DWORD, ct.c_void_p, wt.DWORD)
+_set_attr = bind(
+    "dwmapi", "DwmSetWindowAttribute", ct.c_long, wt.HWND, wt.DWORD, ct.c_void_p, wt.DWORD
+)
 _composition = user_api("SetWindowCompositionAttribute", wt.BOOL, wt.HWND, ct.POINTER(_Composition))
 flush = bind("dwmapi", "DwmFlush", ct.c_long)
 foreground = user_api("SetForegroundWindow", wt.BOOL, wt.HWND)
@@ -126,8 +129,17 @@ destroy_window = user_api("DestroyWindow", wt.BOOL, wt.HWND)
 _show = user_api("ShowWindow", wt.BOOL, wt.HWND, ct.c_int)
 _key_state = user_api("GetAsyncKeyState", wt.SHORT, ct.c_int)
 _create_window = user_api(
-    "CreateWindowExW", wt.HWND, wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
-    *([ct.c_int] * 4), wt.HWND, wt.HMENU, wt.HINSTANCE, ct.c_void_p
+    "CreateWindowExW",
+    wt.HWND,
+    wt.DWORD,
+    wt.LPCWSTR,
+    wt.LPCWSTR,
+    wt.DWORD,
+    *([ct.c_int] * 4),
+    wt.HWND,
+    wt.HMENU,
+    wt.HINSTANCE,
+    ct.c_void_p,
 )
 _create_event = kernel_api("CreateEventW", wt.HANDLE, ct.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR)
 _open_event = kernel_api("OpenEventW", wt.HANDLE, wt.DWORD, wt.BOOL, wt.LPCWSTR)
@@ -162,8 +174,12 @@ def enable_dpi_awareness() -> None:
 
 def virtual_screen() -> Rect:
     """Return (x, y, width, height), retaining negative desktop origins."""
-    return (_metric(SM_XVIRTUALSCREEN), _metric(SM_YVIRTUALSCREEN),
-            _metric(SM_CXVIRTUALSCREEN), _metric(SM_CYVIRTUALSCREEN))
+    return (
+        _metric(SM_XVIRTUALSCREEN),
+        _metric(SM_YVIRTUALSCREEN),
+        _metric(SM_CXVIRTUALSCREEN),
+        _metric(SM_CYVIRTUALSCREEN),
+    )
 
 
 def primary_width() -> int:
@@ -224,8 +240,16 @@ def make_tool_window(hwnd: int) -> None:
     _set_style(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
 
 
-def place(hwnd: int, x: int, y: int, width: int, height: int, *,
-          behind: int = HWND_TOPMOST, activate: bool = False) -> bool:
+def place(
+    hwnd: int,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    *,
+    behind: int = HWND_TOPMOST,
+    activate: bool = False,
+) -> bool:
     flags = SWP_SHOWWINDOW if activate else SWP_SHOWWINDOW | SWP_NOACTIVATE
     return bool(_set_pos(hwnd, behind, x, y, width, height, flags))
 
@@ -259,7 +283,7 @@ def _apply_region(hwnd: int, region: int | None) -> None:
 
 
 def round_region(hwnd: int, width: int, height: int, diameter: int) -> None:
-    region = _create_round(0, 0, width+1, height+1, diameter, diameter)
+    region = _create_round(0, 0, width + 1, height + 1, diameter, diameter)
     if region:
         _apply_region(hwnd, region)
 
@@ -271,8 +295,8 @@ def cutout(hwnd: int, area: Rect, opening: Rect | None) -> None:
         return
     left, top, right, bottom = area
     x, y, r, b = opening
-    shape = _create_rect(0, 0, right-left, bottom-top)
-    hole = _create_rect(x-left, y-top, r-left, b-top)
+    shape = _create_rect(0, 0, right - left, bottom - top)
+    hole = _create_rect(x - left, y - top, r - left, b - top)
     try:
         if shape and hole and _combine(shape, shape, hole, RGN_DIFF):
             _apply_region(hwnd, shape)
@@ -318,7 +342,9 @@ def layered_window(x: int, y: int, width: int, height: int, *, topmost: bool = F
     style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
     if topmost:
         style |= WS_EX_TOPMOST
-    return _create_window(style, "STATIC", None, WS_POPUP, x, y, width, height, None, None, None, None)
+    return _create_window(
+        style, "STATIC", None, WS_POPUP, x, y, width, height, None, None, None, None
+    )
 
 
 def show_inactive(hwnd: int) -> None:
@@ -330,13 +356,30 @@ _release_dc = user_api("ReleaseDC", ct.c_int, wt.HWND, wt.HDC)
 _create_dc = _gdi("CreateCompatibleDC", wt.HDC, wt.HDC)
 _delete_dc = _gdi("DeleteDC", wt.BOOL, wt.HDC)
 _select_object = _gdi("SelectObject", wt.HANDLE, wt.HDC, wt.HANDLE)
-_create_dib = _gdi("CreateDIBSection", wt.HBITMAP, wt.HDC, ct.c_void_p, wt.UINT,
-                   ct.POINTER(ct.c_void_p), wt.HANDLE, wt.DWORD)
+_create_dib = _gdi(
+    "CreateDIBSection",
+    wt.HBITMAP,
+    wt.HDC,
+    ct.c_void_p,
+    wt.UINT,
+    ct.POINTER(ct.c_void_p),
+    wt.HANDLE,
+    wt.DWORD,
+)
 _bitblt = _gdi("BitBlt", wt.BOOL, wt.HDC, *([ct.c_int] * 4), wt.HDC, ct.c_int, ct.c_int, wt.DWORD)
 _gdi_flush = _gdi("GdiFlush", wt.BOOL)
 _update_layer = user_api(
-    "UpdateLayeredWindow", wt.BOOL, wt.HWND, wt.HDC, ct.POINTER(wt.POINT),
-    ct.POINTER(wt.SIZE), wt.HDC, ct.POINTER(wt.POINT), wt.DWORD, ct.c_void_p, wt.DWORD
+    "UpdateLayeredWindow",
+    wt.BOOL,
+    wt.HWND,
+    wt.HDC,
+    ct.POINTER(wt.POINT),
+    ct.POINTER(wt.SIZE),
+    wt.HDC,
+    ct.POINTER(wt.POINT),
+    wt.DWORD,
+    ct.c_void_p,
+    wt.DWORD,
 )
 
 
@@ -371,7 +414,7 @@ def grab_region(area: Rect) -> Image.Image:
     from PIL import Image, ImageGrab
 
     x, y, right, bottom = area
-    width, height = right-x, bottom-y
+    width, height = right - x, bottom - y
     if width < 1 or height < 1:
         raise ValueError("选区为空")
     desktop = _desktop_dc(None)
@@ -399,14 +442,31 @@ def draw_rgba(hwnd: int, image: Image.Image, left: int, top: int) -> None:
         raw = Image.merge("RGBA", (blue, green, red, alpha)).tobytes()
         ct.memmove(data, raw, len(raw))
         blend = (ct.c_ubyte * 4)(AC_SRC_OVER, 0, 255, AC_SRC_ALPHA)
-        if not _update_layer(hwnd, None, ct.byref(wt.POINT(left, top)),
-                             ct.byref(wt.SIZE(width, height)), dc,
-                             ct.byref(wt.POINT()), 0, blend, ULW_ALPHA):
+        if not _update_layer(
+            hwnd,
+            None,
+            ct.byref(wt.POINT(left, top)),
+            ct.byref(wt.SIZE(width, height)),
+            dc,
+            ct.byref(wt.POINT()),
+            0,
+            blend,
+            ULW_ALPHA,
+        ):
             raise RuntimeError("无法显示透明图层。")
+
 
 register_hotkey = user_api("RegisterHotKey", wt.BOOL, wt.HWND, ct.c_int, wt.UINT, wt.UINT)
 unregister_hotkey = user_api("UnregisterHotKey", wt.BOOL, wt.HWND, ct.c_int)
-peek_message = user_api("PeekMessageW", wt.BOOL, ct.POINTER(wt.MSG), wt.HWND,
-              wt.UINT, wt.UINT, wt.UINT)
-wait_messages = user_api("MsgWaitForMultipleObjects", wt.DWORD, wt.DWORD,
-              ct.POINTER(wt.HANDLE), wt.BOOL, wt.DWORD, wt.DWORD)
+peek_message = user_api(
+    "PeekMessageW", wt.BOOL, ct.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT
+)
+wait_messages = user_api(
+    "MsgWaitForMultipleObjects",
+    wt.DWORD,
+    wt.DWORD,
+    ct.POINTER(wt.HANDLE),
+    wt.BOOL,
+    wt.DWORD,
+    wt.DWORD,
+)

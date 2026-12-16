@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import time
+import tkinter as tk
 from pathlib import Path
 
 from crow_overlay_app.paths import CODE_ENTRY
@@ -15,9 +16,10 @@ from crow_overlay_app.ui.theme import THEMES
 
 
 class OverlayActions:
-    def open_code(self, capture=False, ticket=None):
+    def open_code(self, capture: bool = False, ticket: int | None = None) -> None:
         # The reader owns its own Tk loop, OCR instance and model process.
 
+        """Wake the reader or start a separate Tk process with the current ticket."""
         if capture:
             if ticket is None:
                 ticket = self.captures.request(True)
@@ -47,8 +49,8 @@ class OverlayActions:
 
             messagebox.showerror("小乌鸦", "无法启动代码解读，请检查安装目录。", parent=self.bar)
 
-    def click(self, e):
-        tool = self.tool_at(e.x,e.y)
+    def click(self, event: tk.Event) -> None:
+        tool = self.tool_at(event.x, event.y)
         if tool in pr.MODES:
             self.switch_view(tool)
         elif tool in ("prev", "next"):
@@ -63,7 +65,7 @@ class OverlayActions:
             else:
                 self.stop()
         elif tool in ("bird", "menu"):
-            self.open_options(e)
+            self.open_options(event)
         elif tool == "history":
             self.recent()
         elif tool == "code" and self.code_ready:
@@ -95,7 +97,7 @@ class OverlayActions:
         elif tool == "pin":
             self.pin()
 
-    def change_engine(self, name):
+    def change_engine(self, name: str) -> None:
         self.mouse_was_down = True
         if name == self.session.engine:
             if self.session.phase == "run" and self.session.cached and not self.session.busy:
@@ -117,16 +119,16 @@ class OverlayActions:
                 self.session.last = None
                 self.scan(self.session.epoch)
 
-    def engine_popup(self):
-        w = self.buttons[3]
+    def engine_popup(self) -> None:
+        button = self.buttons[3]
         self.menu.open(
             self.engine_rows(),
             self.appearance,
-            w.winfo_rootx(),
-            w.winfo_rooty() + w.winfo_height() + 5,
+            button.winfo_rootx(),
+            button.winfo_rooty() + button.winfo_height() + 5,
         )
 
-    def engine_rows(self):
+    def engine_rows(self) -> list[dict]:
         labels = {
             "增强自动": "增强自动（另含 MyMemory）",
             "自动切换": "自动切换（Google / Mozhi）",
@@ -143,7 +145,7 @@ class OverlayActions:
             for n in tr.ENGINES
         ]
 
-    def view_rows(self):
+    def view_rows(self) -> list[dict]:
         return [
             dict(
                 kind="radio",
@@ -154,21 +156,21 @@ class OverlayActions:
             for n in pr.MODES
         ]
 
-    def language_rows(self):
+    def language_rows(self) -> list[dict]:
         rows = [
             dict(
                 kind="radio",
-                label=o[0],
-                selected=i == self.session.direction,
-                command=lambda i=i: self.choose(i),
+                label=option[0],
+                selected=index == self.session.direction,
+                command=lambda index=index: self.choose(index),
             )
-            for i, o in enumerate(OPTIONS)
+            for index, option in enumerate(OPTIONS)
         ]
         if self.session.phase == "run":
             rows.extend([dict(kind="separator"), dict(label="交换翻译方向", command=self.swap)])
         return rows
 
-    def style_rows(self):
+    def style_rows(self) -> list[dict]:
         return [
             dict(
                 kind="radio",
@@ -179,11 +181,11 @@ class OverlayActions:
             for n in THEMES
         ]
 
-    def toggle_capture(self):
+    def toggle_capture(self) -> None:
         self.capture_choice.set(not self.capture_choice.get())
         self.change_capture()
 
-    def toggle_option(self, key):
+    def toggle_option(self, key: str) -> None:
         enabled = not (self.scroll_enabled if key == focus.LOCK else self.immersive)
         try:
             if self.policy.persist:
@@ -201,7 +203,7 @@ class OverlayActions:
             self.immersive = enabled
             self.reset_bar()
 
-    def menu_rows(self):
+    def menu_rows(self) -> list[dict]:
         rows = [
             dict(label="单次翻译", shortcut="Alt + X", command=lambda: self.begin(False)),
             dict(label="实时翻译", shortcut="Alt + Shift + X", command=lambda: self.begin(True)),
@@ -282,22 +284,22 @@ class OverlayActions:
         )
         return rows
 
-    def open_options(self, e):
-        return self.menu.open(self.menu_rows(), self.appearance, e.x_root, e.y_root)
+    def open_options(self, event: tk.Event) -> str:
+        return self.menu.open(self.menu_rows(), self.appearance, event.x_root, event.y_root)
 
-    def toggle(self):
+    def toggle(self) -> None:
         self.switch_view(pr.CARD if self.session.view_mode != pr.CARD else pr.REPLACE)
 
-    def view_menu(self):
-        w = self.buttons[1]
+    def view_menu(self) -> None:
+        button = self.buttons[1]
         self.menu.open(
             self.view_rows(),
             self.appearance,
-            w.winfo_rootx(),
-            w.winfo_rooty() + w.winfo_height() + 5,
+            button.winfo_rootx(),
+            button.winfo_rooty() + button.winfo_height() + 5,
         )
 
-    def switch_view(self, name):
+    def switch_view(self, name: str) -> None:
         self.allow_shade = True
         self.mouse_was_down = True
         if self.policy.persist:
@@ -320,8 +322,9 @@ class OverlayActions:
             self.wait_view()
         self.paint()
 
-    def choose(self, i):
-        self.session.direction = i
+    def choose(self, index: int) -> None:
+        """Translate the cached OCR lines again in a new direction."""
+        self.session.direction = index
         self.paint()
         if self.session.phase != "run" or not self.session.cached:
             return
@@ -341,7 +344,7 @@ class OverlayActions:
         if self.session.view_mode == pr.DUAL and self.pending_note():
             self.display()
 
-    def language_menu(self):
+    def language_menu(self) -> None:
         self.menu.open(
             self.language_rows(),
             self.appearance,
@@ -349,7 +352,7 @@ class OverlayActions:
             self.bar.winfo_rooty() + self.bar.winfo_height() + 5,
         )
 
-    def swap(self):
+    def swap(self) -> None:
         i = {1: 2, 2: 1, 3: 4, 4: 3}.get(self.session.direction)
         if not i:
             i = 1 if re.search("[一-鿿]", self.session.original) else 2

@@ -24,12 +24,12 @@ from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool
 from crow_overlay_app.ui import projection as pr
 from crow_overlay_app.ui.actions import OverlayActions
+from crow_overlay_app.ui.appearance import watch_theme
 from crow_overlay_app.ui.card import ResultCard
 from crow_overlay_app.ui.menu import Menu
 from crow_overlay_app.ui.selection import SelectionController
+from crow_overlay_app.ui.theme import px, theme_name, tokens
 from crow_overlay_app.ui.toolbar import ToolbarController
-from crow_overlay_app.ui.appearance import watch_theme
-from crow_overlay_app.ui.theme import tokens,theme_name,px
 from crow_overlay_app.ui.windows import OverlayWindows
 
 
@@ -75,8 +75,8 @@ class OverlayController(
         self.hint = ""
         self.popup = None
         self.appearance = None
-        self.tokens=tokens(theme_name())
-        self.theme_watch=None
+        self.tokens = tokens(theme_name())
+        self.theme_watch = None
         self.menu = Menu(self.root)
         self.build_windows()
         self.build_card()
@@ -111,23 +111,23 @@ class OverlayController(
             else:
                 self.bar.withdraw()
 
-    def refresh_appearance(self, name:str) -> None:
-        if self.appearance==name:
+    def refresh_appearance(self, name: str) -> None:
+        if self.appearance == name:
             return
-        if self.dragging or self.session.phase=="pick":
-            self.root.after(200,lambda:self.refresh_appearance(theme_name()))
+        if self.dragging or self.session.phase == "pick":
+            self.root.after(200, lambda: self.refresh_appearance(theme_name()))
             return
         self.apply_theme(name)
 
     @property
     def card_gap(self) -> int:
-        return px(self.tokens.size.card_gap,self.tool_scale)
+        return px(self.tokens.size.card_gap, self.tool_scale)
 
     def run(self, signal: StartupSignal | None = None) -> int:
         """Own all Tk callbacks and release desktop resources even on startup failure."""
         try:
             self.apply_theme(self.tokens.name)
-            self.theme_watch=watch_theme(self.root,self.refresh_appearance,self.appearance)
+            self.theme_watch = watch_theme(self.root, self.refresh_appearance, self.appearance)
             self.interaction()
             if signal is not None:
                 self.hotkeys = HotkeyCoordinator(self.captures, self.keys)
@@ -161,7 +161,8 @@ class OverlayController(
                 self.root.tk.call("after", "cancel", timer)
             self.root.destroy()
 
-    def scan(self, token):
+    def scan(self, token: int) -> None:
+        """Capture the current selection unless a newer request has replaced it."""
         if (
             token != self.session.epoch
             or not self.session.region
@@ -176,12 +177,12 @@ class OverlayController(
             self.root.after(150, self.scan, token)
             return
         try:
-            im = self.grab_source(self.session.region)
-            thumb = im.convert("L")
-            thumb.thumbnail((640, 400))
+            image = self.grab_source(self.session.region)
+            thumbnail = image.convert("L")
+            thumbnail.thumbnail((640, 400))
             if (
                 self.session.last is not None
-                and ImageChops.difference(thumb, self.session.last).getextrema()[1] < 22
+                and ImageChops.difference(thumbnail, self.session.last).getextrema()[1] < 22
             ):
                 if self.session.live:
                     self.root.after(650, self.scan, token)
@@ -191,19 +192,20 @@ class OverlayController(
                 self.session.layers = None
                 self.session.answer = ""
                 self.paint("读字中…")
-            self.session.last = thumb
+            self.session.last = thumbnail
             self.session.busy = True
             self.session.started = time.perf_counter()
-            self.workers.submit(token, im, None, self.session.direction, self.session.engine)
+            self.workers.submit(token, image, None, self.session.direction, self.session.engine)
         except Exception:
             self.paint("截图失败")
             self.session.last = None
             if self.session.live:
                 self.root.after(2000, self.scan, token)
 
-    def display(self):
+    def display(self) -> None:
+        """Prefer the requested projection and preserve full text when space is limited."""
         status = self.pending_note()
-        was = self.overlay.winfo_ismapped() or self.session.peeking
+        was_visible = self.overlay.winfo_ismapped() or self.session.peeking
         self.session.compact = self.session.engine != tr.LOCAL
         if (
             self.session.compact
@@ -218,7 +220,7 @@ class OverlayController(
             if self.draw_layer(status):
                 self.paint()
                 if (
-                    not was
+                    not was_visible
                     and not self.session.live
                     and self.policy.focus
                     and not self.menu.visible()
@@ -237,7 +239,7 @@ class OverlayController(
         if self.session.view_mode != pr.CARD and self.session.engine != tr.LOCAL and not status:
             self.show_tip("空间不足，已显示全文")
 
-    def pending_note(self):
+    def pending_note(self) -> str:
         if (
             self.session.answer
             or not self.session.original
@@ -255,7 +257,8 @@ class OverlayController(
             return "正在翻译…"
         return ""
 
-    def poll_keys(self):
+    def poll_keys(self) -> None:
+        """Discard out-of-order keyboard events before changing capture ownership."""
         self.root.after(10, self.poll_keys)
         if self.hotkeys:
             self.hotkeys.set_active(self.session.phase != "idle")
@@ -263,10 +266,10 @@ class OverlayController(
             self.stop()
         while not self.keys.empty():
             item = self.keys.get()
-            k, ticket = item if isinstance(item, tuple) else (item, None)
+            key, ticket = item if isinstance(item, tuple) else (item, None)
             if ticket is not None and ticket != self.captures.current():
                 continue
-            if k == ESCAPE:
+            if key == ESCAPE:
                 if self.menu.visible():
                     self.menu.back()
                 elif (
@@ -274,19 +277,20 @@ class OverlayController(
                     or not crow_shortcut.cancel_code_picker()
                 ):
                     self.stop()
-            elif k in (SINGLE, LIVE):
-                self.begin(k == LIVE, ticket)
-            elif k == CODE:
+            elif key in (SINGLE, LIVE):
+                self.begin(key == LIVE, ticket)
+            elif key == CODE:
                 self.open_code(True, ticket)
 
     def poll(self) -> None:
+        """Apply worker results on the Tk thread for the active capture only."""
         while not self.workers.results.empty():
             result = self.workers.results.get_nowait()
             if not self.session.accepts(result.task_id) or not self.current_translation():
                 continue
-            t, layer, txt, note = result.task_id, result.layers, result.text, result.note
+            task_id, layers, text, note = result.task_id, result.layers, result.text, result.note
             self.paint(note)
-            if txt is None:
+            if text is None:
                 self.session.original, self.session.cached = result.original, result.cached
                 self.buttons[3].configure(text="引擎 · " + self.session.engine)
                 if not self.session.answer and (
@@ -302,10 +306,10 @@ class OverlayController(
                     self.display()
                 continue
             self.session.busy = False
-            self.session.answer = txt
+            self.session.answer = text
             self.session.elapsed = time.perf_counter() - self.session.started
-            if layer is not None:
-                self.session.layers = layer
+            if layers is not None:
+                self.session.layers = layers
                 if result.providers and self.session.engine in (tr.AUTO, tr.ENHANCED):
                     self.buttons[3].configure(text="引擎 · " + result.providers[-1])
                 self.session.remember()
@@ -333,9 +337,9 @@ class OverlayController(
                     self.session.cached = None
                 if note.startswith("网络"):
                     self.session.last = None
-            self.on_result(txt, note)
+            self.on_result(text, note)
             if self.session.live:
-                self.root.after(430 if self.session.last else 4000, self.scan, t)
+                self.root.after(430 if self.session.last else 4000, self.scan, task_id)
         self.root.after(
             25 if self.session.region or self.session.phase == "pick" else 60, self.poll
         )

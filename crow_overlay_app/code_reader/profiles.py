@@ -35,6 +35,7 @@ def hud_enabled(service: Service | None, model: str) -> bool:
 
 
 def set_hud(service: Service | None, model: str, enabled: bool) -> None:
+    """Store only the opt-in fingerprint, without any credential or URL."""
     settings.write_text(settings.INLINE_CAPTURE, hud_id(service, model) if enabled else "")
 
 
@@ -46,6 +47,7 @@ def identify(service: Service | None) -> str:
 
 
 def endpoint(value: str) -> str:
+    """Normalize an editable API base before full service validation."""
     url = value.strip().rstrip("/")
     return url if not url or url.endswith("/chat/completions") else url + "/chat/completions"
 
@@ -71,9 +73,10 @@ def fast_enabled(model: str) -> bool:
 
 
 def save_speed(name: str, model: str, effort: str, fast: bool = False) -> None:
+    """Remember provider-specific effort and the selected Codex model."""
     if name == CUSTOM:
         return
-    value = {"effort": effort}
+    value: dict[str, str | bool] = {"effort": effort}
     if name == CODEX:
         value["model"] = model
         value["fast"] = model in FAST_MODELS and fast is True

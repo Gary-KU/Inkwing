@@ -42,15 +42,18 @@ def _text(
     bold: bool = False,
     limit: int | None = None,
 ) -> None:
-    face = font(size, bold)
-    if limit and face.getlength(value) > limit:
-        while value and face.getlength(value + "…") > limit:
+    typeface = font(size, bold)
+    if limit and typeface.getlength(value) > limit:
+        while value and typeface.getlength(value + "…") > limit:
             value = value[:-1]
         value += "…"
-    left, top, right, bottom = face.getbbox(value)
+    left, top, right, bottom = typeface.getbbox(value)
     x, y = center
     draw.text(
-        (round(x - (left + right) / 2), round(y - (top + bottom) / 2)), value, font=face, fill=color
+        (round(x - (left + right) / 2), round(y - (top + bottom) / 2)),
+        value,
+        font=typeface,
+        fill=color,
     )
 
 
@@ -108,12 +111,12 @@ class _Painter:
     def hover_fill(self, name: str, square: bool = False) -> None:
         if name != self.hover:
             return
-        t = self.theme
+        palette = self.theme
         rect = self.rects[name]
-        height = self.px(28 if self.row.compact else t.size.button_height)
+        height = self.px(28 if self.row.compact else palette.size.button_height)
         half = height / 2 if square else (rect.right - rect.left) / 2 - self.padding
         x, y = rect.center
-        color = t.danger_bg if name == "close" else t.hover
+        color = palette.danger_bg if name == "close" else palette.hover
         rounded(self.draw, (x - half, y - height / 2, x + half, y + height / 2), height / 2, color)
 
     def icon(self, name: str, x: float, color: str, size: int | None = None) -> None:
@@ -123,13 +126,21 @@ class _Painter:
         )
 
     def pager(self) -> None:
-        t = self.theme
-        prev = self.rects["prev"]
-        nxt = self.rects["next"]
-        _panel(self.draw, (prev.left, 0, nxt.right, nxt.bottom), t, self.scale)
+        palette = self.theme
+        previous_button = self.rects["prev"]
+        next_button = self.rects["next"]
+        _panel(
+            self.draw,
+            (previous_button.left, 0, next_button.right, next_button.bottom),
+            palette,
+            self.scale,
+        )
         index = self.row.page_index
         count = self.row.page_count
-        for name, rect, active in (("prev", prev, index > 0), ("next", nxt, index + 1 < count)):
+        for name, rect, active in (
+            ("prev", previous_button, index > 0),
+            ("next", next_button, index + 1 < count),
+        ):
             if active and self.hover == name:
                 rounded(
                     self.draw,
@@ -140,17 +151,29 @@ class _Painter:
                         rect.bottom - self.padding,
                     ),
                     self.mid,
-                    t.hover,
+                    palette.hover,
                 )
-        self.icon("prev", prev.left + self.px(t.space.lg), t.accent if index > 0 else t.disabled)
         self.icon(
-            "next", nxt.right - self.px(t.space.lg), t.accent if index + 1 < count else t.disabled
+            "prev",
+            previous_button.left + self.px(palette.space.lg),
+            palette.accent if index > 0 else palette.disabled,
+        )
+        self.icon(
+            "next",
+            next_button.right - self.px(palette.space.lg),
+            palette.accent if index + 1 < count else palette.disabled,
         )
         value = f"{index + 1}/{count}"
-        size = self.px(t.type.caption)
-        span = nxt.right - prev.left - self.px(t.space.xl * 2)
+        size = self.px(palette.type.caption)
+        span = next_button.right - previous_button.left - self.px(palette.space.xl * 2)
         size = min(size, int(size * span / max(1, font(size).getlength(value))))
-        _text(self.draw, ((prev.left + nxt.right) / 2, self.mid), value, size, t.ink)
+        _text(
+            self.draw,
+            ((previous_button.left + next_button.right) / 2, self.mid),
+            value,
+            size,
+            palette.ink,
+        )
 
     def compact(
         self,
@@ -162,7 +185,7 @@ class _Painter:
         copied: bool,
         frame: int | None,
     ) -> None:
-        t = self.theme
+        palette = self.theme
         if self.row.page_count > 1:
             self.pager()
         first, last = self.rects[MODES[0]], self.rects[MODES[-1]]
@@ -173,7 +196,7 @@ class _Painter:
             last.bottom - self.padding,
         )
         selected = MODES.index(mode) if mode in MODES else -1
-        segments = draw_segmented(self.draw, well, len(MODES), selected, t, scale=self.scale)
+        segments = draw_segmented(self.draw, well, len(MODES), selected, palette, scale=self.scale)
         for entry in self.row.tools:
             name = entry.name
             if name in ("prev", "next"):
@@ -181,14 +204,16 @@ class _Painter:
             if name in MODES:
                 segment = Rect(*segments[MODES.index(name)])
                 active = name == mode
-                color = t.ink if active or name == self.hover else t.mute
+                color = palette.ink if active or name == self.hover else palette.mute
                 if not active and name == self.hover:
-                    rounded(self.draw, segment, self.mid, blend(t.well, t.specular, 0.22))
+                    rounded(
+                        self.draw, segment, self.mid, blend(palette.well, palette.specular, 0.22)
+                    )
                 _text(
                     self.draw,
                     segment.center,
                     entry.item.label,
-                    self.px(t.type.small),
+                    self.px(palette.type.small),
                     color,
                     active,
                 )
@@ -198,13 +223,13 @@ class _Painter:
             enabled = name == "capture" and capture or name == "copy" and copied
             if not disabled:
                 self.hover_fill(name, square=True)
-            color = t.disabled if disabled else t.mark if enabled else t.ink
+            color = palette.disabled if disabled else palette.mark if enabled else palette.ink
             if name == "retry" and waiting and not live and frame is not None:
-                r = self.icon_size * 0.36
-                bounds = (x - r, y - r, x + r, y + r)
-                self.draw.ellipse(bounds, outline=t.disabled, width=self.px(1))
+                radius = self.icon_size * 0.36
+                bounds = (x - radius, y - radius, x + radius, y + radius)
+                self.draw.ellipse(bounds, outline=palette.disabled, width=self.px(1))
                 self.draw.arc(
-                    bounds, frame * 45, frame * 45 + 110, fill=t.accent, width=self.px(1.5)
+                    bounds, frame * 45, frame * 45 + 110, fill=palette.accent, width=self.px(1.5)
                 )
                 continue
             if name == "retry" and live:
@@ -212,39 +237,43 @@ class _Painter:
             if name == "copy" and copied:
                 name = "copied"
             if name == "close" and self.hover == name:
-                color = t.danger
+                color = palette.danger
             self.icon(name, x, color)
-        cut = self.rects["close"].left
-        r = self.px(t.space.sm)
-        self.draw.line((cut, self.mid - r, cut, self.mid + r), fill=t.line, width=self.px(1))
+        divider = self.rects["close"].left
+        half_height = self.px(palette.space.sm)
+        self.draw.line(
+            (divider, self.mid - half_height, divider, self.mid + half_height),
+            fill=palette.line,
+            width=self.px(1),
+        )
 
     def home(self, available: bool) -> None:
-        t = self.theme
+        palette = self.theme
         for entry in self.row.tools:
             if not entry.item.shortcut:
                 continue
             name = entry.name
             x, y = self.rects[name].center
             if name == "code" and not available:
-                _text(self.draw, (x, y), entry.item.hint, self.text_size, t.disabled)
+                _text(self.draw, (x, y), entry.item.hint, self.text_size, palette.disabled)
                 continue
             self.hover_fill(name)
             label, shortcut = entry.item.label, entry.item.shortcut
-            size = self.px(t.type.caption)
-            key_span = font(size).getlength(shortcut) + self.px(t.space.md)
+            size = self.px(palette.type.caption)
+            key_span = font(size).getlength(shortcut) + self.px(palette.space.md)
             title_span = font(self.text_size, True).getlength(label)
-            gap = self.px(t.space.sm)
+            gap = self.px(palette.space.sm)
             title_center = x - (key_span + gap) / 2
             key_center = x + (title_span + gap) / 2
-            _text(self.draw, (title_center, y), label, self.text_size, t.ink, True)
+            _text(self.draw, (title_center, y), label, self.text_size, palette.ink, True)
             half = self.px(11)
             rounded(
                 self.draw,
                 (key_center - key_span / 2, y - half, key_center + key_span / 2, y + half),
-                self.px(t.radius.field),
-                t.well,
+                self.px(palette.radius.field),
+                palette.well,
             )
-            _text(self.draw, (key_center, y), shortcut, size, t.mute)
+            _text(self.draw, (key_center, y), shortcut, size, palette.mute)
 
     def running(
         self,
@@ -256,38 +285,40 @@ class _Painter:
         status: str,
         available: bool,
     ) -> None:
-        t = self.theme
+        palette = self.theme
         lang_rect = self.rects["lang"]
         self.hover_fill("lang")
         _text(
             self.draw,
-            (lang_rect.center[0] - self.px(t.space.sm), self.mid),
+            (lang_rect.center[0] - self.px(palette.space.sm), self.mid),
             lang,
             self.text_size,
-            t.accent,
+            palette.accent,
             True,
         )
-        self.icon("chevron-down", lang_rect.right - self.px(t.space.lg), t.accent, self.px(13))
+        self.icon(
+            "chevron-down", lang_rect.right - self.px(palette.space.lg), palette.accent, self.px(13)
+        )
         self.hover_fill("swap", square=True)
-        self.icon("swap", self.rects["swap"].center[0], t.ink)
+        self.icon("swap", self.rects["swap"].center[0], palette.ink)
         if expanded:
             retry = ("继续" if paused else "暂停") if live else "重译"
             for name, label in (("retry", retry), ("pin", "已固定" if locked else "固定")):
                 self.hover_fill(name)
-                color = t.accent if name == "pin" and locked else t.ink
+                color = palette.accent if name == "pin" and locked else palette.ink
                 _text(self.draw, self.rects[name].center, label, self.text_size, color, True)
         else:
-            a, b = self.rects["retry"].left, self.rects["pin"].right
+            left, right = self.rects["retry"].left, self.rects["pin"].right
             detail = status or (
                 "已固定" if locked else "已暂停" if paused else "实时" if live else "单次"
             )
             _text(
                 self.draw,
-                ((a + b) / 2, self.mid),
+                ((left + right) / 2, self.mid),
                 detail,
-                self.px(t.type.small),
-                t.mute if status else t.accent,
-                limit=b - a - self.padding,
+                self.px(palette.type.small),
+                palette.mute if status else palette.accent,
+                limit=right - left - self.padding,
             )
         if available:
             self.hover_fill("code")
@@ -296,7 +327,7 @@ class _Painter:
             self.rects["code"].center,
             "代码",
             self.text_size,
-            t.ink if available else t.disabled,
+            palette.ink if available else palette.disabled,
             True,
         )
 
@@ -310,7 +341,7 @@ class _Painter:
         status: str,
         available: bool,
     ) -> None:
-        t = self.theme
+        palette = self.theme
         if self.row.phase == "idle":
             self.home(available)
         elif self.row.phase in ("pick", "waiting"):
@@ -319,8 +350,8 @@ class _Painter:
                 self.draw,
                 (self.image.width / 2, self.mid),
                 hint,
-                self.px(t.type.input),
-                t.ink,
+                self.px(palette.type.input),
+                palette.ink,
                 True,
             )
         else:
@@ -328,7 +359,7 @@ class _Painter:
         for name in ("history", "menu", "close"):
             if name in self.rects:
                 self.hover_fill(name, square=True)
-                color = t.danger if self.hover == name == "close" else t.ink
+                color = palette.danger if self.hover == name == "close" else palette.ink
                 self.icon(name, self.rects[name].center[0], color)
 
 
@@ -372,11 +403,11 @@ def mascot(name: str, blink: bool, mood: str, scale: float = 1.0) -> Image.Image
     draw = ImageDraw.Draw(image)
     unit = image.width / 58
 
-    def pt(x: float, y: float) -> tuple[int, int]:
+    def point(x: float, y: float) -> tuple[int, int]:
         return round(x * unit), round(y * unit)
 
-    def oval(a: float, b: float, c: float, d: float, fill: str) -> None:
-        draw.ellipse((*pt(a, b), *pt(c, d)), fill=fill)
+    def oval(left: float, top: float, right: float, bottom: float, fill: str) -> None:
+        draw.ellipse((*point(left, top), *point(right, bottom)), fill=fill)
 
     oval(19, 6, 25, 17, colors.fur)
     oval(24, 5, 31, 16, colors.fur)
@@ -385,7 +416,9 @@ def mascot(name: str, blink: bool, mood: str, scale: float = 1.0) -> Image.Image
     oval(11, 32, 47, 50, colors.fur)
     for x in (23, 39):
         if blink:
-            draw.line((pt(x - 4, 28), pt(x + 4, 28)), fill=colors.eye, width=round(unit * 1.5))
+            draw.line(
+                (point(x - 4, 28), point(x + 4, 28)), fill=colors.eye, width=round(unit * 1.5)
+            )
         else:
             oval(x - 5, 22, x + 5, 33, colors.eye)
             y = 23 if mood == "busy" else 26
@@ -393,10 +426,10 @@ def mascot(name: str, blink: bool, mood: str, scale: float = 1.0) -> Image.Image
     oval(16, 34, 21, 37, colors.blush)
     oval(42, 33, 47, 36, colors.blush)
     oval(28, 30, 35, 36, colors.beak)
-    draw.polygon([pt(28, 33), pt(36, 33), pt(31, 36)], fill=colors.lower_beak)
+    draw.polygon([point(28, 33), point(36, 33), point(31, 36)], fill=colors.lower_beak)
     if mood == "busy":
         oval(41, 8, 50, 17, colors.busy)
     if mood == "error":
         oval(41, 5, 53, 17, colors.error)
-        _text(draw, pt(47, 11), "?", round(unit * 11), colors.question, True)
+        _text(draw, point(47, 11), "?", round(unit * 11), colors.question, True)
     return image.resize((size, size), Image.Resampling.LANCZOS)

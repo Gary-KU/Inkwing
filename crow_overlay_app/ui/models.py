@@ -4,7 +4,9 @@ import os
 import queue
 import threading
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import ttk
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw, ImageTk
 
@@ -27,18 +29,21 @@ from crow_overlay_app.ui.controls import Button, Segmented, surface
 from crow_overlay_app.ui.drawing import AA, draw_icon
 from crow_overlay_app.ui.theme import dpi_scale, px, tk_font, tokens
 
+if TYPE_CHECKING:
+    from crow_overlay_app.ui.reader import CodeReaderWindow
+
 
 class Settings:
     """Provider controls share one segmented selector and an inset form."""
 
-    def __init__(self, reader):
+    def __init__(self, reader: "CodeReaderWindow") -> None:
         self.reader = reader
         self.win = win = tk.Toplevel(reader.root, class_="CrowModels")
         reader.settings = win
-        self.theme = t = tokens(reader.theme)
+        self.theme = style_tokens = tokens(reader.theme)
         self.scale = dpi_scale(reader.root)
         self.generation = 0
-        self.responses = queue.Queue()
+        self.responses: queue.Queue[tuple[int, str | list[str]]] = queue.Queue()
         self.name = None
         self.saved = False
         self.key = tk.StringVar(win)
@@ -49,7 +54,11 @@ class Settings:
         win.title("模型设置")
         win.transient(reader.root)
         win.resizable(False, False)
-        win.configure(bg=t.bg, padx=self.px(t.space.xl), pady=self.px(t.space.lg))
+        win.configure(
+            bg=style_tokens.bg,
+            padx=self.px(style_tokens.space.xl),
+            pady=self.px(style_tokens.space.lg),
+        )
         win.bind("<Map>", self.protect)
         win.bind("<Escape>", self.close)
         win.protocol("WM_DELETE_WINDOW", self.close)
@@ -60,20 +69,20 @@ class Settings:
             tuple(PRESETS),
             profiles.identify(reader.service),
             self.choose,
-            t,
-            width=t.size.form_width,
-            height=t.size.button_height,
+            style_tokens,
+            width=style_tokens.size.form_width,
+            height=style_tokens.size.button_height,
         )
         self.provider.pack()
         self.setup_style()
         self.form = surface(
             win,
-            t.paper,
-            t.radius.card,
-            border=t.line,
-            specular=t.specular,
+            style_tokens.paper,
+            style_tokens.radius.card,
+            border=style_tokens.line,
+            specular=style_tokens.specular,
             fill="x",
-            pady=(self.px(t.space.lg), self.px(t.space.sm)),
+            pady=(self.px(style_tokens.space.lg), self.px(style_tokens.space.sm)),
         )
         self.url_row = self.entry("接口地址", self.url)
         self.model_row, content = self.row("模型")
@@ -83,7 +92,7 @@ class Settings:
             textvariable=self.model,
             width=9,
             height=9,
-            font=self.text_font(t.type.body),
+            font=self.text_font(style_tokens.type.body),
             style="Model.TCombobox",
             justify="right",
             exportselection=False,
@@ -96,8 +105,8 @@ class Settings:
             ("",),
             "",
             self.describe_effort,
-            t,
-            width=t.size.form_width - t.size.form_label - 42,
+            style_tokens,
+            width=style_tokens.size.form_width - style_tokens.size.form_label - 42,
         )
         self.strength.pack(side="right")
         self.memory, content = self.row("")
@@ -107,8 +116,8 @@ class Settings:
         self.toggle.pack(side="right")
         self.memory_label.configure(cursor="hand2")
         self.memory_label.bind("<Button-1>", self.toggle.invoke)
-        self.memory_hint = self.label(content, "", t.type.caption, t.mute)
-        self.memory_hint.pack(side="right", padx=(0, self.px(t.space.sm)))
+        self.memory_hint = self.label(content, "", style_tokens.type.caption, style_tokens.mute)
+        self.memory_hint.pack(side="right", padx=(0, self.px(style_tokens.space.sm)))
         self.footnotes()
         self.url.trace_add("write", self.address_changed)
         self.key.trace_add("write", self.edited)
@@ -117,16 +126,17 @@ class Settings:
             "write", lambda *_: self.toggle.configure(switch=self.remember.get())
         )
         self.choose(profiles.identify(reader.service))
-        win32.titlebar(win, t.dark, t.bg, transient=True)
+        win32.titlebar(win, style_tokens.dark, style_tokens.bg, transient=True)
         win.after(100, self.poll)
 
     def px(self, value: float) -> int:
+        """Convert a logical dimension at the dialog’s current DPI."""
         return px(value, self.scale)
 
-    def text_font(self, size: int):
+    def text_font(self, size: int) -> tuple[str, int, str]:
         return tk_font(size, scale=self.scale)
 
-    def label(self, parent, text: str, size: int, ink: str) -> tk.Label:
+    def label(self, parent: tk.Misc, text: str, size: int, ink: str) -> tk.Label:
         return tk.Label(
             parent,
             text=text,
@@ -140,60 +150,79 @@ class Settings:
             font=self.text_font(size),
         )
 
-    def button(self, parent, text, command, *, accent=False, primary=False, width=0) -> Button:
-        t = self.theme
+    def button(
+        self,
+        parent: tk.Misc,
+        text: str,
+        command: Callable[[], object],
+        *,
+        accent: bool = False,
+        primary: bool = False,
+        width: int = 0,
+    ) -> Button:
+        style_tokens = self.theme
         return Button(
             parent,
             text,
             command,
-            color=t.primary if primary else parent["bg"],
-            ink=t.on_primary if primary else t.accent if accent else t.ink,
-            hover=t.pressed if primary else t.hover,
-            dim=t.disabled,
-            size=t.type.body if primary else t.type.small,
+            color=style_tokens.primary if primary else parent["bg"],
+            ink=style_tokens.on_primary
+            if primary
+            else style_tokens.accent
+            if accent
+            else style_tokens.ink,
+            hover=style_tokens.pressed if primary else style_tokens.hover,
+            dim=style_tokens.disabled,
+            size=style_tokens.type.body if primary else style_tokens.type.small,
             bold=primary,
-            height=t.size.button_height,
-            radius=t.radius.button,
+            height=style_tokens.size.button_height,
+            radius=style_tokens.radius.button,
             min_width=width,
-            pad=t.space.sm if text else t.space.xs,
-            theme=t,
+            pad=style_tokens.space.sm if text else style_tokens.space.xs,
+            theme=style_tokens,
         )
 
     def footnotes(self) -> None:
-        t = self.theme
-        footer = tk.Frame(self.win, bg=t.bg)
-        footer.pack(fill="x", padx=self.px(t.space.sm))
-        self.info = self.label(footer, "", t.type.caption, t.mute)
+        """Add service hints, status feedback, and the apply and cancel buttons."""
+        style_tokens = self.theme
+        footer = tk.Frame(self.win, bg=style_tokens.bg)
+        footer.pack(fill="x", padx=self.px(style_tokens.space.sm))
+        self.info = self.label(footer, "", style_tokens.type.caption, style_tokens.mute)
         self.info.pack(anchor="w")
-        self.message = self.label(footer, "", t.type.caption, t.mute)
-        self.message.configure(wraplength=self.px(t.size.form_width - 2 * t.space.sm))
-        self.message.pack(anchor="w", pady=(self.px(t.space.xs), 0))
-        actions = tk.Frame(self.win, bg=t.bg)
-        actions.pack(fill="x", pady=(self.px(t.space.lg), 0))
+        self.message = self.label(footer, "", style_tokens.type.caption, style_tokens.mute)
+        self.message.configure(
+            wraplength=self.px(style_tokens.size.form_width - 2 * style_tokens.space.sm)
+        )
+        self.message.pack(anchor="w", pady=(self.px(style_tokens.space.xs), 0))
+        actions = tk.Frame(self.win, bg=style_tokens.bg)
+        actions.pack(fill="x", pady=(self.px(style_tokens.space.lg), 0))
         self.apply = self.button(actions, "应用设置", self.accept, primary=True, width=108)
         self.apply.pack(side="right")
         cancel = self.button(actions, "取消", self.close, width=72)
-        cancel.configure(bg=t.well)
-        cancel.pack(side="right", padx=self.px(t.space.sm))
+        cancel.configure(bg=style_tokens.well)
+        cancel.pack(side="right", padx=self.px(style_tokens.space.sm))
         self.key_link = self.button(actions, "申请密钥 ↗", self.open_keys, accent=True)
 
     def row(self, title: str) -> tuple[tk.Frame, tk.Frame]:
-        t = self.theme
-        row = tk.Frame(self.form, bg=t.paper, height=self.px(t.size.form_row))
+        """Return a form row and its input area with the caption column reserved."""
+        style_tokens = self.theme
+        row = tk.Frame(self.form, bg=style_tokens.paper, height=self.px(style_tokens.size.form_row))
         row.pack_propagate(False)
-        row.rule = tk.Frame(row, bg=t.line, height=1)
-        row.caption = self.label(row, title, t.type.body, t.ink)
-        row.caption.place(x=self.px(t.space.md), rely=0.5, anchor="w")
-        content = tk.Frame(row, bg=t.paper)
+        row.rule = tk.Frame(row, bg=style_tokens.line, height=1)
+        row.caption = self.label(row, title, style_tokens.type.body, style_tokens.ink)
+        row.caption.place(x=self.px(style_tokens.space.md), rely=0.5, anchor="w")
+        content = tk.Frame(row, bg=style_tokens.paper)
         content.pack(
-            fill="both", expand=True, padx=(self.px(t.size.form_label), self.px(t.space.sm))
+            fill="both",
+            expand=True,
+            padx=(self.px(style_tokens.size.form_label), self.px(style_tokens.space.sm)),
         )
         self.rows.append(row)
         return row, content
 
     def layout_rows(self) -> None:
         """Only visible rows own separators. Credentials stay masked on provider changes."""
-        t = self.theme
+        style_tokens = self.theme
         rows = []
         if self.name == CUSTOM:
             rows.append(self.url_row)
@@ -209,25 +238,25 @@ class Settings:
         for index, row in enumerate(rows):
             row.pack(fill="x")
             if index:
-                pad = self.px(t.space.md)
+                pad = self.px(style_tokens.space.md)
                 row.rule.place(x=pad, y=0, relwidth=1, width=-2 * pad)
                 row.rule.lift()
 
     def setup_style(self) -> None:
         """Keep the arrow alive for the lifetime of the Tcl style."""
-        t = self.theme
+        style_tokens = self.theme
         style = ttk.Style(self.win)
         for key, value in (
-            ("background", t.paper),
-            ("foreground", t.ink),
-            ("selectBackground", t.primary),
-            ("selectForeground", t.on_primary),
-            ("font", self.text_font(t.type.body)),
+            ("background", style_tokens.paper),
+            ("foreground", style_tokens.ink),
+            ("selectBackground", style_tokens.primary),
+            ("selectForeground", style_tokens.on_primary),
+            ("font", self.text_font(style_tokens.type.body)),
         ):
             self.win.option_add(f"*CrowModels*TCombobox*Listbox.{key}", value)
-        size = self.px(t.size.icon)
+        size = self.px(style_tokens.size.icon)
         image = Image.new("RGBA", (size * AA, size * AA))
-        draw_icon(ImageDraw.Draw(image), "chevron-down", 0, 0, t.mute, size=size * AA)
+        draw_icon(ImageDraw.Draw(image), "chevron-down", 0, 0, style_tokens.mute, size=size * AA)
         image = image.resize((size, size), Image.Resampling.LANCZOS)
         arrow = f"Crow{size}.downarrow"
         root = self.reader.root
@@ -262,33 +291,34 @@ class Settings:
         )
         style.configure(
             name,
-            padding=(self.px(t.space.xs), self.px(2)),
-            foreground=t.ink,
-            insertcolor=t.accent,
-            selectbackground=t.primary,
-            selectforeground=t.on_primary,
+            padding=(self.px(style_tokens.space.xs), self.px(2)),
+            foreground=style_tokens.ink,
+            insertcolor=style_tokens.accent,
+            selectbackground=style_tokens.primary,
+            selectforeground=style_tokens.on_primary,
         )
         for key in ("fieldbackground", "bordercolor", "background", "lightcolor", "darkcolor"):
-            style.map(name, **{key: [("!disabled", t.paper)]})
+            style.map(name, **{key: [("!disabled", style_tokens.paper)]})
         style.map(
             name,
-            foreground=[("readonly", "focus", t.accent), ("readonly", t.ink)],
-            selectbackground=[("readonly", t.paper)],
-            selectforeground=[("readonly", t.ink)],
+            foreground=[("readonly", "focus", style_tokens.accent), ("readonly", style_tokens.ink)],
+            selectbackground=[("readonly", style_tokens.paper)],
+            selectforeground=[("readonly", style_tokens.ink)],
         )
 
-    def entry(self, name, variable, masked=False):
-        t = self.theme
+    def entry(self, name: str, variable: tk.StringVar, masked: bool = False) -> tk.Frame:
+        """Create a bound entry. Masked entries support press-and-hold reveal."""
+        style_tokens = self.theme
         row, content = self.row(name)
         editor = tk.Entry(
             content,
             textvariable=variable,
             relief="flat",
             show="•" if masked else "",
-            bg=t.paper,
-            fg=t.ink,
-            insertbackground=t.accent,
-            font=self.text_font(t.type.body),
+            bg=style_tokens.paper,
+            fg=style_tokens.ink,
+            insertbackground=style_tokens.accent,
+            font=self.text_font(style_tokens.type.body),
             width=8,
             bd=0,
             highlightthickness=0,
@@ -302,13 +332,13 @@ class Settings:
                 "",
                 lambda: None,
                 icon="eye",
-                color=t.paper,
-                ink=t.mute,
-                dim=t.disabled,
-                hover=t.hover,
-                height=t.size.segment_height,
-                pad=t.space.xs,
-                theme=t,
+                color=style_tokens.paper,
+                ink=style_tokens.mute,
+                dim=style_tokens.disabled,
+                hover=style_tokens.hover,
+                height=style_tokens.size.segment_height,
+                pad=style_tokens.space.xs,
+                theme=style_tokens,
             )
             eye.pack(side="right")
             # Override Button's space binding so the key is visible only while held.
@@ -322,10 +352,11 @@ class Settings:
                 "<Unmap>",
             ):
                 eye.bind(event, lambda _: editor.configure(show="•"), add="+")
-        editor.pack(side="left", fill="x", expand=True, padx=self.px(t.space.xs))
+        editor.pack(side="left", fill="x", expand=True, padx=self.px(style_tokens.space.xs))
         return row
 
-    def open_keys(self):
+    def open_keys(self) -> None:
+        """Open only the key-management page associated with the selected preset."""
         page = PRESETS[self.name].key_page
         if not page:
             return
@@ -334,24 +365,29 @@ class Settings:
         except OSError:
             self.message.configure(text=f"请在浏览器打开 {page}")
 
-    def protect(self, event):
+    def protect(self, event: tk.Event) -> None:
+        """Exclude the dialog from screen captures when it becomes visible."""
         if event.widget is self.win:
             win32.set_capture(win32.get_hwnd(self.win))
 
-    def address_changed(self, *args):
+    def address_changed(self, *_args: str) -> None:
+        """Clear endpoint-specific credentials and models immediately."""
         self.key.set("")
         self.model.set("")
         self.combo.configure(values=())
 
-    def edited(self, *args):
+    def edited(self, *_args: str) -> None:
+        """Invalidate in-flight catalog results after a credential change."""
         self.generation += 1
         self.test.configure(state="normal", text="获取模型")
         self.message.configure(text="获取模型只查询列表，不会上传代码。")
 
     def toggle_memory(self) -> None:
+        """Toggle credential storage or the separate Codex Fast preference."""
         self.remember.set(not self.remember.get())
 
-    def refresh_levels(self, preferred=None):
+    def refresh_levels(self, preferred: str | None = None) -> None:
+        """Rebuild the effort choices and restore model-specific Fast consent."""
         if self.name is None:
             return
         self.allowed = levels(PRESETS[self.name].url, self.model.get())
@@ -374,6 +410,7 @@ class Settings:
         )
 
     def choose(self, name: str) -> None:
+        """Display the selected provider without applying it or contacting its API."""
         if self.name == name:
             return
         self.name = name
@@ -435,10 +472,12 @@ class Settings:
             self.key_entry.focus_set()
 
     def validate(self, catalog: bool = False) -> profiles.Service:
+        """Validate the endpoint and key before fetching a catalog or applying a model."""
         model = "catalog" if catalog else self.model.get()
         return profiles.selected_service(self.name, self.url.get(), model, self.key.get())
 
-    def check(self):
+    def check(self) -> None:
+        """Query model IDs in the background using a snapshot of the current inputs."""
         try:
             url, _, key = self.validate(catalog=True)
         except ValueError as exc:
@@ -449,7 +488,7 @@ class Settings:
         self.test.configure(state="disabled", text="查询中…")
         self.message.configure(text="正在查询服务商的模型列表…")
 
-        def worker():
+        def worker() -> None:
             try:
                 data = profiles.list_models(url, key)
             except (RuntimeError, ValueError) as exc:
@@ -460,7 +499,8 @@ class Settings:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def poll(self):
+    def poll(self) -> None:
+        """Apply only responses for the most recent catalog request on the Tk thread."""
         while not self.responses.empty():
             serial, data = self.responses.get_nowait()
             if serial != self.generation:
@@ -475,7 +515,8 @@ class Settings:
                 self.message.configure(text=data)
         self.win.after(100, self.poll)
 
-    def accept(self):
+    def accept(self) -> None:
+        """Validate and save choices before refreshing the reader and its consent state."""
         try:
             service = None if self.name == CODEX else self.validate()
             effort = self.allowed[max(0, self.strength.current())]
@@ -490,16 +531,17 @@ class Settings:
         except OSError:
             self.message.configure(text="无法保存配置，请检查 Windows 凭据管理器与当前用户权限。")
             return
-        r = self.reader
-        r.service = service
-        r.model_name, r.effort = model, effort
-        r.sync_hud()
-        r.notes_cache.clear()
+        reader = self.reader
+        reader.service = service
+        reader.model_name, reader.effort = model, effort
+        reader.sync_hud()
+        reader.notes_cache.clear()
         self.close()
-        r.view(r.viewing)
-        r.status.configure(text=f"{model}  ·  思考强度 {LEVELS[effort]}")
+        reader.view(reader.viewing)
+        reader.status.configure(text=f"{model}  ·  思考强度 {LEVELS[effort]}")
 
-    def close(self, event=None):
+    def close(self, event: tk.Event | None = None) -> None:
+        """Clear the transient key and release the reader’s reference to this window."""
         self.reader.settings = None
         self.key.set("")
         self.win.destroy()
