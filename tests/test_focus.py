@@ -4,9 +4,12 @@ from ctypes import wintypes as wt
 from unittest import TestCase
 from unittest.mock import patch, Mock
 
+from crow_overlay_app.config import settings
 from crow_overlay_app.platform import focus as focus
+
+
 class FocusTests(TestCase):
-    @patch.object(focus, "winreg")
+    @patch.object(settings, "winreg")
     def test_defaults_and_explicit_off(self, registry):
         for name in (focus.LOCK, focus.IMMERSIVE):
             registry.QueryValueEx.side_effect = FileNotFoundError

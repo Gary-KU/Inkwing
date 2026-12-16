@@ -1,8 +1,7 @@
 """Shared appearance for the translator, code reader, and model dialog."""
-import winreg
+from crow_overlay_app.config import settings
 
 THEMES = ("冰蓝玻璃", "深色编辑器", "奶油暖色")
-_KEY = r"Software\CrowOverlay"
 _STYLES = {
     THEMES[0]: dict(
         bg="#dce9ff", paper="#f2f7ff", ink="#132344", mute="#485f86", tile="#cbdcf8",
@@ -19,22 +18,12 @@ _STYLES = {
 }
 
 
-def theme_name():
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _KEY) as handle:
-            name = winreg.QueryValueEx(handle, "Appearance")[0]
-            if name in THEMES:
-                return name
-    except OSError:
-        pass
-    return THEMES[0]
+def theme_name() -> str:
+    return settings.read_choice(settings.APPEARANCE, THEMES)
 
 
-def save_theme(name):
-    if name not in THEMES:
-        raise ValueError(name)
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _KEY, 0, winreg.KEY_SET_VALUE) as handle:
-        winreg.SetValueEx(handle, "Appearance", 0, winreg.REG_SZ, name)
+def save_theme(name: str) -> None:
+    settings.write_choice(settings.APPEARANCE, name, THEMES)
 
 
 def palette(name):

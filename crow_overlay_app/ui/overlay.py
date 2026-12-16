@@ -2,74 +2,12 @@ import os,sys,ctypes as C,ctypes.wintypes as W,threading,time,queue,tkinter as t
 from crow_overlay_app.platform import shortcut as crow_shortcut
 from crow_overlay_app.ui.menu import Menu
 from pathlib import Path
-from PIL import Image,ImageTk,ImageFont,ImageGrab,ImageDraw,ImageOps,ImageChops
+from PIL import Image,ImageTk,ImageFont,ImageDraw,ImageOps,ImageChops
 from crow_overlay_app.ui.theme import THEMES, theme_name, save_theme, palette
-U=C.windll.user32
-U.SetProcessDpiAwarenessContext(C.c_void_p(-4))
+from crow_overlay_app.platform import win32
 from crow_overlay_app.paths import ROOT, CODE_ENTRY
-B=ROOT
-if getattr(sys,'frozen',False):B=Path(sys.executable).parent/'runtime'
-elif not (B/'tesseract54.dll').is_file():B=Path(os.environ['LOCALAPPDATA'])/'Programs'/'Crow Translate'/'bin'
-os.environ['OMP_THREAD_LIMIT']='2'
-dll=os.add_dll_directory(str(B))
-lib=C.CDLL(str(B/'tesseract54.dll'))
-P=C.c_void_p; I=C.c_int; S=C.c_char_p
-def func(name,r,*a):
- f=getattr(lib,'Tess'+name); f.argtypes=a; f.restype=r; return f
-api=func('BaseAPICreate',P)()
-init=func('BaseAPIInit3',I,P,S,S)
-setimg=func('BaseAPISetImage',None,P,S,I,I,I,I)
-psm=func('BaseAPISetPageSegMode',None,P,I)
-tsv=func('BaseAPIGetTsvText',P,P,I)
-free=func('DeleteText',None,P)
-@functools.cache
-def prepare():
- if init(api,str(B/'tessdata').encode(),b'eng+chi_sim'): raise RuntimeError('OCR')
-def read(im):
- prepare()
- w,h=im.size
- gray=im.convert('L')
- if gray.resize((1,1)).getpixel((0,0))<128:gray=ImageOps.invert(gray)
- gray=ImageOps.autocontrast(gray)
- # Find separated ink bands before deciding a short crop is a single line.
- rows=gray.point(lambda n:255 if n<155 else 0).getprojection()[1]
- bands=[];start=None
- for j,inked in enumerate(rows+[0]):
-  if inked and start is None:start=j
-  if not inked and start is not None:
-   if j-start>=4:bands.append(j-start)
-   start=None
- single=len(bands)==1 and h<120 and w>h
- scale=min(3.6 if bands and max(bands)<=13 else 2.4,3200/max(w,h))
- mode=7 if single else 3 if h>180 and len(bands)>3 else 6
- def attempt(z,layout):
-  a=gray.resize((max(1,round(w*z)),max(1,round(h*z))),Image.Resampling.LANCZOS)
-  a=ImageOps.expand(a,16,255)
-  psm(api,layout)
-  setimg(api,a.tobytes(),a.width,a.height,1,a.width)
-  p=tsv(api,0)
-  if not p:return [],0
-  try:lines=C.string_at(p).decode('utf8','replace').splitlines()
-  finally:free(p)
-  groups={};scores=[]
-  for row in lines:
-   v=row.split('\t',11)
-   if len(v)!=12 or v[0]!='5' or not v[11].strip() or float(v[10])<22:continue
-   x,y,b,d=map(int,v[6:10])
-   groups.setdefault(tuple(v[1:5]),[]).append(((x-16)/z,(y-16)/z,(x+b-16)/z,(y+d-16)/z,v[11]))
-   scores.append(float(v[10]))
-  result=[]
-  for g in groups.values():
-   txt=re.sub(r'(?<=[一-鿿]) +(?=[一-鿿])','',' '.join(q[4] for q in g))
-   if any(c.isalnum() for c in txt):
-    result.append((tuple(round(f(q[i] for q in g)) for i,f in enumerate([min,min,max,max])),txt))
-  return result,sum(scores)/max(1,len(scores)) if result else 0
- best,confidence=attempt(scale,mode)
- if not best or confidence<74:
-  alt,score=attempt(min(3200/max(w,h),2.4 if scale>3 else 3.4),6 if mode!=6 else 11)
-  if score>confidence:best=alt
- return best
-
+from crow_overlay_app.ocr.translation import prepare, read
+from crow_overlay_app.ocr.tesseract import shutdown
 from crow_overlay_app.ui import projection as pr
 from crow_overlay_app.ui import layout as geo
 from crow_overlay_app.platform import focus as focus
@@ -88,15 +26,15 @@ if '--test' in sys.argv:
   im=Image.new('RGB',(340,80),'white')
   ImageDraw.Draw(im).text((16,8),txt,font=ImageFont.truetype('arial.ttf',40),fill='black')
   res=read(im); print(res,flush=True); print(ascii(translate(res[0][1])),flush=True)
- func('BaseAPIDelete',None,P)(api);sys.exit()
+ shutdown();sys.exit()
 
 test='--verify' in sys.argv
 if test and '--offline' in sys.argv:engine=tr.AUTO
+win32.enable_dpi_awareness()
 root=tk.Tk();root.withdraw()
-X,Y,Wd,H=[U.GetSystemMetrics(i) for i in range(76,80)]
+X,Y,Wd,H=win32.virtual_screen()
 key='#ff00fe'; ink='#161826'; mint='#63f5c1'; blue='#335aff'
-U.GetParent.restype=W.HWND
-def handle(w):return U.GetParent(w.winfo_id())
+handle=win32.get_hwnd
 def window():
  w=tk.Toplevel(root);w.withdraw();w.overrideredirect(True);w.attributes('-topmost',True)
  w.configure(bg=key);w.attributes('-transparentcolor',key)
@@ -105,15 +43,13 @@ def place(w,x,y,width,height):
  if w.winfo_ismapped() and (w.winfo_rootx(),w.winfo_rooty(),w.winfo_width(),w.winfo_height())==(x,y,width,height):return
  w.geometry(f'{width}x{height}+{x}+{y}')
  w.update_idletasks();w.deiconify();w.update_idletasks()
- U.SetWindowPos(handle(w),-1,x,y,width,height,0x50)
-def actual(w):
- r=W.RECT();U.GetWindowRect(handle(w),C.byref(r))
- return r.left,r.top,r.right,r.bottom
+ win32.place(handle(w),x,y,width,height)
+actual=win32.window_rect
 capture_choice=tk.BooleanVar(root,value=pr.capture_enabled())
 
 def apply_capture(w):
  include=capture_choice.get() and phase=='run'
- return U.SetWindowDisplayAffinity(handle(w),0 if include else 0x11)
+ return win32.set_capture(handle(w),include)
 
 def capture_windows():
  return [w for w in (overlay,bar,card,veil,rim) if w.winfo_ismapped()]
@@ -143,10 +79,10 @@ def grab_source(box):
     if w is veil and getattr(w,'opening',None)==box:continue
     l,t,e,d=actual(w)
     if r<=l or x>=e or b<=t or y>=d:continue
-    if not U.SetWindowDisplayAffinity(handle(w),0x11):raise OSError('affinity')
+    if not win32.set_capture(handle(w)):raise OSError('affinity')
     changed.append(w)
-   if changed:C.windll.dwmapi.DwmFlush()
-  return ImageGrab.grab(bbox=box,all_screens=True,include_layered_windows=False)
+   if changed:win32.flush()
+  return win32.grab_region(box)
  finally:
   for w in changed:apply_capture(w)
 bar=window();cv=tk.Canvas(bar,bg=key,highlightthickness=0);cv.pack(fill='both',expand=True)
@@ -190,17 +126,8 @@ def shade(area,dark,opening=None):
  veil.configure(bg='#05070c' if dark else '#fbfcff')
  veil.attributes('-alpha',.56 if dark else .58)
  h=handle(veil)
- U.SetWindowLongW(h,-20,U.GetWindowLongW(h,-20)|32|0x8000000)
- # A real hole keeps the source sharp, live and selectable under the dimmer.
- g=C.windll.gdi32;g.CreateRectRgn.restype=P
- shape=None
- if opening:
-  x,y,right,bottom=opening
-  shape=P(g.CreateRectRgn(0,0,r-a,d-b))
-  hole=P(g.CreateRectRgn(x-a,y-b,right-a,bottom-b))
-  g.CombineRgn(shape,shape,hole,4)
-  g.DeleteObject(hole)
- if not U.SetWindowRgn(h,shape,True) and shape:g.DeleteObject(shape)
+ win32.click_through(h)
+ win32.cutout(h,area,opening)
  veil.opening=opening
  place(veil,a,b,r-a,d-b);apply_capture(veil)
 
@@ -265,8 +192,6 @@ sel=tk.Toplevel(root);sel.withdraw();sel.overrideredirect(True)
 sel.configure(bg='#0c1833');sel.attributes('-topmost',True);sel.attributes('-alpha',.29)
 sc=tk.Canvas(sel,bg='#0c1833',cursor='crosshair',highlightthickness=0);sc.pack(fill='both',expand=True)
 anchor=None
-U.WindowFromPoint.argtypes=[W.POINT]
-U.WindowFromPoint.restype=W.HWND
 jobs=queue.Queue();done=queue.Queue()
 epoch=0;region=None;live=False;pause=False;show=True;busy=False;last=None;answer='';phase='idle'
 captures=crow_shortcut.captures
@@ -313,15 +238,8 @@ pinned=None;dragging=None;cached=None;direction=0
 viewmode=pr.CARD if test else pr.preferred()
 compact=False;layers=None
 options=[('中英互译','auto',''),('英文 → 中文','en','zh-CN'),('中文 → 英文','zh-CN','en'),('自动 → 中文','auto','zh-CN'),('自动 → 英文','auto','en')]
-class MI(C.Structure):
- _fields_=[('size',W.DWORD),('screen',W.RECT),('work',W.RECT),('flags',W.DWORD)]
-U.MonitorFromRect.restype=P
 def workarea(rect):
- mi=MI();mi.size=C.sizeof(mi)
- h=U.MonitorFromRect(C.byref(W.RECT(*rect)),2)
- if U.GetMonitorInfoW(P(h),C.byref(mi)):
-  r=mi.work;return r.left,r.top,r.right,r.bottom
- return X,Y,X+Wd,Y+H
+ return win32.monitor_work_area(rect) or (X,Y,X+Wd,Y+H)
 def dock(rect,w,h,area,center=False):
  x,y,r,b=rect;l,t,e,d=area
  def clamp(a,b):return max(l,min(a,e-w)),max(t,min(b,d-h))
@@ -358,10 +276,10 @@ def shift(x,y):
  for win,xx,yy in ((bar,a+(w-bar_w)//2,b),(card,a,b+bar_h+gap)):
   if win==card and not visible:continue
   win.geometry(f'+{xx}+{yy}')
-  U.SetWindowPos(handle(win),-1,xx,yy,0,0,0x11)
+  win32.move(handle(win),xx,yy)
 def follow(state):
  if dragging is not state:return
- if not U.GetAsyncKeyState(1)&32768:
+ if not win32.button_down():
   if state[5]:release(None)
   return
  shift(*root.winfo_pointerxy())
@@ -437,7 +355,7 @@ def drawlayer(status=''):
   shade(work,focus_dark,region if positions else None)
   if positions:draw_rim(region,focus_dark)
   overlay.lift()
- h=handle(overlay);U.SetWindowLongW(h,-20,U.GetWindowLongW(h,-20)|32|0x8000000)
+ win32.click_through(handle(overlay))
  if not positions:
   bounds=(min(x,region[0]),min(y,region[1]),max(x+image.width,r),max(y+image.height,b))
   bar_pos=dock(bounds,result_width(),pr.HEIGHT,work,center=True)
@@ -528,20 +446,14 @@ def theme():
 
 def clip_panel(e):
  if e.width<2 or e.height<2:return
- g=C.windll.gdi32;g.CreateRoundRectRgn.restype=P
  d=20 if appearance!=THEMES[1] else 12
  if getattr(e.widget,'clip_size',None)==(e.width,e.height,d):return
  e.widget.clip_size=(e.width,e.height,d)
- shape=g.CreateRoundRectRgn(0,0,e.width+1,e.height+1,d,d)
- if not U.SetWindowRgn(W.HWND(e.widget.winfo_id()),P(shape),True):g.DeleteObject(P(shape))
+ win32.round_region(e.widget.winfo_id(),e.width,e.height,d)
 for w in (preview,panel):w.bind('<Configure>',clip_panel)
 def roundcard(w,h):
- g=C.windll.gdi32
- g.CreateRoundRectRgn.restype=P
- shape=g.CreateRoundRectRgn(0,0,w+1,h+1,32,32)
- if not U.SetWindowRgn(handle(card),P(shape),True):g.DeleteObject(P(shape))
- corner=I(2)
- C.windll.dwmapi.DwmSetWindowAttribute(handle(card),33,C.byref(corner),4)
+ win32.round_region(handle(card),w,h,32)
+ win32.rounded_corners(handle(card))
 def fade(n=0):
  if not card.winfo_ismapped():return
  card.attributes('-alpha',(.76,.86,.94,.965 if appearance==THEMES[0] else .99)[n])
@@ -730,9 +642,9 @@ def tool_hint(tool=''):
  tip_label.configure(image=tip_label.image)
  tip.update_idletasks()
  hwnd=handle(tip)
- U.SetWindowLongW(hwnd,-20,U.GetWindowLongW(hwnd,-20)|32|0x8000000)
+ win32.click_through(hwnd)
  place(tip,x,y,w,h)
- U.SetWindowDisplayAffinity(handle(tip),0x11)
+ win32.set_capture(handle(tip))
 
 def animate_progress():
  if not busy or not compact:return
@@ -749,7 +661,7 @@ def animate_progress():
 def interaction():
  global expanded,mouseWas,hover
  if phase=='run':
-  x,y=root.winfo_pointerxy();down=bool(U.GetAsyncKeyState(1)&32768)
+  x,y=root.winfo_pointerxy();down=bool(win32.button_down())
   if immersive and replacing():
    hold=bool(locked or dragging or menu.visible() or notice)
    visible=autohide.visible(region,actual(bar),x,y,hold)
@@ -985,7 +897,7 @@ def raise_picker():
  # the picker but route mouse input through it to the selection canvas.
  for w in (sel,bar):
   if w.winfo_ismapped():
-   U.SetWindowPos(handle(w),W.HWND(-1),0,0,0,0,0x13)
+   win32.raise_window(handle(w))
 
 def guard_picker(token):
  if phase!='pick' or token!=epoch:return
@@ -1000,7 +912,7 @@ def end_pick():
  sel.withdraw()
  if phase=='pick':
   h=handle(bar)
-  U.SetWindowLongW(h,-20,U.GetWindowLongW(h,-20)&~(32|0x8000000))
+  win32.click_through(h,False)
 
 def current_translation():
  return test or capture_ticket==captures.current()
@@ -1023,7 +935,7 @@ def stop(idle=False,keep_capture=False):
   captures.release()
  if idle:home()
 def home():
- position((U.GetSystemMetrics(0)-bw)//2,60);paint()
+ position((win32.primary_width()-bw)//2,60);paint()
 def begin(mode,ticket=None):
  global live,phase,capture_ticket
  if not test:
@@ -1040,15 +952,14 @@ def start_picker(token):
   root.after(10,start_picker,token)
   return
  phase='pick'
- X,Y,Wd,H=[U.GetSystemMetrics(i) for i in range(76,80)]
+ X,Y,Wd,H=win32.virtual_screen()
  sc.delete('all');place(sel,X,Y,Wd,H)
  h=handle(sel)
- U.SetWindowLongW(h,-20,U.GetWindowLongW(h,-20)&~(32|0x8000000))
- U.SetWindowPos(h,W.HWND(-1),X,Y,Wd,H,0x40)
- U.SetForegroundWindow(h);sc.focus_force()
- position((U.GetSystemMetrics(0)-bw)//2,38);paint()
+ win32.activate_picker(h,X,Y,Wd,H)
+ sc.focus_force()
+ position((win32.primary_width()-bw)//2,38);paint()
  hint_hwnd=handle(bar)
- U.SetWindowLongW(hint_hwnd,-20,U.GetWindowLongW(hint_hwnd,-20)|32|0x8000000)
+ win32.click_through(hint_hwnd)
  raise_picker()
  root.after(16,guard_picker,epoch)
 def down(e):
@@ -1071,7 +982,7 @@ def up(e):
   anchor=None
   if sc.grab_current()==sc:sc.grab_release()
   sc.delete('all')
-  position((U.GetSystemMetrics(0)-bw)//2,38);raise_picker()
+  position((win32.primary_width()-bw)//2,38);raise_picker()
   return
  start((min(a,x),min(b,y),max(a,x),max(b,y)))
 def start(box):
@@ -1130,12 +1041,7 @@ def open_code(capture=False,ticket=None):
   veil.withdraw();rim.withdraw()
  try:
   if capture:
-   K.OpenEventW.restype=P
-   request=K.OpenEventW(2,False,r'Local\CrowCodeReaderCapture')
-   if request:
-    sent=K.SetEvent(P(request))
-    K.CloseHandle(P(request))
-    if sent:return
+   if win32.notify(r'Local\CrowCodeReaderCapture'):return
   pythonw=Path(sys.executable).with_name('pythonw.exe')
   args=[sys.executable,'--code'] if getattr(sys,'frozen',False) else [str(pythonw if pythonw.exists() else sys.executable),'-B',str(code_app)]
   if capture:args.extend(('--capture','--ticket='+str(ticket)))
@@ -1358,11 +1264,9 @@ def verify(txt,note):
   for enabled in (False,True,initial):
    capture_choice.set(enabled);change_capture()
    for w in capture_windows():
-    affinity=W.DWORD()
-    assert U.GetWindowDisplayAffinity(handle(w),C.byref(affinity))
-    assert affinity.value==(0 if enabled else 0x11)
+    assert win32.capture_included(handle(w))==enabled
    assert not ImageChops.difference(grab_source(region),cached[0]).getbbox()
-  assert U.GetWindowLongW(handle(veil),-20)&32
+  assert win32.is_click_through(handle(veil))
   peek(True);assert not veil.winfo_ismapped() and not rim.winfo_ismapped()
   peek(False);assert veil.winfo_ismapped()
   switch_view(pr.REPLACE);assert not veil.winfo_ismapped()
@@ -1397,7 +1301,7 @@ def demo():
   # Cover the actual picker, not just start(box). Check Windows' mouse
   # targets after another topmost window jumps in front of the selector.
   for x,y in ((240,220),(540,267),(actual(bar)[0]+90,65)):
-   assert U.WindowFromPoint(W.POINT(x,y))==sc.winfo_id()
+   assert win32.window_at(x,y)==sc.winfo_id()
   def send(event,x,y):
    sc.event_generate(event,x=x-X,y=y-Y)
   send('<ButtonPress-1>',220,220);send('<ButtonRelease-1>',221,221)
@@ -1407,7 +1311,7 @@ def demo():
   send('<B1-Motion>',600,290);send('<ButtonRelease-1>',600,290)
   assert phase=='run' and region==(180,180,600,290) and not sc.grab_current()
   assert scroll_lock.source==handle(win)
-  assert not U.GetWindowLongW(handle(bar),-20)&32
+  assert not win32.is_click_through(handle(bar))
  def test_pick():
   keys.put(2 if live else 1)
   root.after(120,challenge)
@@ -1415,6 +1319,7 @@ def demo():
 keys=queue.Queue();ready=threading.Event()
 def listen():
  global registered
+ U=C.WinDLL("user32",use_last_error=True)
  registered=U.RegisterHotKey(None,1,0x4001,88) and U.RegisterHotKey(None,2,0x4005,88)
  ready.set()
  msg=W.MSG();esc=False
@@ -1430,13 +1335,11 @@ def listen():
 theme();interaction()
 if test:demo()
 else:
- K=C.windll.kernel32
- K.CreateEventW.restype=P
- event=K.CreateEventW(None,False,False,'Local\\CrowOverlayAppShow')
- if K.GetLastError()==183:
-  K.SetEvent(P(event));os._exit(0)
+ event,existing=win32.create_event(r'Local\CrowOverlayAppShow')
+ if existing:
+  win32.signal(event);os._exit(0)
  def check_event():
-  if K.WaitForSingleObject(P(event),0)==0 and phase=='idle':home()
+  if win32.signalled(event) and phase=='idle':home()
   root.after(500,check_event)
  check_event()
  threading.Thread(target=listen,daemon=True).start();ready.wait()
@@ -1458,5 +1361,5 @@ try:root.mainloop()
 finally:scroll_lock.close()
 quiet()
 if not test:code_key.close()
-if test and not busy:func('BaseAPIDelete',None,P)(api)
+if test and not busy:shutdown()
 os._exit(0 if not test or stage==2 else 1)

@@ -1,47 +1,32 @@
 """Local translation layers. All coordinates are relative to the captured area."""
 from functools import lru_cache
 from statistics import median
-import winreg
 
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps, ImageChops
+
+from crow_overlay_app.config import settings
 
 REPLACE = "原位替换"
 DUAL = "双语对照"
 CARD = "悬浮卡片"
 MODES = (REPLACE, DUAL, CARD)
 KEY = "#ff00fe"
-_PATH = r"Software\CrowOverlay"
 
 
-def preferred():
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PATH) as key:
-            name = winreg.QueryValueEx(key, "DisplayMode")[0]
-            if name in MODES:
-                return name
-    except OSError:
-        pass
-    return REPLACE
+def preferred() -> str:
+    return settings.read_choice(settings.DISPLAY_MODE, MODES)
 
 
-def save(name):
-    if name not in MODES:
-        raise ValueError(name)
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _PATH, 0, winreg.KEY_SET_VALUE) as key:
-        winreg.SetValueEx(key, "DisplayMode", 0, winreg.REG_SZ, name)
+def save(name: str) -> None:
+    settings.write_choice(settings.DISPLAY_MODE, name, MODES)
 
 
-def capture_enabled():
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PATH) as key:
-            return winreg.QueryValueEx(key, "IncludeTranslationInCapture")[0] == 1
-    except OSError:
-        return False
+def capture_enabled() -> bool:
+    return settings.read_flag(settings.INCLUDE_CAPTURE)
 
 
-def save_capture(enabled):
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _PATH, 0, winreg.KEY_SET_VALUE) as key:
-        winreg.SetValueEx(key, "IncludeTranslationInCapture", 0, winreg.REG_DWORD, int(enabled))
+def save_capture(enabled: bool) -> None:
+    settings.write_flag(settings.INCLUDE_CAPTURE, enabled)
 
 
 @lru_cache(48)

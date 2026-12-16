@@ -6,49 +6,41 @@ import mmap
 import struct
 import threading
 import time
-import winreg
 from ctypes import wintypes as wt
+from crow_overlay_app.platform import win32
 
-_KEY = r"Software\CrowOverlay"
-_VALUE = "CodeHotkey"
+from crow_overlay_app.config import settings
+
 _EVENT = r"Local\CrowCodeAltCActive"
 _CANCEL_PICKER = r"Local\CrowCancelCodeSelection"
 _ID = 4
 _VK_C, _VK_ALT = ord("C"), 0x12
-_MOD_ALT, _MOD_NOREPEAT = 0x0001, 0x4000
-_WM_HOTKEY, _QS_HOTKEY, _PM_REMOVE = 0x0312, 0x0080, 1
+_MOD_ALT, _MOD_NOREPEAT = win32.MOD_ALT, win32.MOD_NOREPEAT
+_WM_HOTKEY, _QS_HOTKEY, _PM_REMOVE = win32.WM_HOTKEY, win32.QS_HOTKEY, win32.PM_REMOVE
 _SYNCHRONIZE = 0x00100000
 
 # Private ctypes bindings avoid changing the translation listener's prototypes.
-_user = ct.WinDLL("user32", use_last_error=True)
-_kernel = ct.WinDLL("kernel32", use_last_error=True)
 
 
-def _bind(fn, result, *args):
-    fn.argtypes, fn.restype = args, result
-    return fn
-
-
-_register = _bind(_user.RegisterHotKey, wt.BOOL, wt.HWND, ct.c_int, wt.UINT, wt.UINT)
-_unregister = _bind(_user.UnregisterHotKey, wt.BOOL, wt.HWND, ct.c_int)
-_pressed = _bind(_user.GetAsyncKeyState, wt.SHORT, ct.c_int)
-_peek = _bind(_user.PeekMessageW, wt.BOOL, ct.POINTER(wt.MSG), wt.HWND,
+_register = win32.user_api("RegisterHotKey", wt.BOOL, wt.HWND, ct.c_int, wt.UINT, wt.UINT)
+_unregister = win32.user_api("UnregisterHotKey", wt.BOOL, wt.HWND, ct.c_int)
+_pressed = win32.user_api("GetAsyncKeyState", wt.SHORT, ct.c_int)
+_peek = win32.user_api("PeekMessageW", wt.BOOL, ct.POINTER(wt.MSG), wt.HWND,
               wt.UINT, wt.UINT, wt.UINT)
-_wait = _bind(_user.MsgWaitForMultipleObjects, wt.DWORD, wt.DWORD,
+_wait = win32.user_api("MsgWaitForMultipleObjects", wt.DWORD, wt.DWORD,
               ct.POINTER(wt.HANDLE), wt.BOOL, wt.DWORD, wt.DWORD)
-_create = _bind(_kernel.CreateEventW, wt.HANDLE, ct.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR)
-_open = _bind(_kernel.OpenEventW, wt.HANDLE, wt.DWORD, wt.BOOL, wt.LPCWSTR)
-_check = _bind(_kernel.WaitForSingleObject, wt.DWORD, wt.HANDLE, wt.DWORD)
-_signal = _bind(_kernel.SetEvent, wt.BOOL, wt.HANDLE)
-_reset = _bind(_kernel.ResetEvent, wt.BOOL, wt.HANDLE)
-_close = _bind(_kernel.CloseHandle, wt.BOOL, wt.HANDLE)
-_mutex = _bind(_kernel.CreateMutexW, wt.HANDLE, ct.c_void_p, wt.BOOL, wt.LPCWSTR)
-_release = _bind(_kernel.ReleaseMutex, wt.BOOL, wt.HANDLE)
-_ticks = _bind(_kernel.GetTickCount, wt.DWORD)
-_above = _bind(_user.GetWindow, wt.HWND, wt.HWND, wt.UINT)
-_visible = _bind(_user.IsWindowVisible, wt.BOOL, wt.HWND)
-_minimized = _bind(_user.IsIconic, wt.BOOL, wt.HWND)
-_style = _bind(_user.GetWindowLongW, ct.c_long, wt.HWND, ct.c_int)
+_create = win32.kernel_api("CreateEventW", wt.HANDLE, ct.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR)
+_open = win32.kernel_api("OpenEventW", wt.HANDLE, wt.DWORD, wt.BOOL, wt.LPCWSTR)
+_check = win32.kernel_api("WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
+_signal = win32.kernel_api("SetEvent", wt.BOOL, wt.HANDLE)
+_reset = win32.kernel_api("ResetEvent", wt.BOOL, wt.HANDLE)
+_close = win32.kernel_api("CloseHandle", wt.BOOL, wt.HANDLE)
+_mutex = win32.kernel_api("CreateMutexW", wt.HANDLE, ct.c_void_p, wt.BOOL, wt.LPCWSTR)
+_release = win32.kernel_api("ReleaseMutex", wt.BOOL, wt.HANDLE)
+_ticks = win32.kernel_api("GetTickCount", wt.DWORD)
+_above = win32.user_api("GetWindow", wt.HWND, wt.HWND, wt.UINT)
+_visible = win32.user_api("IsWindowVisible", wt.BOOL, wt.HWND)
+_minimized = win32.user_api("IsIconic", wt.BOOL, wt.HWND)
 
 
 class CaptureSwitch:
@@ -66,7 +58,7 @@ class CaptureSwitch:
         # dispatch times instead would let the delayed Alt+C overtake Alt+X.
         if stamp is None:
             stamp = _ticks()
-        if _check(self._writer, 0xffffffff) not in (0, 0x80):
+        if _check(self._writer, win32.INFINITE) not in (win32.WAIT_OBJECT_0, win32.WAIT_ABANDONED):
             raise ct.WinError(ct.get_last_error())
         try:
             prev, ticket = struct.unpack_from("<II", self._state)
@@ -89,7 +81,7 @@ class CaptureSwitch:
         if not ticket or ticket != self.current():
             return False
         if not self.held:
-            self.held = _check(self._screen, 0) in (0, 0x80)
+            self.held = _check(self._screen, 0) in (win32.WAIT_OBJECT_0, win32.WAIT_ABANDONED)
         return self.held
 
     def release(self):
@@ -104,23 +96,37 @@ class CaptureSwitch:
         self._state.close()
 
 
-captures = CaptureSwitch()
+class _SessionSwitch:
+    """Share one mapping on first use, including racing listener threads."""
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._switch = None
+
+    def __getattr__(self, name):
+        if self._switch is None:
+            with self._lock:
+                if self._switch is None:
+                    self._switch = CaptureSwitch()
+        return getattr(self._switch, name)
+
+
+captures = _SessionSwitch()
 
 
 def picker_obscured(hwnd, hint=None):
     """Ignore the picker's hint and windows that pass mouse input through."""
     for _ in range(48):
-        hwnd = _above(hwnd, 3)  # GW_HWNDPREV
+        hwnd = _above(hwnd, win32.GW_HWNDPREV)  # GW_HWNDPREV
         if not hwnd:
             return False
-        if hwnd != hint and _visible(hwnd) and not _minimized(hwnd) and not (_style(hwnd, -20) & 32):
+        if hwnd != hint and _visible(hwnd) and not _minimized(hwnd) and not win32.is_click_through(hwnd):
             return True
     return False
 
 
 def cancel_code_picker():
     """Hand Esc or a new translation selection to the active code picker."""
-    event = _open(2, False, _CANCEL_PICKER)  # EVENT_MODIFY_STATE
+    event = _open(win32.EVENT_MODIFY_STATE, False, _CANCEL_PICKER)  # EVENT_MODIFY_STATE
     if not event:
         return False
     try:
@@ -131,18 +137,12 @@ def cancel_code_picker():
 
 def enabled() -> bool:
     """Read the shared preference without creating a key on first launch."""
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _KEY, 0, winreg.KEY_QUERY_VALUE) as key:
-            value, kind = winreg.QueryValueEx(key, _VALUE)
-            return kind == winreg.REG_DWORD and value == 1
-    except OSError:
-        return False
+    return settings.read_flag(settings.CODE_HOTKEY)
 
 
 def set_enabled(value: bool) -> None:
     """Persist the user's choice. Callers can surface write failures as OSError."""
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _KEY, 0, winreg.KEY_SET_VALUE) as key:
-        winreg.SetValueEx(key, _VALUE, 0, winreg.REG_DWORD, int(bool(value)))
+    settings.write_flag(settings.CODE_HOTKEY, value)
 
 
 class Shortcut:
@@ -246,7 +246,7 @@ class SelectionEscape:
         return bool(self.event and _check(self.event, 0) == 0)
 
     def watch(self, callback):
-        if not _register(None, 5, _MOD_NOREPEAT, 27):
+        if not _register(None, 5, _MOD_NOREPEAT, win32.VK_ESCAPE):
             return  # An active translation or another tool already owns Escape.
         msg = wt.MSG()
         try:

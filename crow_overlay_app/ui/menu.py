@@ -1,28 +1,10 @@
 """Keyboard and pointer navigation for Crow's screen-edge-aware popovers."""
-import ctypes as ct
-from ctypes import wintypes as wt
+from crow_overlay_app.platform import win32
 import tkinter as tk
 from PIL import ImageTk
 from crow_overlay_app.ui.menu_art import render
 
-_user = ct.windll.user32
-_user.MonitorFromPoint.argtypes = (wt.POINT, wt.DWORD)
-_user.MonitorFromPoint.restype = wt.HANDLE
-_user.GetParent.restype = wt.HWND
-
-
-class _Monitor(ct.Structure):
-    _fields_ = [("size", wt.DWORD), ("screen", wt.RECT), ("work", wt.RECT), ("flags", wt.DWORD)]
-
-
-def work_area(x, y):
-    info = _Monitor()
-    info.size = ct.sizeof(info)
-    monitor = wt.HANDLE(_user.MonitorFromPoint(wt.POINT(x,y), 2))
-    if _user.GetMonitorInfoW(monitor, ct.byref(info)):
-        r = info.work
-        return r.left, r.top, r.right, r.bottom
-    return 0, 0, _user.GetSystemMetrics(0), _user.GetSystemMetrics(1)
+work_area = win32.work_area
 
 
 class Menu:
@@ -95,9 +77,9 @@ class Menu:
         win.update_idletasks()
         win.deiconify()
         win.update_idletasks()
-        hwnd = wt.HWND(_user.GetParent(win.winfo_id()))
-        _user.SetWindowPos(hwnd, wt.HWND(-1), x,y,w,h,0x50)
-        _user.SetWindowDisplayAffinity(hwnd,0x11)
+        hwnd = win32.get_hwnd(win)
+        win32.place(hwnd, x, y, w, h)
+        win32.set_capture(hwnd)
 
     def highlight(self, index):
         if self.hover == index:

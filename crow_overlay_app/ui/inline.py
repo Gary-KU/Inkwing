@@ -1,24 +1,11 @@
 """A click-through, per-pixel alpha layer for annotations next to captured code."""
-import ctypes as c
-from ctypes import wintypes as w
+from crow_overlay_app.platform import win32
 from statistics import median
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageGrab
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-user = c.windll.user32
-gdi = c.windll.gdi32
-gdi.CreateCompatibleDC.restype = gdi.SelectObject.restype = gdi.CreateDIBSection.restype = w.HANDLE
-user.CreateWindowExW.restype = w.HWND
-user.GetDC.restype = w.HDC
-user.MonitorFromRect.restype = w.HANDLE
-
-
-class _Monitor(c.Structure):
-    _fields_ = [("size", w.DWORD), ("screen", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
-
-
-class _Composition(c.Structure):
-    _fields_ = [("attribute", c.c_int), ("data", c.c_void_p), ("size", c.c_size_t)]
+draw_rgba = win32.draw_rgba
+grab_region = win32.grab_region
 
 
 def surroundings(area, work):
@@ -45,104 +32,34 @@ class Focus:
 
     def hide(self):
         for hwnd in self.windows:
-            user.DestroyWindow(hwnd)
+            win32.destroy_window(hwnd)
         self.windows.clear()
 
     def show(self, area, color, behind):
         if self.windows:
             return
-        info = _Monitor()
-        info.size = c.sizeof(info)
-        monitor = w.HANDLE(user.MonitorFromRect(c.byref(w.RECT(*area)), 2))
-        if not user.GetMonitorInfoW(monitor, c.byref(info)):
+        work = win32.monitor_work_area(area)
+        if work is None:
             return
-        box = info.work
         try:
-            for x,y,r,b in surroundings(area, (box.left,box.top,box.right,box.bottom)):
+            for x, y, r, b in surroundings(area, work):
                 width, height = r-x, b-y
-                hwnd = w.HWND(user.CreateWindowExW(0x080800A8, "STATIC", None, 0x80000000,
-                                                   x, y, width, height, None, None, None, None))
+                hwnd = win32.layered_window(x, y, width, height, topmost=True)
                 if not hwnd:
                     raise OSError()
                 self.windows.append(hwnd)
-                if not user.SetWindowDisplayAffinity(hwnd, 0x11):
+                if not win32.set_capture(hwnd):
                     raise OSError()
                 draw_rgba(hwnd, Image.new("RGBA", (width,height), color), x, y)
-                # Keep the tint on Windows configurations without backdrop blur.
-                accent = getattr(user, "SetWindowCompositionAttribute", None)
-                if accent:
-                    policy = (w.DWORD * 4)(3,0,0,0)
-                    data = _Composition(19,c.addressof(policy),c.sizeof(policy))
-                    accent(hwnd,c.byref(data))
-                if not user.SetWindowPos(hwnd, behind, x, y, width, height, 0x50):
+                win32.blur(hwnd)
+                if not win32.place(hwnd, x, y, width, height, behind=behind):
                     raise OSError()
         except (MemoryError, OSError, RuntimeError, ValueError):
             self.hide()
 
 
-def grab_region(area):
-    """Read only the rectangle, not a full virtual desktop followed by a crop."""
-    x, y, right, bottom = area
-    width, height = right-x, bottom-y
-    if width < 1 or height < 1:
-        raise ValueError("选区为空")
-    desktop = w.HDC(user.GetDC(None))
-    dc = bmp = old = None
-    try:
-        dc = w.HDC(gdi.CreateCompatibleDC(desktop)) if desktop else None
-        if dc:
-            header = (c.c_uint32 * 10)(40, width, -height, 1 | (32 << 16))
-            pixels = c.c_void_p()
-            bmp = w.HBITMAP(gdi.CreateDIBSection(dc, header, 0, c.byref(pixels), None, 0))
-            if bmp and pixels:
-                old = w.HANDLE(gdi.SelectObject(dc, bmp))
-                # SRCCOPY, without CAPTUREBLT. Keep layered annotations out.
-                if old and gdi.BitBlt(dc, 0, 0, width, height, desktop, x, y, 0x00CC0020):
-                    gdi.GdiFlush()
-                    buffer = c.string_at(pixels, width * height * 4)
-                    return Image.frombytes("RGB", (width, height), buffer, "raw", "BGRX")
-    finally:
-        if old:
-            gdi.SelectObject(dc, old)
-        if bmp:
-            gdi.DeleteObject(bmp)
-        if dc:
-            gdi.DeleteDC(dc)
-        if desktop:
-            user.ReleaseDC(None, desktop)
-    return ImageGrab.grab(bbox=area, all_screens=True, include_layered_windows=False)
-
-
 class RegionChanged(RuntimeError):
     """The user has moved on since selecting the code."""
-
-
-def draw_rgba(hwnd, image, left, top):
-    # Windows uses premultiplied BGRA for ULW_ALPHA.
-    width, height = image.size
-    header = (c.c_uint32 * 10)(40, width, -height, 1 | (32 << 16))
-    data = c.c_void_p()
-    dc = w.HDC(gdi.CreateCompatibleDC(None))
-    bmp = w.HBITMAP(gdi.CreateDIBSection(dc, header, 0, c.byref(data), None, 0))
-    if not bmp or not dc:
-        if dc:
-            gdi.DeleteDC(dc)
-        raise RuntimeError("无法创建透明图层。")
-    old = w.HANDLE(gdi.SelectObject(dc, bmp))
-    try:
-        rgba = image.convert("RGBa")
-        b, g, r, a = rgba.split()
-        raw = Image.merge("RGBA", (r, g, b, a)).tobytes()
-        c.memmove(data, raw, len(raw))
-        blend = (c.c_ubyte * 4)(0, 0, 255, 1)
-        if not user.UpdateLayeredWindow(hwnd, None, c.byref(w.POINT(left, top)),
-                                        c.byref(w.SIZE(width, height)), dc,
-                                        c.byref(w.POINT()), 0, blend, 2):
-            raise RuntimeError("无法显示透明图层。")
-    finally:
-        gdi.SelectObject(dc, old)
-        gdi.DeleteObject(bmp)
-        gdi.DeleteDC(dc)
 
 
 def changed(before, after):
@@ -226,7 +143,7 @@ class Inline:
             self.root.after_cancel(self.timer)
             self.timer = None
         if self.window is not None:
-            user.DestroyWindow(self.window)
+            win32.destroy_window(self.window)
             self.window = None
         self.original = None
         self.footprint = None
@@ -235,7 +152,8 @@ class Inline:
         self.hide()
         self.area, self.tint = area, frost_color(snapshot)
         x, y, right, bottom = area
-        screen_right = user.GetSystemMetrics(76) + user.GetSystemMetrics(78)
+        origin, _, width, _ = win32.virtual_screen()
+        screen_right = origin + width
         self.region = (x, y, min(screen_right, right+540), bottom)
         view = grab_region(self.region)
         self.original = view.convert("L")
@@ -247,17 +165,15 @@ class Inline:
         self.footprint = image.getchannel("A").point(lambda a: 255 if a else 0)
         if not count and not pending:
             raise RuntimeError("行尾空间不足，请缩短选段或留出右侧空白。")
-        # WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW
-        hwnd = w.HWND(user.CreateWindowExW(0x080800A0, "STATIC", None, 0x80000000,
-                                          x, y, image.width, image.height, None, None, None, None))
+        hwnd = win32.layered_window(x, y, image.width, image.height)
         if not hwnd:
             raise RuntimeError("无法创建行尾注释。")
         self.window = hwnd
-        if not user.SetWindowDisplayAffinity(hwnd, 0x11):
+        if not win32.set_capture(hwnd):
             raise RuntimeError("系统无法排除透明图层，请在解读窗口中查看。")
         draw_rgba(hwnd, image, x, y)
-        user.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
-        if not user.SetWindowPos(hwnd, w.HWND(-1), x, y, image.width, image.height, 0x50):
+        win32.show_inactive(hwnd)
+        if not win32.place(hwnd, x, y, image.width, image.height):
             raise RuntimeError("无法定位行尾注释。")
         if count:
             self.focus.show(self.area, self.tint, self.window)

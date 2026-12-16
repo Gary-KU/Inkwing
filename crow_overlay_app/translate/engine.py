@@ -5,9 +5,10 @@ import html
 import re
 import time
 import threading
-import winreg
 
 import requests
+
+from crow_overlay_app.config import settings
 
 AUTO = "自动切换"
 ENHANCED = "增强自动"
@@ -16,7 +17,6 @@ MOZHI = "Mozhi · Google"
 MEMORY = "MyMemory"
 LOCAL = "仅识别文字"
 ENGINES = (AUTO, ENHANCED, GOOGLE, MOZHI, MEMORY, LOCAL)
-_KEY = r"Software\CrowOverlay"
 _ROUTES = {
     GOOGLE: ("https://translate.google.com/translate_a/single",
              "https://translate.googleapis.com/translate_a/single"),
@@ -25,22 +25,12 @@ _ROUTES = {
 }
 
 
-def load_engine():
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _KEY) as h:
-            value = winreg.QueryValueEx(h, "TranslationEngine")[0]
-            if value in ENGINES:
-                return value
-    except OSError:
-        pass
-    return AUTO
+def load_engine() -> str:
+    return settings.read_choice(settings.TRANSLATION_ENGINE, ENGINES)
 
 
-def save_engine(name):
-    if name not in ENGINES:
-        raise ValueError(name)
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _KEY, 0, winreg.KEY_SET_VALUE) as h:
-        winreg.SetValueEx(h, "TranslationEngine", 0, winreg.REG_SZ, name)
+def save_engine(name: str) -> None:
+    settings.write_choice(settings.TRANSLATION_ENGINE, name, ENGINES)
 
 
 class Unavailable(Exception):

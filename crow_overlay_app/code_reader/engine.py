@@ -12,7 +12,16 @@ import subprocess
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
+
+from crow_overlay_app.code_reader.profiles import validate_service
+from crow_overlay_app.config.providers import (
+    CLI_DEFAULT,
+    CODEX_MODELS,
+    DEEP_URL,
+    LOCAL_URL,
+    QWEN_URL,
+    levels,
+)
 
 _TIMEOUT = 100
 _DISABLED = (
@@ -67,7 +76,7 @@ def _request(payload, cancel, directory, model, effort, publish, fast=False):
         "-c", f'model_reasoning_effort="{effort}"', "-c", "project_doc_max_bytes=0",
         "--output-schema", str(schema), "--color", "never", "--json",
     ]
-    if model != "CLI 默认":
+    if model != CLI_DEFAULT:
         args.extend(("--model", model))
     if fast:
         args.extend(("-c", 'service_tier="fast"'))
@@ -170,50 +179,6 @@ def _parse(output, lines):
         return dict(summary=_shorten(summary, 100), language=language, comments=comments)
     except (ValueError, TypeError, KeyError, RecursionError):
         raise RuntimeError("没有收到有效的注释，请检查选段后重试。") from None
-
-
-def validate_service(service):
-    """校验完整接口地址和凭据。允许本机服务不使用密钥。"""
-    try:
-        url, model, key = (part.strip() for part in service)
-        target = urlsplit(url)
-        if (not target.hostname or target.port == 0 or target.username is not None
-                or any(c in url for c in "?#\\") or not url.isprintable()
-                or any(c.isspace() for c in url)
-                or not target.path.rstrip("/").endswith("/chat/completions")):
-            raise ValueError
-    except (ValueError, TypeError, AttributeError):
-        raise ValueError("请填写完整的 /chat/completions 网址，勿附加账号或查询参数。") from None
-    local = target.hostname in ("localhost", "127.0.0.1", "::1")
-    if target.scheme != "https" and not (target.scheme == "http" and local):
-        raise ValueError("请使用 HTTPS，仅允许本机服务使用 HTTP。")
-    if not model or not model.isprintable():
-        raise ValueError("请填写模型名称。")
-    if key and not re.fullmatch(r"[!-~]+", key):
-        raise ValueError("请检查 API Key 中的空格和特殊字符。")
-    return url, model, key
-
-
-# Lowest supported reasoning is first. Unknown gateways get no extra arguments
-# until explicitly selected by the user.
-CODEX_MODELS = ("gpt-6.2-sol", "gpt-6-luna", "gpt-6.3-astra", "CLI 默认")
-DEEP_URL = "https://api.deepseek.com/chat/completions"
-QWEN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
-LOCAL_URL = "http://localhost:11434/v1/chat/completions"
-LEVELS = {"none": "关闭", "low": "低", "medium": "中", "high": "高", "xhigh": "很高",
-          "max": "最高", "on": "开启", "default": "跟随服务"}
-
-
-def levels(url, model):
-    if not url:
-        return ("low", "medium", "high", "xhigh")
-    if url == DEEP_URL:
-        return ("none", "low", "high", "max")
-    if url == QWEN_URL and model.startswith(("qwen-plus", "qwen-flash", "qwen4-max")):
-        return ("none", "on")
-    if url == LOCAL_URL:
-        return ("none", "low", "medium", "high", "default")
-    return ("default", "none", "low", "medium", "high")
 
 
 def options(url, model, effort):

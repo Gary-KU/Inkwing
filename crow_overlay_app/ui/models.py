@@ -1,167 +1,26 @@
-"""Optional reader providers. No network activity on startup or provider changes."""
-import ctypes as ct
-from ctypes import wintypes as wt
-import json
+"""Tk model settings. Network requests occur only on explicit catalog queries."""
 import os
-import hashlib
 import queue
 import threading
 import tkinter as tk
 from tkinter import ttk
-import winreg
 
-from crow_overlay_app.code_reader.engine import validate_service, levels, CODEX_MODELS, LEVELS
+from crow_overlay_app.code_reader import profiles
+from crow_overlay_app.config.providers import (
+    CODEX,
+    CUSTOM,
+    DEEPSEEK,
+    FAST_MODELS,
+    KEY_PROVIDERS,
+    LEVELS,
+    LOCAL,
+    PRESETS,
+    QWEN,
+    REMEMBERABLE,
+    levels,
+)
+from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.controls import surface, titlebar
-from crow_overlay_app.platform import vault as crow_vault
-DEEPSEEK = "DeepSeek"
-QWEN = "通义千问"
-LOCAL = "Ollama"
-CODEX = "Codex"
-CUSTOM = "自定义"
-PRESETS = {
-    CODEX: ("", CODEX_MODELS),
-    DEEPSEEK: ("https://api.deepseek.com/chat/completions", ("deepseek-flash", "deepseek-v4-pro")),
-    QWEN: ("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-           ("qwen-flash", "qwen-plus", "qwen4-max")),
-    LOCAL: ("http://localhost:11434/v1/chat/completions", ()),
-    CUSTOM: ("https://api.openai.com/v1/chat/completions", ()),
-}
-_KEY = r"Software\CrowOverlay"
-
-
-def hud_id(service, model):
-    endpoint_id = service[0] if service else CODEX
-    return hashlib.sha256((endpoint_id+"\n"+model).encode()).hexdigest()
-
-
-def hud_enabled(service, model):
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _KEY) as h:
-            return winreg.QueryValueEx(h, "InlineCapture")[0] == hud_id(service, model)
-    except OSError:
-        return False
-
-
-def set_hud(service, model, enabled):
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _KEY, 0, winreg.KEY_SET_VALUE) as h:
-        winreg.SetValueEx(h, "InlineCapture", 0, winreg.REG_SZ, hud_id(service, model) if enabled else "")
-
-
-def identify(service):
-    if not service:
-        return CODEX
-    return next((name for name, (url, _) in PRESETS.items() if url == service[0]), CUSTOM)
-
-
-def endpoint(value):
-    url = value.strip().rstrip("/")
-    return url if not url or url.endswith("/chat/completions") else url + "/chat/completions"
-
-
-def speed(name, service=None):
-    """Model and effort preferences, separate from provider credentials."""
-    model = service[1] if service else PRESETS[name][1][0] if PRESETS[name][1] else ""
-    effort = ""
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _KEY) as handle:
-            data = json.loads(winreg.QueryValueEx(handle, "Reasoning."+name)[0])
-        if name == CODEX and data.get("model") in CODEX_MODELS:
-            model = data["model"]
-        if name != CUSTOM:
-            effort = data.get("effort")
-    except (OSError, AttributeError, ValueError, TypeError):
-        pass
-    choices = levels(PRESETS[name][0], model)
-    return model, effort if effort in choices else choices[0]
-
-
-FAST_MODELS = ("gpt-6.2-sol", "gpt-6.3-astra")
-
-
-def fast_enabled(model):
-    if model not in FAST_MODELS:
-        return False
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _KEY) as h:
-            data = json.loads(winreg.QueryValueEx(h, "Reasoning."+CODEX)[0])
-        return data.get("model") == model and data.get("fast") is True
-    except (OSError, ValueError, TypeError, AttributeError):
-        return False
-
-
-def save_speed(name, model, effort, fast=False):
-    if name == CUSTOM:
-        return
-    value = {"effort": effort}
-    if name == CODEX:
-        value["model"] = model
-        value["fast"] = model in FAST_MODELS and fast is True
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _KEY, 0, winreg.KEY_SET_VALUE) as handle:
-        winreg.SetValueEx(handle, "Reasoning."+name, 0, winreg.REG_SZ, json.dumps(value))
-
-
-def load_profile():
-    """Restore only a previously opted-in fixed endpoint. Never re-route missing keys."""
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _KEY) as handle:
-            data = json.loads(winreg.QueryValueEx(handle, "CodeProfile")[0])
-        provider, model = data["provider"], data["model"]
-        if provider not in (DEEPSEEK, QWEN, LOCAL):
-            return None
-        url = PRESETS[provider][0]
-        try:
-            key = "" if provider == LOCAL else crow_vault.read_key(url)
-        except OSError:
-            key = ""
-        return validate_service((url, model, key))
-    except (KeyError, TypeError, OSError, ValueError):
-        return None
-
-
-def store_profile(name, service, remember, forget):
-    active = {}
-    if name in (DEEPSEEK, QWEN, LOCAL) and remember:
-        if name != LOCAL:
-            crow_vault.save_key(service[0], service[2])
-        active = {"provider": name, "model": service[1]}
-    elif name in (DEEPSEEK, QWEN) and forget:
-        crow_vault.delete_key(service[0])
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _KEY, 0, winreg.KEY_SET_VALUE) as handle:
-        winreg.SetValueEx(handle, "CodeProfile", 0, winreg.REG_SZ, json.dumps(active))
-
-
-def list_models(url, key):
-    """Fetch model IDs only, never user code, and do not follow redirects."""
-    import requests
-    url, _, key = validate_service((url, "catalog", key))
-    headers = {"Authorization": "Bearer "+key} if key else {}
-    try:
-        with requests.Session() as session:
-            session.trust_env = False
-            with session.get(url[:-len("chat/completions")]+"models", headers=headers,
-                             allow_redirects=False, timeout=(8, 12), stream=True) as response:
-                if response.status_code in (401, 403):
-                    raise RuntimeError("密钥无效或没有权限，请核对服务与密钥。")
-                if response.status_code == 402:
-                    raise RuntimeError("账户余额不足，请检查服务商账户。")
-                if response.status_code != 200:
-                    raise RuntimeError(f"无法读取模型列表（HTTP {response.status_code}），也可以手填模型名。")
-                raw = bytearray()
-                for chunk in response.iter_content(16384):
-                    raw.extend(chunk)
-                    if len(raw) > 2_000_000:
-                        raise ValueError
-                items = json.loads(raw)["data"]
-                ids = [item["id"] for item in items if isinstance(item, dict)
-                       and isinstance(item.get("id"), str) and item["id"].isprintable()
-                       and 0 < len(item["id"]) <= 160]
-                if not ids:
-                    raise ValueError
-                return list(dict.fromkeys(ids))[:800]
-    except requests.RequestException:
-        raise RuntimeError("无法连接，请检查网络或本地服务是否正在运行。") from None
-    except (KeyError, TypeError, ValueError, RecursionError):
-        raise RuntimeError("未获取到模型列表，请手动填写模型名。") from None
 
 
 class Settings:
@@ -242,7 +101,7 @@ class Settings:
                               min_width=142 if r.dark else self.width-88)
         self.apply.pack_configure(padx=0)
         r.button(bottom, "取消", self.close, "right", plain=True, min_width=76).pack_configure(padx=6)
-        self.choose(identify(r.service))
+        self.choose(profiles.identify(r.service))
         titlebar(win, r.dark, r.bg)
         win.after(100, self.poll)
 
@@ -309,16 +168,17 @@ class Settings:
         return box
 
     def open_keys(self):
+        page = PRESETS[self.name].key_page
+        if not page:
+            return
         try:
-            os.startfile("https://platform.deepseek.com/api_keys")
+            os.startfile(page)
         except OSError:
-            self.message.configure(text="请在浏览器打开 https://platform.deepseek.com/api_keys")
+            self.message.configure(text=f"请在浏览器打开 {page}")
 
     def protect(self, event):
         if event.widget is self.win:
-            u = ct.windll.user32
-            u.GetParent.restype = wt.HWND
-            u.SetWindowDisplayAffinity(wt.HWND(u.GetParent(self.win.winfo_id())), 17)
+            win32.set_capture(win32.get_hwnd(self.win))
 
     def entry(self, name, variable, masked=False):
         r = self.reader
@@ -354,7 +214,7 @@ class Settings:
     def refresh_levels(self, preferred=None):
         if self.name is None:
             return
-        allowed = levels(PRESETS[self.name][0], self.model.get())
+        allowed = levels(PRESETS[self.name].url, self.model.get())
         labels = [LEVELS[level] for level in allowed]
         old = self.strength.get() if not preferred else LEVELS.get(preferred)
         self.allowed = allowed
@@ -362,7 +222,7 @@ class Settings:
         self.strength.set(old if old in labels else labels[0])
         self.describe_effort()
         if self.name == CODEX:
-            self.remember.set(fast_enabled(self.model.get()))
+            self.remember.set(profiles.fast_enabled(self.model.get()))
             if self.model.get() not in FAST_MODELS:
                 self.memory.pack_forget()
             elif self.effort_row.winfo_manager():
@@ -389,13 +249,13 @@ class Settings:
         r = self.reader
         for row in (self.url_row, self.key_row, self.model_row, self.effort_row, self.memory, self.key_link):
             row.pack_forget()
-        default_url, models = PRESETS[name]
-        selected = r.service if identify(r.service) == name else None
-        self.url.set(selected[0] if selected else default_url)
+        preset = PRESETS[name]
+        selected = r.service if profiles.identify(r.service) == name else None
+        self.url.set(selected[0] if selected else preset.url)
         self.saved = False
         self.remember.set(False)
-        current, level = speed(name, selected)
-        if identify(r.service) == name:
+        current, level = profiles.speed(name, selected)
+        if profiles.identify(r.service) == name:
             current, level = r.model_name, r.effort
         hints = {CODEX: "使用本机 Codex CLI 的登录状态",
                  DEEPSEEK: "DeepSeek 官方接口  ·  api.deepseek.com",
@@ -411,17 +271,17 @@ class Settings:
             self.test.pack(side="right", before=self.model_field, padx=(8, 0))
         if name == CUSTOM:
             self.url_row.pack(fill="x", pady=space)
-        self.combo.configure(state="readonly" if name == CODEX else "normal", values=models)
+        self.combo.configure(state="readonly" if name == CODEX else "normal", values=preset.models)
         self.model.set(current)
         self.model_row.pack(fill="x", pady=space)
-        if name == DEEPSEEK:
+        if preset.key_page:
             self.key_link.pack(side="right")
-        if name in (DEEPSEEK, QWEN, CUSTOM):
+        if name in KEY_PROVIDERS or name == CUSTOM:
             secret = ""
             failed = False
             if name != CUSTOM:
                 try:
-                    secret = crow_vault.read_key(default_url)
+                    secret = profiles.remembered_key(name)
                     self.saved = bool(secret)
                 except OSError:
                     failed = True
@@ -436,7 +296,7 @@ class Settings:
             self.memory_label.configure(text="Fast 加速")
             self.memory_hint.configure(text="会消耗更多 Codex 额度")
             self.memory.pack(fill="x", pady=(8, 0))
-        elif name in (DEEPSEEK, QWEN, LOCAL):
+        elif name in REMEMBERABLE:
             self.memory_label.configure(text="记住本机模型" if name == LOCAL else "记住模型和密钥")
             self.memory_hint.configure(text="" if name == LOCAL else "密钥存入 Windows 凭据管理器")
             self.remember.set(self.saved or (name == LOCAL and selected is not None))
@@ -446,14 +306,9 @@ class Settings:
         if name == LOCAL:
             self.combo.focus_set()
 
-    def validate(self, catalog=False):
-        name = self.name
-        url = endpoint(self.url.get()) if name == CUSTOM else PRESETS[name][0]
+    def validate(self, catalog: bool = False) -> profiles.Service:
         model = "catalog" if catalog else self.model.get()
-        key = "" if name == LOCAL else self.key.get()
-        if name in (QWEN, DEEPSEEK) and not key.strip():
-            raise ValueError("请先填写该服务的 API Key。")
-        return validate_service((url, model, key))
+        return profiles.selected_service(self.name, self.url.get(), model, self.key.get())
 
     def check(self):
         try:
@@ -467,7 +322,7 @@ class Settings:
         self.message.configure(text="正在查询服务商的模型列表…")
         def worker():
             try:
-                data = list_models(url, key)
+                data = profiles.list_models(url, key)
             except (RuntimeError, ValueError) as exc:
                 data = str(exc)
             except Exception:
@@ -495,8 +350,8 @@ class Settings:
             service = None if self.name == CODEX else self.validate()
             effort = self.allowed[max(0, self.strength.current())]
             model = self.model.get().strip()
-            store_profile(self.name, service, self.remember.get(), self.saved)
-            save_speed(self.name, model, effort, self.remember.get() if self.name == CODEX else False)
+            profiles.store_profile(self.name, service, self.remember.get(), self.saved)
+            profiles.save_speed(self.name, model, effort, self.remember.get() if self.name == CODEX else False)
         except ValueError as exc:
             self.message.configure(text=str(exc))
             return

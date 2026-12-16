@@ -1,9 +1,8 @@
 from crow_overlay_app.paths import ICON
 """Optional Windows code reader. Run independently of the translation hotkeys."""
-import ctypes as ct
+from crow_overlay_app.platform import win32
 import sys
 import hashlib
-from ctypes import wintypes as wt
 import queue
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,15 +18,12 @@ from crow_overlay_app.ui.controls import Button, Opacity, surface, titlebar
 
 from crow_overlay_app.code_reader.engine import explain
 from crow_overlay_app.code_reader.quick import preview as quick_preview
-from crow_overlay_app.ui import models as crow_models
+from crow_overlay_app.code_reader import profiles
+from crow_overlay_app.config.providers import CUSTOM, KEY_PROVIDERS, LEVELS
+from crow_overlay_app.ui.models import Settings
 from crow_overlay_app.ui.inline import Inline, grab_region
 from crow_overlay_app.ui.hud import Companion
 from crow_overlay_app.ui.theme import THEMES, theme_name, save_theme, palette
-
-U = ct.windll.user32
-K = ct.windll.kernel32
-K.CreateEventW.restype = wt.HANDLE
-U.GetParent.restype = wt.HWND
 
 SAMPLE = """static int read_sensor(int *value) {
     if (value == NULL)
@@ -106,8 +102,8 @@ class Reader:
         self.capture_info = None
         self.frame_id = None
         self.quick_result = None
-        self.service = crow_models.load_profile()
-        self.model_name, self.effort = crow_models.speed(crow_models.identify(self.service), self.service)
+        self.service = profiles.load_profile()
+        self.model_name, self.effort = profiles.speed(profiles.identify(self.service), self.service)
         self.notes_cache = {}
         self.settings = None
         self.events = queue.Queue()
@@ -292,16 +288,16 @@ class Reader:
         if self.settings:
             self.show()
         elif not self.job:
-            crow_models.Settings(self)
+            Settings(self)
 
     def provider(self):
-        name = crow_models.identify(self.service)
-        if name == crow_models.CUSTOM:
+        name = profiles.identify(self.service)
+        if name == CUSTOM:
             return urlsplit(self.service[0]).hostname
         return name
 
     def sync_hud(self):
-        self.hud_enabled = crow_models.hud_enabled(self.service, self.model_name)
+        self.hud_enabled = profiles.hud_enabled(self.service, self.model_name)
         self.hud_button.configure(switch=self.hud_enabled,
                                   fg=self.ink if self.hud_enabled else self.mute)
 
@@ -316,7 +312,7 @@ class Reader:
                 "\n需要先校对时，可点窗口里的「框选代码」。", parent=self.root):
                 return
         try:
-            crow_models.set_hud(self.service, self.model_name, not self.hud_enabled)
+            profiles.set_hud(self.service, self.model_name, not self.hud_enabled)
         except OSError:
             self.status.configure(text="无法保存原位提示偏好。")
             return
@@ -331,8 +327,7 @@ class Reader:
         # Do not let a live translation region re-OCR the code window.
         if event.widget is self.root and self.root.state() != "iconic":
             self.clear_hud()
-            hwnd = wt.HWND(U.GetParent(self.root.winfo_id()))
-            U.SetWindowDisplayAffinity(hwnd, 0x11)
+            win32.set_capture(win32.get_hwnd(self.root))
 
     def button(self, parent, text, callback, side="left", *, icon=None, primary=False,
                tab=False, plain=False, pad=14, min_width=0):
@@ -521,7 +516,7 @@ class Reader:
             self.summary.configure(text=f"点击「生成注释」会将下方代码发送给 {self.provider()}，请先移除敏感信息。")
             self.summary_icon.configure(text="ⓘ")
             self.meta.configure(text=f"{self.source.index('end-1c').split('.')[0]} 行")
-            self.status.configure(text=f"{self.model_name}  ·  思考强度 {crow_models.LEVELS[self.effort]}")
+            self.status.configure(text=f"{self.model_name}  ·  思考强度 {LEVELS[self.effort]}")
             self.action.configure(text="生成注释", icon="spark", bg=self.primary, fg=self.on_primary,
                                   hover=self.pressed)
             self.copy.configure(text="复制源码")
@@ -543,12 +538,12 @@ class Reader:
             self.status.configure(text="正在取消…")
         elif self.viewing:
             self.view(False)
-        elif self.provider() in (crow_models.DEEPSEEK, crow_models.QWEN) and not self.service[2]:
+        elif self.provider() in KEY_PROVIDERS and not self.service[2]:
             self.configure_service()
         elif self.text().strip():
             code = self.text()
             service, effort, model = self.service, self.effort, self.model_name
-            fast = service is None and crow_models.fast_enabled(model)
+            fast = service is None and profiles.fast_enabled(model)
             self.cache_key = hashlib.sha256(repr((code, service, effort, model)).encode()).digest()
             if self.cache_key in self.notes_cache:
                 self.finish(self.notes_cache[self.cache_key])
@@ -728,7 +723,7 @@ class Reader:
     def begin_hud(self):
         area, snapshot, boxes, _ = self.capture_info
         if (not boxes or len(self.text()) > 12000 or self.capture_info[3] > 300
-                or self.provider() in (crow_models.DEEPSEEK, crow_models.QWEN) and not self.service[2]):
+                or self.provider() in KEY_PROVIDERS and not self.service[2]):
             self.show()
             self.status.configure(text="请检查选段长度、识别结果或模型密钥。")
             return
@@ -852,7 +847,7 @@ class Reader:
         self.clear_hud()
         self.root.deiconify()
         self.root.lift()
-        U.SetForegroundWindow(wt.HWND(U.GetParent(self.root.winfo_id())))
+        win32.foreground(win32.get_hwnd(self.root))
         if self.settings:
             self.settings.deiconify()
             self.settings.lift()
@@ -886,19 +881,16 @@ class Reader:
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.attributes("-alpha", .19 if auto else .35)
-        x, y, w, h = [U.GetSystemMetrics(i) for i in range(76, 80)]
+        x, y, w, h = win32.virtual_screen()
         pad = tk.Canvas(win, bg="#102043", cursor="crosshair", highlightthickness=0)
         pad.pack(fill="both", expand=True)
         win.geometry(f"{w}x{h}+0+0")
         win.deiconify()
         win.update_idletasks()
-        hwnd = wt.HWND(U.GetParent(win.winfo_id()))
-        style = U.GetWindowLongW(hwnd, -20)
-        U.SetWindowLongW(hwnd, -20, style & ~(0x20 | 0x08000000))
-        U.SetWindowPos(hwnd, wt.HWND(-1), x, y, w, h, 0x40)
-        U.SetForegroundWindow(hwnd)
-        U.SetWindowDisplayAffinity(hwnd, 0x11)
-        pad.create_text(U.GetSystemMetrics(0)//2-x, 47-y, fill="white",
+        hwnd = win32.get_hwnd(win)
+        win32.activate_picker(hwnd, x, y, w, h)
+        win32.set_capture(hwnd)
+        pad.create_text(win32.primary_width()//2-x, 47-y, fill="white",
                         text=(f"松手发送给 {self.provider()}    ·    右键取消" if auto else "框选代码    ·    右键取消"),
                         font=("Microsoft YaHei UI", -20, "bold"))
         self.anchor = None
@@ -950,7 +942,7 @@ class Reader:
                 self.end_selection(background=True)
                 return
             if crow_shortcut.picker_obscured(hwnd):
-                U.SetWindowPos(hwnd, wt.HWND(-1), 0, 0, 0, 0, 0x13)
+                win32.raise_window(hwnd)
             win.after(30, guard)
         win.after(16, guard)
 
@@ -1052,13 +1044,13 @@ class Reader:
         if time.monotonic() - self.last_theme_check > 1.1 and self.root.state() != "withdrawn":
             self.last_theme_check = time.monotonic()
             self.switch_theme(theme_name())
-        if self.capture_event and K.WaitForSingleObject(self.capture_event, 0) == 0:
+        if self.capture_event and win32.signalled(self.capture_event):
             self.request_capture(crow_shortcut.captures.current())
         # A second Alt+C toggles the picker off. A translation supersedes it
         # even if the reader is waiting for OCR or the model.
         self.check_capture()
         self.sync_key()
-        if self.event and K.WaitForSingleObject(self.event, 0) == 0 and not self.selection:
+        if self.event and win32.signalled(self.event) and not self.selection:
             self.show()
         if self.job:
             self.show_progress()
@@ -1103,30 +1095,27 @@ class Reader:
 
 
 def main():
-    U.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
+    win32.enable_dpi_awareness()
     capture = "--capture" in sys.argv
     if capture:
         supplied = next((s for s in sys.argv if s.startswith("--ticket=")), None)
         ticket = int(supplied.split("=", 1)[1]) if supplied else crow_shortcut.captures.request(True)
         if ticket != crow_shortcut.captures.current():
             return
-    request = wt.HANDLE(K.CreateEventW(None, False, capture, r"Local\CrowCodeReaderCapture"))
-    event = K.CreateEventW(None, False, False, r"Local\CrowCodeReaderShow")
-    existing = K.GetLastError() == 183
-    if event:
-        event = wt.HANDLE(event)
+    request, _ = win32.create_event(r"Local\CrowCodeReaderCapture", capture)
+    event, existing = win32.create_event(r"Local\CrowCodeReaderShow")
     if existing and event:
-        K.SetEvent(request if capture else event)
+        win32.signal(request if capture else event)
         return
     root = tk.Tk()
     if capture:
         root.withdraw()
-        K.SetEvent(request)
+        win32.signal(request)
     Reader(root, event, request)
     root.mainloop()
     for handle in (event, request):
         if handle:
-            K.CloseHandle(handle)
+            win32.close_handle(handle)
 
 
 if __name__ == "__main__":

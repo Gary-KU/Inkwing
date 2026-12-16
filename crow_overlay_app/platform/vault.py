@@ -2,6 +2,7 @@
 
 import ctypes as ct
 from ctypes import wintypes as wt
+from functools import cache
 from hashlib import sha256
 
 _GENERIC = 1
@@ -26,20 +27,22 @@ class _Credential(ct.Structure):
     ]
 
 
-_advapi = ct.WinDLL("advapi32", use_last_error=True)
 _PCredential = ct.POINTER(_Credential)
-_read = _advapi.CredReadW
-_read.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ct.POINTER(_PCredential)]
-_read.restype = wt.BOOL
-_write = _advapi.CredWriteW
-_write.argtypes = [_PCredential, wt.DWORD]
-_write.restype = wt.BOOL
-_delete = _advapi.CredDeleteW
-_delete.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD]
-_delete.restype = wt.BOOL
-_free = _advapi.CredFree
-_free.argtypes = [ct.c_void_p]
-_free.restype = None
+
+
+@cache
+def _api() -> ct.WinDLL:
+    """Bind Credential Manager on first use, never on module import."""
+    api = ct.WinDLL("advapi32", use_last_error=True)
+    api.CredReadW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ct.POINTER(_PCredential)]
+    api.CredReadW.restype = wt.BOOL
+    api.CredWriteW.argtypes = [_PCredential, wt.DWORD]
+    api.CredWriteW.restype = wt.BOOL
+    api.CredDeleteW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD]
+    api.CredDeleteW.restype = wt.BOOL
+    api.CredFree.argtypes = [ct.c_void_p]
+    api.CredFree.restype = None
+    return api
 
 
 def _target(url: str) -> str:
@@ -50,8 +53,9 @@ def _target(url: str) -> str:
 def read_key(url: str) -> str:
     if not url:
         return ""
+    api = _api()
     result = _PCredential()
-    if not _read(_target(url), _GENERIC, 0, ct.byref(result)):
+    if not api.CredReadW(_target(url), _GENERIC, 0, ct.byref(result)):
         error = ct.get_last_error()
         if error == _NOT_FOUND:
             return ""
@@ -68,27 +72,28 @@ def read_key(url: str) -> str:
         finally:
             ct.memset(data, 0, size)
     finally:
-        _free(result)
+        api.CredFree(result)
 
 
 def save_key(url: str, key: str) -> None:
     """Call only after the user explicitly opts in to remembering this key."""
     if not url or not key:
         raise ValueError("请填写 API 地址和密钥。")
-    item = _Credential(Type=_GENERIC, TargetName=_target(url),
-                       Persist=_LOCAL_MACHINE, UserName="Crow Overlay")
+    item = _Credential(
+        Type=_GENERIC, TargetName=_target(url), Persist=_LOCAL_MACHINE, UserName="Crow Overlay"
+    )
     buffer = ct.create_unicode_buffer(key)
     try:
         item.CredentialBlob = ct.addressof(buffer)
         item.CredentialBlobSize = ct.sizeof(buffer) - ct.sizeof(ct.c_wchar)
-        if not _write(ct.byref(item), 0):
+        if not _api().CredWriteW(ct.byref(item), 0):
             raise ct.WinError(ct.get_last_error())
     finally:
         ct.memset(ct.addressof(buffer), 0, ct.sizeof(buffer))
 
 
 def delete_key(url: str) -> None:
-    if url and not _delete(_target(url), _GENERIC, 0):
+    if url and not _api().CredDeleteW(_target(url), _GENERIC, 0):
         error = ct.get_last_error()
         if error != _NOT_FOUND:
             raise ct.WinError(error)

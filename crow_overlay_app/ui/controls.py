@@ -1,19 +1,11 @@
 """Small, keyboard-accessible controls for the Windows code reader."""
-import ctypes as ct
+from crow_overlay_app.platform import win32
 import tkinter as tk
 from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 
-def titlebar(window, dark, color):
-    window.update_idletasks()
-    user = ct.windll.user32
-    user.GetParent.restype = ct.c_void_p
-    handle = ct.c_void_p(user.GetParent(window.winfo_id()))
-    rgb = int.from_bytes(bytes.fromhex(color[1:]), "little")
-    for prop, val in ((20, int(dark)), (33, 2), (35, rgb)):
-        data = ct.c_int(val)
-        ct.windll.dwmapi.DwmSetWindowAttribute(handle, prop, ct.byref(data), 4)
+titlebar = win32.titlebar
 
 
 @lru_cache(maxsize=14)

@@ -1,39 +1,27 @@
 """A small non-activating companion to the click-through line annotations."""
-import ctypes as ct
-from ctypes import wintypes as wt
+from crow_overlay_app.platform import win32
 import tkinter as tk
 
 from crow_overlay_app.ui.controls import Button
 
-user = ct.windll.user32
-gdi = ct.windll.gdi32
-user.MonitorFromRect.restype = user.GetParent.restype = wt.HANDLE
-gdi.CreateRoundRectRgn.restype = wt.HANDLE
-
-
-class _Monitor(ct.Structure):
-    _fields_ = [("size", wt.DWORD), ("screen", wt.RECT), ("work", wt.RECT), ("flags", wt.DWORD)]
-
 
 def position(area, width, height):
     x, y, right, bottom = area
-    info = _Monitor()
-    info.size = ct.sizeof(info)
-    monitor = wt.HANDLE(user.MonitorFromRect(ct.byref(wt.RECT(*area)), 2))
-    if not user.GetMonitorInfoW(monitor, ct.byref(info)):
+    work = win32.monitor_work_area(area)
+    if work is None:
         return x, bottom + 8
-    w = info.work
-    left = max(w.left + 8, min(x, w.right - width - 8))
-    if bottom + height + 16 <= w.bottom:
+    l, t, r, b = work
+    left = max(l + 8, min(x, r - width - 8))
+    if bottom + height + 16 <= b:
         return left, bottom + 8
-    if y - height - 16 >= w.top:
+    if y - height - 16 >= t:
         return left, y - height - 8
-    top = max(w.top + 8, min(y, w.bottom - height - 8))
-    if right + width + 16 <= w.right:
+    top = max(t + 8, min(y, b - height - 8))
+    if right + width + 16 <= r:
         return right + 8, top
-    if x - width - 16 >= w.left:
+    if x - width - 16 >= l:
         return x - width - 8, top
-    return w.right - width - 8, w.bottom - height - 8
+    return r - width - 8, b - height - 8
 
 
 class Companion:
@@ -73,11 +61,9 @@ class Companion:
         win.bind("<Button-3>", lambda e: r.dismiss_hud())
         win.protocol("WM_DELETE_WINDOW", r.dismiss_hud)
         win.update_idletasks()
-        self.handle = wt.HWND(user.GetParent(win.winfo_id()))
-        # Tool window, never take keyboard focus from the source editor.
-        style = user.GetWindowLongW(self.handle, -20)
-        user.SetWindowLongW(self.handle, -20, style | 0x08000080)
-        user.SetWindowDisplayAffinity(self.handle, 0x11)
+        self.handle = win32.get_hwnd(win)
+        win32.make_tool_window(self.handle)
+        win32.set_capture(self.handle)
 
     def display(self, area, title, detail=""):
         if self.last == (area, title, detail):
@@ -99,10 +85,8 @@ class Companion:
         win.update_idletasks()
         win.deiconify()
         hwnd = self.handle
-        shape = wt.HANDLE(gdi.CreateRoundRectRgn(0, 0, width + 1, height + 1, 26, 26))
-        if shape and not user.SetWindowRgn(hwnd, shape, True):
-            gdi.DeleteObject(shape)
-        if not user.SetWindowPos(hwnd, wt.HWND(-1), x, y, width, height, 0x50):
+        win32.round_region(hwnd, width, height, 26)
+        if not win32.place(hwnd, x, y, width, height):
             raise OSError("Unable to place the annotation companion")
-        user.SetWindowDisplayAffinity(hwnd, 0x11)
+        win32.set_capture(hwnd)
         self.last = area, title, detail

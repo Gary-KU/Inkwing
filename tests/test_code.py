@@ -8,7 +8,8 @@ from unittest.mock import MagicMock, patch
 from PIL import Image, ImageDraw, ImageFont
 
 from crow_overlay_app.code_reader import engine as engine
-from crow_overlay_app.ui import models as models
+from crow_overlay_app.code_reader import profiles as models
+from crow_overlay_app.config import settings
 from crow_overlay_app.code_reader.quick import preview as local_preview
 from crow_overlay_app.code_reader.engine import _parse, explain, validate_service
 from crow_overlay_app.ocr.code import recognize_layout
@@ -48,7 +49,7 @@ class ModelTests(unittest.TestCase):
                 self.assertLess(hits[0][3],hits[2][1])
                 self.assertLess(hits[-1][3],image.height)
 
-    @patch.object(models, "winreg")
+    @patch.object(settings, "winreg")
     def test_fast_is_opt_in_and_model_specific(self, registry):
         registry.QueryValueEx.return_value = ('{"model":"gpt-6.2-sol","effort":"low"}', 1)
         self.assertFalse(models.fast_enabled("gpt-6.2-sol"))
@@ -58,7 +59,7 @@ class ModelTests(unittest.TestCase):
         self.assertFalse(models.fast_enabled("gpt-6.3-astra"))
         self.assertFalse(models.fast_enabled("CLI 默认"))
 
-    @patch.object(models, "winreg")
+    @patch.object(settings, "winreg")
     def test_default_speed_and_saved_choice(self, registry):
         registry.QueryValueEx.side_effect = FileNotFoundError()
         self.assertEqual(models.speed(models.CODEX), ("gpt-6.2-sol", "low"))
@@ -71,7 +72,7 @@ class ModelTests(unittest.TestCase):
         registry.QueryValueEx.return_value = ('{"model":"old","effort":"unsupported"}', 1)
         self.assertEqual(models.speed(models.CODEX), ("gpt-6.2-sol", "low"))
 
-    @patch.object(models, "winreg")
+    @patch.object(settings, "winreg")
     def test_inline_opt_in_is_bound_to_endpoint_and_model(self, registry):
         service = (engine.DEEP_URL, "deepseek-flash", "fake")
         models.set_hud(service, service[1], True)

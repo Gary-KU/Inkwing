@@ -3,9 +3,12 @@ import unittest
 from unittest.mock import patch
 from PIL import Image, ImageDraw
 
+from crow_overlay_app.config import settings
 from crow_overlay_app.ui import projection as pr
+
+
 class ProjectionTests(unittest.TestCase):
-    @patch.object(pr, "winreg")
+    @patch.object(settings, "winreg")
     def test_capture_preference_is_opt_in(self, registry):
         registry.QueryValueEx.side_effect = FileNotFoundError
         self.assertFalse(pr.capture_enabled())
@@ -114,7 +117,7 @@ class ProjectionTests(unittest.TestCase):
         im = Image.new("RGB", (80, 22), "black")
         self.assertEqual(pr.render(im, [((3, 4, 46, 16), "汉字" * 1200)]), (None, None, None))
 
-    @patch.object(pr, "winreg")
+    @patch.object(settings, "winreg")
     def test_saved_mode(self, registry):
         registry.QueryValueEx.return_value = ("bad value", 1)
         self.assertEqual(pr.preferred(), pr.REPLACE)

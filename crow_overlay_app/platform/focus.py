@@ -1,53 +1,41 @@
 """Session controls for the translation HUD. Windows only."""
 import ctypes as ct
 from ctypes import wintypes as wt
+from crow_overlay_app.platform import win32
 import threading
 import time
-import winreg
 
-_PREFS = r"Software\CrowOverlay"
-LOCK = "LockTranslationScroll"
-IMMERSIVE = "ImmersiveReplace"
+from crow_overlay_app.config import settings
 
-
-def preference(name):
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PREFS) as key:
-            value, kind = winreg.QueryValueEx(key, name)
-            return kind != winreg.REG_DWORD or value != 0
-    except OSError:
-        return True
+LOCK = settings.LOCK_SCROLL
+IMMERSIVE = settings.IMMERSIVE
 
 
-def save(name, enabled):
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _PREFS, 0, winreg.KEY_SET_VALUE) as key:
-        winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, int(enabled))
+def preference(name: str) -> bool:
+    return settings.read_flag(name)
 
 
-_user = ct.WinDLL("user32", use_last_error=True)
-_kernel = ct.WinDLL("kernel32", use_last_error=True)
+def save(name: str, enabled: bool) -> None:
+    settings.write_flag(name, enabled)
+
+
 _CALLBACK = ct.WINFUNCTYPE(ct.c_ssize_t, ct.c_int, wt.WPARAM, wt.LPARAM)
 _WHEELS = (0x020a, 0x020e)  # WM_MOUSEWHEEL and WM_MOUSEHWHEEL
 
 
-def _bind(fn, result, *args):
-    fn.argtypes, fn.restype = args, result
-    return fn
-
-
-_window_at = _bind(_user.WindowFromPoint, wt.HWND, wt.POINT)
-_root = _bind(_user.GetAncestor, wt.HWND, wt.HWND, wt.UINT)
-_get_module = _bind(_kernel.GetModuleHandleW, wt.HMODULE, wt.LPCWSTR)
-_hook = _bind(_user.SetWindowsHookExW, wt.HANDLE, ct.c_int, _CALLBACK, wt.HMODULE, wt.DWORD)
-_unhook = _bind(_user.UnhookWindowsHookEx, wt.BOOL, wt.HANDLE)
-_next = _bind(_user.CallNextHookEx, ct.c_ssize_t, wt.HANDLE, ct.c_int, wt.WPARAM, wt.LPARAM)
-_get = _bind(_user.GetMessageW, ct.c_int, ct.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT)
-_post = _bind(_user.PostThreadMessageW, wt.BOOL, wt.DWORD, wt.UINT, wt.WPARAM, wt.LPARAM)
-_peek = _bind(_user.PeekMessageW, wt.BOOL, ct.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT)
+_window_at = win32.window_from_point
+_root = win32.user_api("GetAncestor", wt.HWND, wt.HWND, wt.UINT)
+_get_module = win32.kernel_api("GetModuleHandleW", wt.HMODULE, wt.LPCWSTR)
+_hook = win32.user_api("SetWindowsHookExW", wt.HANDLE, ct.c_int, _CALLBACK, wt.HMODULE, wt.DWORD)
+_unhook = win32.user_api("UnhookWindowsHookEx", wt.BOOL, wt.HANDLE)
+_next = win32.user_api("CallNextHookEx", ct.c_ssize_t, wt.HANDLE, ct.c_int, wt.WPARAM, wt.LPARAM)
+_get = win32.user_api("GetMessageW", ct.c_int, ct.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT)
+_post = win32.user_api("PostThreadMessageW", wt.BOOL, wt.DWORD, wt.UINT, wt.WPARAM, wt.LPARAM)
+_peek = win32.user_api("PeekMessageW", wt.BOOL, ct.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT)
 
 
 def window_at(point):
-    return _root(_window_at(point), 2)  # GA_ROOT includes the application's child controls.
+    return _root(_window_at(point), win32.GA_ROOT)  # GA_ROOT includes the application's child controls.
 
 
 class WheelLock:
@@ -73,7 +61,7 @@ class WheelLock:
             self.active = False
             thread, self.thread = self.thread, None
             if thread and thread.is_alive():
-                _post(thread.native_id, 0x12, 0, 0)
+                _post(thread.native_id, win32.WM_QUIT, 0, 0)
                 thread.join(.1)
             return True
         if self.active or not self.source:
@@ -105,7 +93,7 @@ class WheelLock:
                     pass
             return _next(None, code, message, data)
 
-        handle = _hook(14, filter_wheel, _get_module(None), 0)  # WH_MOUSE_LL
+        handle = _hook(win32.WH_MOUSE_LL, filter_wheel, _get_module(None), 0)  # WH_MOUSE_LL
         try:
             if self.thread is thread:
                 self.active = bool(handle)
