@@ -3,7 +3,7 @@ from functools import lru_cache
 from statistics import median
 import winreg
 
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps, ImageChops
 
 REPLACE = "原位替换"
 DUAL = "双语对照"
@@ -225,12 +225,277 @@ def focus_panel(im, source, translation, available, *, separate=False, waiting=F
     return result,dark
 
 
-def render(im,blocks):
-    """Return a replacement layer and a bilingual layer, or a readable fallback."""
+def _distance(a, b):
+    # Luminance alone misses e.g. a thin red icon on a neutral button.
+    r, g, b = ImageChops.difference(a, b).split()
+    return ImageChops.lighter(r, ImageChops.lighter(g, b))
+
+
+def _surface(src):
+    """Interpolate the clean top and bottom borders, including diagonal gradients."""
+    w, h = src.size
+    top = src.crop((0, 0, w, 1))
+    bottom = src.crop((0, h-1, w, h))
+    # A busy edge can be a neighbouring widget, a divider or a photograph.
+    # Do not propagate it across the old text.
+    edges = (top, bottom, src.crop((0, 0, 1, h)), src.crop((w-1, 0, w, h)))
+    for edge in edges:
+        n = max(edge.size)
+        if n > 1:
+            row = edge if edge.height == 1 else edge.transpose(Image.Transpose.TRANSPOSE)
+            if _distance(row.crop((0, 0, n-1, 1)), row.crop((1, 0, n, 1))).getextrema()[1] > 12:
+                return None
+    ramp = Image.new("L", (1, h))
+    ramp.putdata([round(255*i/(h-1)) for i in range(h)])
+    return Image.composite(bottom.resize(src.size), top.resize(src.size), ramp.resize(src.size))
+
+
+def _source_ink(src, delta, bg, fallback):
+    """Prefer solid source strokes to antialiased fringes, retaining their hue."""
+    hist = delta.histogram()
+    pixels = sum(hist[6:])
+    if not pixels:
+        return fallback
+    limit = max(1, pixels//6)
+    count = 0
+    for threshold in range(255, 5, -1):
+        count += hist[threshold]
+        if count >= limit:
+            break
+    mask = delta.point([0]*threshold + [255]*(256-threshold))
+    channels = src.histogram(mask=mask)
+    color = []
+    for offset in (0, 256, 512):
+        left = count//2
+        for i, amount in enumerate(channels[offset:offset+256]):
+            left -= amount
+            if left < 0:
+                color.append(i)
+                break
+    def luminance(rgb):
+        return sum(c*k for c,k in zip(rgb, (.299,.587,.114)))
+    paper, ink = luminance(bg), luminance(color)
+    if abs(paper-ink) < 76:
+        target = 0 if paper >= 128 else 255
+        ratio = min(1, (76 - (ink-paper if target else paper-ink)) / max(1,abs(target-ink)))
+        color = [round(c + (target-c)*ratio) for c in color]
+    return tuple(color)
+
+
+@lru_cache(36)
+def _bold_face(size):
+    return ImageFont.truetype("msyhbd.ttc", size)
+
+
+def _replacement_face(delta):
+    # Area relative to contour length estimates stroke width without being
+    # biased by a line's length or the spaces between words.
+    limit = max(8, round(delta.getextrema()[1] * .48))
+    mask = delta.point([0]*limit + [255]*(256-limit))
+    box = mask.getbbox()
+    if not box or box[2]-box[0] < 15:
+        return face
+    area = mask.histogram()[255]
+    contour = sum(ImageChops.difference(mask,ImageChops.offset(mask,x,y)).histogram()[255]
+                  for x,y in ((1,0),(0,1)))
+    if contour and 2*area/contour > max(1.32,(box[3]-box[1])*.135):
+        return _bold_face
+    return face
+
+
+def _replacement(layer, im, rect, text, rects, typical):
+    """Change only the old and new glyph pixels, never an opaque line rectangle."""
+    a,b,c,e = rect
+    width,height = c-a,e-b
+    if height < 11 or width < 6 or len(text)>2000:
+        return False
+    src = im.crop(rect).convert("RGB")
+    background = _surface(src)
+    if background is None:
+        return False
+    delta = _distance(src, background)
+    hist = delta.histogram()
+    # Smooth gradients should match behind letters. If little clean background
+    # remains, reject texture rather than painting a strip through the picture.
+    if sum(hist[:6]) < width*height*.32 and sum(hist[6:32]) > width*height*.15:
+        return False
+    bg, fallback, _ = colors(im, rect)
+    color = _source_ink(src, delta, bg, fallback)
+    font = _replacement_face(delta)
+    target = typical if abs(height-typical)<=min(5,typical*.22) else height
+    maximum = min(42, max(12, target-3))
+    # Only borrow a short, verified run of truly empty pixels. A faint border
+    # or an OCR-missed icon must stop expansion even on a similar background.
+    right = c
+    if font(maximum).getlength(text) > width-3 and c < im.width:
+        end = min([im.width, c+min(96,width//2)] +
+                  [x-2 for x,y,r,d in rects if x>=c and y<e and d>b])
+        if end > c:
+            extra = im.crop((c,b,end,e)).convert("RGB")
+            edge = src.crop((width-1,0,width,height)).resize(extra.size)
+            diff = _distance(extra,edge).point([0]*5+[255]*251)
+            obstruction = diff.getbbox()
+            right += max(0,obstruction[0]-3) if obstruction else end-c
+    # Keep the same baseline for short and tall glyphs and a stable em size
+    # across neighbouring lines. Prefer a readable fallback to miniature type.
+    for size in range(maximum, max(12,round(maximum*.85))-1, -1):
+        f = font(size)
+        l,t,r,d = f.getbbox(text)
+        if r-l <= right-a-3 and d-t <= height:
+            break
+    else:
+        return False
+    _,top,_,bottom = f.getbbox("国")
+    y = max(-t,min(height-d,round((height-top-bottom)/2)))
+    patch = im.crop((a,b,right,e)).convert("RGB")
+    clean = delta.point([0]*4+[255]*252)
+    patch.paste(background,(0,0),clean)
+    changed = Image.new("L",patch.size)
+    changed.paste(clean)
+    glyphs = Image.new("L",patch.size)
+    ImageDraw.Draw(glyphs).text((2-l,y),text,font=f,fill=255)
+    patch.paste(color,(0,0,*patch.size),glyphs)
+    changed = ImageChops.lighter(changed,glyphs.point([0]+[255]*255))
+    layer.paste(patch,(a,b),changed)
+    return True
+
+
+def _prose_lines(text, font, width):
+    # CJK glyphs are full-em in YaHei. Avoid repeated full-string FreeType
+    # measurements for each binary search on each line of a long paragraph.
+    widths = {}
+    for part in text.splitlines():
+        start = 0
+        while start < len(part):
+            used = end = space = 0
+            for ch in part[start:]:
+                if ch not in widths:
+                    widths[ch] = font.size if "\u4e00" <= ch <= "\u9fff" else font.getlength(ch)
+                if used + widths[ch] > width and end:
+                    break
+                used += widths[ch]
+                end += 1
+                if ch.isspace():
+                    space = end
+            until = start+end
+            if until < len(part) and end>1:
+                if part[until] in "，。；：、！？）】”":
+                    until -= 1
+                elif space>end//2 and part[until].isascii() and part[until].isalnum():
+                    until = start+space
+            line = part[start:until].strip()
+            if line:
+                yield line
+            start = until
+
+
+def _layout_prose(text, width, height, typical):
+    """Choose a legible size, then paginate instead of shrinking indefinitely."""
+    # Keep Chinese prose close to the original x-height, with room for strokes.
+    minimum = min(12,max(9,min(height,width)-1))
+    maximum = max(minimum,min(20,round(typical*1.35),height-1,width-1))
+    for size in range(maximum,minimum-1,-1):
+        font = face(size)
+        step = size + max(2,round(size*.19))
+        lines = list(_prose_lines(text,font,width))
+        rows = max(1,(height+step-size)//step)
+        if len(lines) <= rows:
+            break
+    return font, step, rows, lines
+
+
+def _write_page(image, spec, page):
+    (x,y,r,b),ink,f,step,n,lines = spec
+    start = min(page,(len(lines)-1)//n)*n
+    d = ImageDraw.Draw(image)
+    visible = lines[start:start+n]
+    margin = min(3,max(0,(b-y-f.size-(len(visible)-1)*step)//2))
+    for i,s in enumerate(visible):
+        l,t,right,bottom = f.getbbox(s)
+        top = y + margin + i*step
+        baseline = min(b-bottom,max(y-t,top+(f.size-t-bottom)//2))
+        d.text((x-l,baseline),s,font=f,fill=ink)
+
+
+class InlinePages:
+    """Retain one full-size overlay, even when the selection spans many pages."""
+    def __init__(self, im, blocks, source):
+        w,h = im.size
+        self.image = Image.new("RGB",im.size,KEY)
+        self.overflow = []
+        self.count = 1
+        self.index = 0
+        typical = max(1,median(b-y for (x,y,r,b),s in source))
+        rects = [(max(0,x-2), max(0,y-2), min(w,r+2), min(h,b+2))
+                 for (x,y,r,b),_ in blocks]
+        originals = {rect for rect,_ in source}
+        for rect,(box,text) in zip(rects,blocks):
+            if not text.strip():
+                continue
+            x,y,r,b = rect
+            if x>=r or y>=b:
+                continue
+            if box in originals and _replacement(self.image,im,rect,text,rects,typical+4):
+                continue
+            # A paragraph's external border is much cleaner than the 1–2 px
+            # gaps between typeset lines. Rebuild only this block, not its neighbours.
+            if len(blocks)==1 and (r-x<16 or b-y<11):
+                x,y,r,b = rect = (0,0,w,h)
+            sample = im.crop(rect).convert("RGB")
+            bg,ink,_ = colors(im,rect)
+            clean = _surface(sample) if sample.height>1 else None
+            if clean is None:
+                clean = Image.new("RGB",sample.size,bg)
+            inset = 2 if r-x>=28 else 0
+            f,step,rows,lines = _layout_prose(text,r-x-2*inset,b-y,typical)
+            if not lines:
+                continue
+            spec = ((x+inset,y,r-inset,b),ink,f,step,rows,lines)
+            self.image.paste(clean,(x,y))
+            _write_page(self.image,spec,0)
+            if len(lines)>rows:
+                self.overflow.append((rect,clean,spec))
+                self.count = max(self.count,(len(lines)+rows-1)//rows)
+
+    def turn(self, delta):
+        index = min(self.count-1,max(0,self.index+delta))
+        if index == self.index:
+            return False
+        self.index = index
+        for (x,y,r,b),clean,spec in self.overflow:
+            self.image.paste(clean,(x,y))
+            _write_page(self.image,spec,index)
+        return True
+
+
+PAGER_WIDTH = 102
+
+
+def with_pager(toolbar_image, pages, dark):
+    """The additional controls occupy their own hit area left of the mode switch."""
+    bg,line,ink,off = (("#20242b","#48505b","#a1f3d8","#727c88") if dark else
+                       ("#fafbfd","#cbd4dc","#08664e","#91a0ad"))
+    result = Image.new("RGBA",(PAGER_WIDTH+WIDTH,HEIGHT))
+    result.paste(toolbar_image,(PAGER_WIDTH,0))
+    d = ImageDraw.Draw(result)
+    d.rounded_rectangle((0,0,PAGER_WIDTH-7,HEIGHT-1),15,fill=bg,outline=line)
+    d.text((48,19),f"{pages.index+1}/{pages.count}",anchor="mm",font=face(12),fill=ink)
+    for x,dx,on in ((15,-1,pages.index>0),(81,1,pages.index+1<pages.count)):
+        d.line([(x-2*dx,15),(x+2*dx,20),(x-2*dx,25)],width=2,fill=ink if on else off)
+    return result
+
+
+def render(im,blocks,source=None):
+    """Use logical paragraphs when OCR coordinates are available."""
+    if source and blocks:
+        # Dual mode composes its own panel on demand. Avoid drawing two
+        # unused alternatives, including the old strip's repeated font fits.
+        pages = InlinePages(im,blocks,source)
+        return pages.image, None, None, pages
     w,h=im.size
     replace=Image.new("RGB",(w,h),KEY)
     dual=Image.new("RGB",(w,h),KEY)
-    dr,dd=ImageDraw.Draw(replace),ImageDraw.Draw(dual)
+    dd=ImageDraw.Draw(dual)
     rects=[(max(0,a-2),max(0,b-2),min(w,c+2),min(h,e+2)) for (a,b,c,e),_ in blocks]
     good=parallel=bool(blocks)
     occupied=rects.copy()
@@ -238,26 +503,9 @@ def render(im,blocks):
     for (a,b,c,e),(_,text) in zip(rects,blocks):
         if a>=c or b>=e or not text.strip():
             return None,None,None
-        bg,ink,accent=colors(im,(a,b,c,e))
         height=typical if abs(e-b-typical)<=5 else e-b
-        maximum=min(38,max(13,height-2))
-        width=c-a
-        # A longer translation may borrow blank pixels, never another label.
-        if c<w and face(maximum).getlength(text)>width-2:
-            end=min([w,c+320]+[xx-2 for xx,yy,rr,bb in occupied if xx>=c and yy<e and bb>b])
-            if end>c:
-                sample=im.crop((c,b,end,e)).convert("RGB")
-                import PIL.ImageChops as chops
-                diff=chops.difference(sample,Image.new("RGB",sample.size,bg))
-                columns=diff.convert("L").point(lambda n:255 if n>20 else 0).getprojection()[0]
-                width+=max(0,next((i for i,v in enumerate(columns) if v),end-c)-2)
-        layout=fit(text,width-2,e-b,maximum)
-        if not layout:
+        if good and not _replacement(replace,im,(a,b,c,e),text,rects,typical):
             good=False
-        else:
-            right=max(c,a+2+max(r-l for l,_,r,_ in layout[2]))
-            dr.rectangle((a,b,right-1,e-1),fill=bg)
-            paint(dr,a+1,b+(e-b-layout[-1])//2,layout,ink)
         # Use the line gap only when the pixels there are genuinely empty.
         layout=fit(text,min(w-a-4,max(c-a,160)),22,min(18,max(12,height-3)))
         if not layout:

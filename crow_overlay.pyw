@@ -75,6 +75,10 @@ def read(im):
 
 import crow_projection as pr
 import crow_layout as geo
+import crow_focus as focus
+import crow_paragraph as paragraph
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import crow_translate as tr
 translator=tr.Translator()
 engine=tr.load_engine()
@@ -157,12 +161,32 @@ outline.pack(fill='both',expand=True)
 adjusting=None
 focus_dark=None
 allow_shade=True
+scroll_lock=focus.WheelLock()
+scroll_enabled=focus.preference(focus.LOCK)
+immersive=focus.preference(focus.IMMERSIVE)
+bar_fade=focus.Fade(bar)
+overlay_fade=focus.Fade(overlay)
+autohide=focus.AutoHide()
+
+def bar_opacity():
+ return .965 if appearance==THEMES[0] else .99
+
+def reset_bar():
+ autohide.reset()
+ if bar_fade.target!=bar_opacity() or bar_fade.job is not None:
+  bar_fade.set(bar_opacity())
+
+def replacing():
+ return bool(compact and viewmode==pr.REPLACE and answer and layers and
+             layers[0] is not None and overlay.winfo_ismapped())
 
 def hide_layer():
  global focus_dark
  focus_dark=None
  veil.withdraw();rim.withdraw()
  overlay.withdraw()
+ if overlay_fade.target!=1 or overlay_fade.job is not None:overlay_fade.set(1.)
+ reset_bar()
 
 def shade(area,dark,opening=None):
  a,b,r,d=area
@@ -254,8 +278,19 @@ bw=554;bh=62;gap=9
 # Pixel edges shared by drawing, hover and click dispatch.
 home_tools=(('bird',65),('single',174),('live',319),('code',427),('history',469),('menu',509),('close',bw))
 run_tools=(('bird',60),('lang',196),('swap',239),('retry',310),('pin',367),('code',427),*home_tools[-3:])
+def page_controls():
+ if compact and viewmode==pr.REPLACE and answer and layers and len(layers)>3 and layers[3].count>1:
+  return layers[3]
+
+def result_width():
+ return pr.WIDTH+(pr.PAGER_WIDTH if page_controls() else 0)
+
 def tool_at(x):
- if compact:return next((tool for tool,right in pr.TOOLS if 0<=x<right),"")
+ if compact:
+  if page_controls():
+   if 0<=x<pr.PAGER_WIDTH-6:return 'prev' if x<pr.PAGER_WIDTH//2 else 'next'
+   x-=pr.PAGER_WIDTH
+  return next((tool for tool,right in pr.TOOLS if 0<=x<right),"")
  if not 0<=x<bw:return ''
  if phase=='pick':return 'close' if x>=509 else ''
  return next(tool for tool,right in (home_tools if phase=='idle' else run_tools) if x<right)
@@ -318,8 +353,8 @@ def shift(x,y):
  dragging[5]=True
  pinned=left+dx,top+dy
  visible=card.winfo_ismapped()
- w=actual(card)[2]-actual(card)[0] if visible else pr.WIDTH if compact else bw
- bar_w,bar_h=(pr.WIDTH,pr.HEIGHT) if compact else (bw,bh)
+ bar_w,bar_h=(result_width(),pr.HEIGHT) if compact else (bw,bh)
+ w=actual(card)[2]-actual(card)[0] if visible else bar_w
  h=actual(card)[3]-actual(card)[1]+bar_h+gap if visible else bar_h
  a,b=dock(region,w,h,workarea((x,y,x+1,y+1)))
  pinned=(a,b)
@@ -365,7 +400,7 @@ def drawlayer(status=''):
  work=workarea(region)
  panel=positions=None
  focus_dark=None
- if viewmode==pr.DUAL and cached:
+ if (viewmode==pr.DUAL or status) and cached:
   a,c,e,f=work
   space=(e-a,f-c)
   panel=pr.focus_panel(cached[0],original,status or answer,space,separate=True,waiting=bool(status and busy))
@@ -380,8 +415,8 @@ def drawlayer(status=''):
     x=max(a,min(x+bounds[0]-20,e-panel[0].width))
     y=max(c,min(y+(bounds[1]+bounds[3]-panel[0].height)//2,f-panel[0].height))
   if panel:image,focus_dark=panel
- if not positions or not allow_shade:rim.withdraw()
- if not panel or not allow_shade:veil.withdraw()
+ if not positions or not allow_shade or viewmode!=pr.DUAL:rim.withdraw()
+ if not panel or not allow_shade or viewmode!=pr.DUAL:veil.withdraw()
  if image is None:
   if status:return False
   image=layers[2]
@@ -390,18 +425,26 @@ def drawlayer(status=''):
   if y-image.height-6>=work[1]:y-=image.height+6
   elif b+image.height+6<=work[3]:y=b+6
   else:return False
+ inline=viewmode==pr.REPLACE and not status and image is layers[0]
+ if inline and cached:
+  focus_dark=cached[0].convert('L').resize((1,1)).getpixel((0,0))<128
+ reset_bar()
+ if inline and not overlay.winfo_ismapped():
+  overlay_fade.set(.01)
+ elif not inline:overlay_fade.set(1.)
  pane.progress=bool(positions and status and busy);pane.frame=0
  pane.image=ImageTk.PhotoImage(image);pane.configure(image=pane.image)
  place(overlay,x,y,image.width,image.height);apply_capture(overlay)
- if panel and allow_shade:
+ if inline:overlay_fade.set(1.,.15)
+ if panel and allow_shade and viewmode==pr.DUAL:
   shade(work,focus_dark,region if positions else None)
   if positions:draw_rim(region,focus_dark)
   overlay.lift()
  h=handle(overlay);U.SetWindowLongW(h,-20,U.GetWindowLongW(h,-20)|32|0x8000000)
  if not positions:
   bounds=(min(x,region[0]),min(y,region[1]),max(x+image.width,r),max(y+image.height,b))
-  bar_pos=dock(bounds,pr.WIDTH,pr.HEIGHT,work,center=True)
- place(bar,*bar_pos,pr.WIDTH,pr.HEIGHT);apply_capture(bar);bar.lift()
+  bar_pos=dock(bounds,result_width(),pr.HEIGHT,work,center=True)
+ place(bar,*bar_pos,result_width(),pr.HEIGHT);apply_capture(bar);bar.lift()
  return True
 
 def wait_view():
@@ -459,7 +502,7 @@ def apply_theme(name):
  fg,bg,plate,accent,soft,muted=(colors[k] for k in ('ink','bg','paper','accent','hover','mute'))
  glass=name==THEMES[0]
  card.configure(bg='#ffffff' if glass else colors['line'])
- bar.attributes('-alpha',.965 if glass else .99)
+ bar_fade.set(bar_opacity())
  if card.winfo_ismapped():card.attributes('-alpha',.965 if glass else .99)
  for w in (box,cap,metric,title,foot):w.configure(bg=bg)
  divider.configure(bg='#f7fbff' if glass else colors['line'])
@@ -582,13 +625,29 @@ def compare():
  show=not show;display()
 def peek(on):
  global peeking,show
- if on and not peeking and show and (answer or (compact and pending_note())):peeking=True;compare()
+ if on and not peeking and show and (answer or (compact and pending_note())):
+  peeking=True
+  if replacing():
+   show=False;overlay_fade.set(0.,.15)
+  else:compare()
  elif not on and peeking:
   peeking=False
   if not show:
    show=True
-   if answer or pending_note():display()
+   if replacing():overlay_fade.set(1.,.15)
+   elif answer or pending_note():display()
  return 'break'
+def turn_page(delta):
+ pages=page_controls()
+ if not pages or not replacing() or not show:return
+ if pages.turn(delta):
+  pane.image=ImageTk.PhotoImage(pages.image);pane.configure(image=pane.image)
+  reset_bar();paint()
+ return 'break'
+
+bar.bind('<Left>',lambda e:turn_page(-1))
+bar.bind('<Right>',lambda e:turn_page(1))
+cv.bind('<MouseWheel>',lambda e:turn_page(-1 if e.delta>0 else 1))
 buttons=[]
 for text,cmd in [('原文',compare),('显示模式',view_menu),('最近翻译',recent),('引擎 · '+engine,lambda:engine_popup())]:
  w=tk.Label(foot,text=text,font=('Microsoft YaHei UI',-12),cursor='hand2',padx=5,pady=4,bd=0)
@@ -647,6 +706,7 @@ def tool_hint(tool=''):
  target=None
  if tool and compact and not dragging and not adjusting and not menu.visible():
   label=pr.tool_label(tool,live,pause,capture_choice.get(),notice=='已复制 ✓',busy)
+  if tool in ('prev','next'):label='上一页  ←' if tool=='prev' else '下一页  →'
   target=(tool,label,actual(bar),focus_dark if focus_dark is not None else dark)
  if tip_target!=target:
   tip.withdraw();tip_target=target;tip_since=time.monotonic()
@@ -658,6 +718,12 @@ def tool_hint(tool=''):
  for name,last in pr.TOOLS:
   if name==tool:break
   first=last
+ if page_controls():
+  if tool in ('prev','next'):
+   first=0 if tool=='prev' else 48
+   last=first+48
+  else:
+   first+=pr.PAGER_WIDTH;last+=pr.PAGER_WIDTH
  image=pr.tooltip(label,is_dark)
  w,h=image.size
  x=max(l,min(a+(first+last-w)//2,e-w))
@@ -687,6 +753,10 @@ def interaction():
  global expanded,mouseWas,hover
  if phase=='run':
   x,y=root.winfo_pointerxy();down=bool(U.GetAsyncKeyState(1)&32768)
+  if immersive and replacing():
+   hold=bool(locked or dragging or menu.visible() or notice)
+   visible=autohide.visible(region,actual(bar),x,y,hold)
+   bar_fade.set(bar_opacity() if visible else 0.,.15)
   around=inside(bar,x,y) or inside(card,x,y)
   if card.winfo_ismapped() and actual(bar)[0]<=x<actual(bar)[2] and actual(bar)[3]<=y<actual(card)[1]:around=True
   over=inside(bar,x,y)
@@ -750,7 +820,7 @@ def display():
  status=pending_note()
  was=overlay.winfo_ismapped() or peeking
  compact=engine!=tr.LOCAL
- if compact and viewmode!=pr.CARD and (layers or (status and viewmode==pr.DUAL)):
+ if compact and viewmode!=pr.CARD and (layers or status):
   card.withdraw()
   if not show:hide_layer();paint();return
   if drawlayer(status):
@@ -893,6 +963,7 @@ def paint(msg=None):
   spinning=waiting and not live and not overlay.winfo_ismapped() and not card.winfo_ismapped()
   cv.frame=int(time.monotonic()*8)%8 if spinning else None
   image=pr.toolbar(appearance,viewmode,hover,live,pause,waiting,focus_dark,capture_choice.get(),notice=='已复制 ✓',cv.frame)
+  if page_controls():image=pr.with_pager(image,page_controls(),focus_dark)
  else:
   image=toolbar_image(appearance,phase,hover,expanded,options[direction][0],live,pause,locked,hint,code_ready)
  cv.toolbar=ImageTk.PhotoImage(image)
@@ -938,6 +1009,7 @@ def current_translation():
  return test or capture_ticket==captures.current()
 
 def stop(idle=False,keep_capture=False):
+ scroll_lock.close()
  tool_hint();menu.close()
  global epoch,region,phase,busy,answer,cached,original,capture_ticket
  global peeking,expanded,hover,compact,layers,adjusting
@@ -1011,14 +1083,18 @@ def start(box):
  pinned=pinned if locked else None;cached=None;original=""
  end_pick();region=box;phase='run';pause=False;show=True;last=None
  x,y,r,b=box
+ # Resolve the original window after removing the picker and before placing any HUD.
+ scroll_lock.select(box)
+ if scroll_enabled and not test:scroll_lock.enable(True)
  wait_view();paint('读字中…')
- root.after(55,scan,epoch)
+ root.after(32,scan,epoch)
 sc.bind('<ButtonPress-1>',down);sc.bind('<B1-Motion>',drag);sc.bind('<ButtonRelease-1>',up)
 for w in (sel,bar,overlay,card,rim):w.bind('<Button-3>',lambda e:stop())
 def click(e):
  global pause,last,epoch,busy
  tool=tool_at(e.x)
  if tool in pr.MODES:switch_view(tool)
+ elif tool in ('prev','next'):turn_page(-1 if tool=='prev' else 1)
  elif tool=='capture':toggle_capture()
  elif tool=='copy' and answer:copytext(answer)
  elif tool=='close':
@@ -1108,6 +1184,22 @@ def toggle_capture():
  capture_choice.set(not capture_choice.get())
  change_capture()
 
+def toggle_option(key):
+ global immersive,scroll_enabled
+ enabled=not (scroll_enabled if key==focus.LOCK else immersive)
+ try:
+  if not test:focus.save(key,enabled)
+ except OSError:
+  from tkinter import messagebox
+  messagebox.showwarning('小乌鸦','无法保存选项，已保留原来的设置。',parent=bar)
+  return
+ if key==focus.LOCK:
+  scroll_enabled=enabled
+  if phase=='run' and not test:scroll_lock.enable(enabled)
+ else:
+  immersive=enabled
+  reset_bar()
+
 def menu_rows():
  rows=[
   dict(label='单次翻译',shortcut='Alt + X',command=lambda:begin(False)),
@@ -1119,6 +1211,9 @@ def menu_rows():
   dict(label='翻译引擎',kind='cascade',detail=engine,children=engine_rows),
   dict(label='翻译方向',kind='cascade',detail=options[direction][0],children=language_rows),
   dict(label='显示模式',kind='cascade',detail=viewmode,children=view_rows),
+  dict(label='原位无感模式',kind='check',detail='自动收起浮条',selected=immersive,command=lambda:toggle_option(focus.IMMERSIVE)),
+  dict(label='框选后锁定滚动',kind='check',selected=scroll_enabled,command=lambda:toggle_option(focus.LOCK),
+       detail='本次未锁定' if scroll_enabled and phase=='run' and not scroll_lock.active and not test else ''),
   dict(label='截图时保留翻译',kind='check',selected=capture_choice.get(),command=toggle_capture),
   dict(kind='separator'),
   dict(label='复制译文',disabled=not answer,command=lambda:copytext(answer) if answer else None),
@@ -1155,38 +1250,55 @@ def scan(token):
   if live:root.after(2000,scan,token)
 @functools.lru_cache(50)
 def font(n):return ImageFont.truetype('msyhbd.ttc',n)
+network=ThreadPoolExecutor(max_workers=2,thread_name_prefix='translation')
+
+def translate_job(t,im,data,mode,provider):
+ if t!=epoch:return
+ used=[]
+ def convert(text):
+  if t!=epoch:raise InterruptedError()
+  if test and '--offline' in sys.argv:return translate(text,mode)
+  value,backend=translator.translate(text,*options[mode][1:],provider,lambda:t==epoch)
+  if backend not in used:used.append(backend)
+  return value
+ try:
+  out=data if provider==tr.LOCAL else paragraph.translate(data,convert,470 if provider==tr.MEMORY else 1480)
+  if t!=epoch:return
+  layer=(None,None,None) if provider==tr.LOCAL else pr.render(im,out,source=data)
+  if t==epoch:done.put((t,layer,'\n'.join(s for _,s in out),'',used))
+ except InterruptedError:return
+ except tr.Unavailable as ex:
+  done.put((t,None,'','网络 · '+str(ex)))
+ except Exception as ex:
+  if test:print(repr(ex),flush=True)
+  done.put((t,None,'','网络开小差了' if isinstance(ex,(requests.RequestException,KeyError,ValueError)) else '排版失败'))
+
 def worker():
+ # Tesseract has a single owner. A superseded HTTP request must not keep
+ # the next selection waiting for a connection or timeout before OCR.
  try:prepare()
  except Exception:pass
+ previous=recognized=None
  while True:
   t,im,data,mode,provider=jobs.get()
   if t!=epoch:continue
   try:
-   if data is None:data=read(im)
+   if data is None:
+    stamp=(im.size,im.mode,hashlib.blake2b(im.tobytes(),digest_size=16).digest())
+    if stamp==previous and recognized:data=recognized
+    else:
+     data=read(im)
+     previous,recognized=stamp,data
    if t!=epoch:continue
    if test and [s for _,s in data] not in (['Hello world'],['Good morning']):raise RuntimeError('unexpected test image')
    if not data:done.put((t,None,'','没看清，再框大点'));continue
    done.put((t,None,None,'翻译中…','\n'.join(s for _,s in data),(im,data)))
-   out=[];used=[]
-   def convert(text):
-    if test and '--offline' in sys.argv:return translate(text,mode)
-    value,backend=translator.translate(text,*options[mode][1:],provider,lambda:t==epoch)
-    if backend not in used:used.append(backend)
-    return value
-   for i in range(0,len(data),8):
-    if t!=epoch:break
-    group=data[i:i+8]
-    translated=convert('\n'.join(s for _,s in group)).splitlines()
-    if len(translated)!=len(group):
-     translated=[convert(s) for _,s in group if t==epoch]
-    out.extend((p,z) for (p,_),z in zip(group,translated))
-   if t==epoch:done.put((t,pr.render(im,out),'\n'.join(s for _,s in out),'',used))
-  except InterruptedError:continue
-  except tr.Unavailable as ex:
-   done.put((t,None,'','网络 · '+str(ex)))
+   network.submit(translate_job,t,im,data,mode,provider)
   except Exception as ex:
    if test:print(repr(ex),flush=True)
-   done.put((t,None,'','网络开小差了' if isinstance(ex,(requests.RequestException,KeyError,ValueError)) else '识别失败'))
+   done.put((t,None,'','识别失败'))
+  finally:
+   im=data=None
 
 def poll_keys():
  root.after(10,poll_keys)
@@ -1240,8 +1352,8 @@ def verify(txt,note):
   print('card gap',actual(card)[1]-actual(bar)[3],flush=True)
   assert not overlay.winfo_ismapped() and actual(bar)[1]>=290 and actual(card)[1]==actual(bar)[3]+gap
   switch_view(pr.REPLACE);assert compact and overlay.winfo_ismapped() and not card.winfo_ismapped()
-  peek(True);assert not overlay.winfo_ismapped()
-  peek(False);assert overlay.winfo_ismapped()
+  peek(True);assert peeking and overlay_fade.target==0
+  peek(False);assert overlay.winfo_ismapped() and overlay_fade.target==1
   switch_view(pr.DUAL);assert compact and overlay.winfo_ismapped() and veil.winfo_ismapped()
   assert rim.winfo_ismapped() and veil.opening==region
   assert actual(overlay)[3]<region[1] and actual(bar)[1]>region[3]
@@ -1297,6 +1409,7 @@ def demo():
   assert anchor==(180,180) and sc.grab_current()==sc
   send('<B1-Motion>',600,290);send('<ButtonRelease-1>',600,290)
   assert phase=='run' and region==(180,180,600,290) and not sc.grab_current()
+  assert scroll_lock.source==handle(win)
   assert not U.GetWindowLongW(handle(bar),-20)&32
  def test_pick():
   keys.put(2 if live else 1)
@@ -1343,7 +1456,10 @@ else:
    else:bar.withdraw()
  root.after(6500,hidehome)
 threading.Thread(target=worker,daemon=True).start()
-root.after(2400,wink);poll_keys();root.after(35,poll);root.mainloop();quiet()
+root.after(2400,wink);poll_keys();root.after(35,poll)
+try:root.mainloop()
+finally:scroll_lock.close()
+quiet()
 if not test:code_key.close()
 if test and not busy:func('BaseAPIDelete',None,P)(api)
 os._exit(0 if not test or stage==2 else 1)

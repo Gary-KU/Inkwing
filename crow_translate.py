@@ -1,9 +1,10 @@
-"""Translation backends. Only the worker thread owns the connection pool."""
+"""Translation backends with thread-local HTTP connections."""
 from collections import Counter
 import functools
 import html
 import re
 import time
+import threading
 import winreg
 
 import requests
@@ -62,11 +63,17 @@ def chunks(text, limit):
 
 class Translator:
     def __init__(self):
-        self.client = requests.Session()
+        self.clients = threading.local()
         self.cooldown = {}
         self.limited = {}
         self.last = {}
         self.cached = functools.lru_cache(256)(self._request)
+
+    @property
+    def client(self):
+        if not hasattr(self.clients, "session"):
+            self.clients.session = requests.Session()
+        return self.clients.session
 
     def _request(self, name, url, text, source, target):
         if name == MEMORY:
@@ -130,6 +137,8 @@ class Translator:
                     if not active():
                         raise InterruptedError()
                     segments.append(self.cached(name, url, part, source, target))
+                if not active():
+                    raise InterruptedError()
                 self.last[engine] = route
                 self.cooldown.pop(route, None)
                 return (" " if target == "en" else "").join(segments), name
