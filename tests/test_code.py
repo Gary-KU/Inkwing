@@ -1,4 +1,5 @@
 """Offline smoke tests. Run on Windows x64 with py -3.12 -B test_code.py."""
+
 import json
 import queue
 import threading
@@ -17,37 +18,42 @@ from crow_overlay_app.ui.inline import render, changed, moved, surroundings, fro
 from crow_overlay_app.ui.menu_art import render as menu_image
 from crow_overlay_app.ui.theme import THEMES
 
-from crow_overlay_app.ui.reader import Reader, annotate
+from crow_overlay_app.code_reader.annotations import annotate
+from crow_overlay_app.code_reader.controller import CodeReaderController
+from crow_overlay_app.ui.editor import CodeEditorPane
 
 
 class ModelTests(unittest.TestCase):
     def test_frost_bands_preserve_selected_pixels(self):
         work = (-1920, 0, 0, 1040)
-        for area in ((-1850, 50, -500, 700),(-2100, 80, -900, 180),work):
+        for area in ((-1850, 50, -500, 700), (-2100, 80, -900, 180), work):
             bands = surroundings(area, work)
-            mask = Image.new("L",(1920,1040),0)
-            for x,y,r,b in bands:
-                rect = (1920+x,y,1920+r,b)
+            mask = Image.new("L", (1920, 1040), 0)
+            for x, y, r, b in bands:
+                rect = (1920 + x, y, 1920 + r, b)
                 self.assertIsNone(mask.crop(rect).getbbox())
-                mask.paste(255,rect)
-            x,y,r,b = area
-            self.assertIsNone(mask.crop((1920+x,y,1920+r,b)).getbbox())
-            self.assertEqual(mask.histogram()[0], (r-max(x,-1920))*(b-y))
-        self.assertLess(frost_color(Image.new("L",(8,8),28))[0],30)
-        self.assertGreater(frost_color(Image.new("L",(8,8),245))[0],230)
+                mask.paste(255, rect)
+            x, y, r, b = area
+            self.assertIsNone(mask.crop((1920 + x, y, 1920 + r, b)).getbbox())
+            self.assertEqual(mask.histogram()[0], (r - max(x, -1920)) * (b - y))
+        self.assertLess(frost_color(Image.new("L", (8, 8), 28))[0], 30)
+        self.assertGreater(frost_color(Image.new("L", (8, 8), 245))[0], 230)
 
     def test_popover_hit_regions(self):
-        rows = [dict(kind="back",label="外观"),dict(kind="separator"),
-                dict(kind="radio",label=THEMES[0],selected=True),
-                dict(kind="command",label="实时翻译",shortcut="Alt + Shift + X")]
+        rows = [
+            dict(kind="back", label="外观"),
+            dict(kind="separator"),
+            dict(kind="radio", label=THEMES[0], selected=True),
+            dict(kind="command", label="实时翻译", shortcut="Alt + Shift + X"),
+        ]
         for theme in THEMES:
-            for scale in (.9, 1.25):
-                image,hits = menu_image(rows,theme,hover=3,scale=scale)
+            for scale in (0.9, 1.25):
+                image, hits = menu_image(rows, theme, hover=3, scale=scale)
                 self.assertEqual(len(hits), len(rows))
-                self.assertEqual(image.getpixel((0,0))[3], 0)
+                self.assertEqual(image.getpixel((0, 0))[3], 0)
                 self.assertIsNone(hits[1])
-                self.assertLess(hits[0][3],hits[2][1])
-                self.assertLess(hits[-1][3],image.height)
+                self.assertLess(hits[0][3], hits[2][1])
+                self.assertLess(hits[-1][3], image.height)
 
     @patch.object(settings, "winreg")
     def test_fast_is_opt_in_and_model_specific(self, registry):
@@ -87,12 +93,15 @@ class ModelTests(unittest.TestCase):
         deep = engine.options(engine.DEEP_URL, "deepseek-flash", "max")
         self.assertEqual(deep["thinking"], {"type": "enabled"})
         self.assertEqual(deep["reasoning_effort"], "max")
-        self.assertEqual(engine.options(engine.QWEN_URL, "qwen-flash", None),
-                         {"enable_thinking": False})
-        self.assertEqual(engine.options(engine.QWEN_URL, "qwen-plus", "on"),
-                         {"enable_thinking": True})
-        self.assertEqual(engine.options(engine.LOCAL_URL, "local", None),
-                         {"reasoning_effort": "none"})
+        self.assertEqual(
+            engine.options(engine.QWEN_URL, "qwen-flash", None), {"enable_thinking": False}
+        )
+        self.assertEqual(
+            engine.options(engine.QWEN_URL, "qwen-plus", "on"), {"enable_thinking": True}
+        )
+        self.assertEqual(
+            engine.options(engine.LOCAL_URL, "local", None), {"reasoning_effort": "none"}
+        )
         self.assertEqual(engine.options("https://example.org/chat/completions", "other", None), {})
 
     @patch.object(engine, "_idle", new_callable=queue.LifoQueue)
@@ -105,11 +114,14 @@ class ModelTests(unittest.TestCase):
         response.status_code = 200
         response.headers = {"Content-Type": "text/event-stream; charset=utf-8"}
         response.iter_lines.return_value = [
-            b": keepalive", packet(reasoning_content="private"),
+            b": keepalive",
+            packet(reasoning_content="private"),
             packet(content='{"language":"Python","summary":"求'),
             packet(content='和","comments":[{"line":9,"text":"越界"},'),
-            packet(content='{"line":1,"text":"# 初'), packet(content='始值"},'),
-            packet(content='{"line":2,"text":"累加"}]}'), b"data: [DONE]",
+            packet(content='{"line":1,"text":"# 初'),
+            packet(content='始值"},'),
+            packet(content='{"line":2,"text":"累加"}]}'),
+            b"data: [DONE]",
         ]
         service = (engine.DEEP_URL, "deepseek-flash", "fake")
         previews = []
@@ -119,15 +131,18 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(body["thinking"], {"type": "disabled"})
         self.assertNotIn("reasoning_effort", body)
         self.assertEqual([p["summary"] for p in previews], ["求和"] * 3)
-        self.assertEqual([p["comments"] for p in previews],
-                         [{}, {1: "初始值"}, {1: "初始值", 2: "累加"}])
+        self.assertEqual(
+            [p["comments"] for p in previews], [{}, {1: "初始值"}, {1: "初始值", 2: "累加"}]
+        )
         self.assertEqual(previews[-1], result)
 
         cancel = threading.Event()
         previews.clear()
+
         def stop(preview):
             previews.append(preview)
             cancel.set()
+
         with self.assertRaises(InterruptedError):
             explain("s = 0\ns += n", cancel, service, partial=stop)
         self.assertEqual(len(previews), 1)
@@ -137,13 +152,22 @@ class ModelTests(unittest.TestCase):
     @patch.object(engine.subprocess, "Popen")
     def test_codex_rejects_unconfirmed_answer_on_failure(self, popen, executable):
         process = popen.return_value.__enter__.return_value
-        process.stdout = [b'{"type":"item.completed","item":{"type":"agent_message","text":"draft"}}',
-                          b'{"type":"turn.failed"}']
+        process.stdout = [
+            b'{"type":"item.completed","item":{"type":"agent_message","text":"draft"}}',
+            b'{"type":"turn.failed"}',
+        ]
         process.returncode = 1
         previews = []
         with self.assertRaises(RuntimeError):
-            engine._request(b"example", threading.Event(), MagicMock(),
-                            "gpt-6.2-sol", "low", previews.append, fast=True)
+            engine._request(
+                b"example",
+                threading.Event(),
+                MagicMock(),
+                "gpt-6.2-sol",
+                "low",
+                previews.append,
+                fast=True,
+            )
         self.assertIn('service_tier="fast"', popen.call_args.args[0])
         self.assertFalse(previews)
 
@@ -152,12 +176,14 @@ class ModelTests(unittest.TestCase):
     @patch.object(engine.tempfile, "TemporaryDirectory")
     @patch.object(engine.subprocess, "Popen")
     def test_codex_publishes_before_process_exit(self, popen, temp, path, executable):
-        answer = json.dumps(dict(language="Python", summary="求和",
-                                 comments=[dict(line=1, text="累加")]))
+        answer = json.dumps(
+            dict(language="Python", summary="求和", comments=[dict(line=1, text="累加")])
+        )
         process = popen.return_value.__enter__.return_value
         process.stdout = [
-            json.dumps(dict(type="item.completed",
-                            item=dict(type="agent_message", text=answer))).encode(),
+            json.dumps(
+                dict(type="item.completed", item=dict(type="agent_message", text=answer))
+            ).encode(),
             b'{"type":"turn.completed"}',
         ]
         process.returncode = 0
@@ -188,9 +214,16 @@ class CodeTests(unittest.TestCase):
         self.assertIn("JSON", local_preview("data = JSON.parse(text);")["comments"][1])
 
     def test_local_hints_skip_unrecognized_code_strings_and_comments(self):
-        for sample in ("", "x = lookup(key)", "a" * 12001, "/* malloc(5); */",
-                       "/*\n    return -EINVAL;\n*/", "# ret = readl(dev)",
-                       'print("await fetch(url)")', 'const char *s = "malloc(30)";'):
+        for sample in (
+            "",
+            "x = lookup(key)",
+            "a" * 12001,
+            "/* malloc(5); */",
+            "/*\n    return -EINVAL;\n*/",
+            "# ret = readl(dev)",
+            'print("await fetch(url)")',
+            'const char *s = "malloc(30)";',
+        ):
             self.assertIsNone(local_preview(sample), sample)
 
     def test_sidebar_animation_does_not_detach_code(self):
@@ -205,7 +238,7 @@ class CodeTests(unittest.TestCase):
         self.assertTrue(moved(initial, frame, boxes))
 
     def test_lose_anchor_keeps_request_and_visible_result(self):
-        r = Reader.__new__(Reader)
+        r = CodeReaderController(MagicMock())
         r.job, r.hud_pending = threading.Event(), True
         r.hud_area, r.hud_result = (100, 120, 350, 210), None
         r.companion, r.inline = MagicMock(), MagicMock()
@@ -213,20 +246,71 @@ class CodeTests(unittest.TestCase):
         self.assertTrue(r.hud_pending)
         self.assertFalse(r.job.is_set())
         r.capture_info = (r.hud_area, None, {}, 2)
-        r.alpha = MagicMock()
+        r.window.alpha.get.return_value = 95
         r.inline.refresh.return_value = 0
-        r.update_hud(dict(language="Python", summary="示例", comments={2: "把数值翻倍"}), final=True)
+        r.update_hud(
+            dict(language="Python", summary="示例", comments={2: "把数值翻倍"}), final=True
+        )
         self.assertIn("把数值翻倍", r.companion.display.call_args.args[-1])
         self.assertFalse(r.job.is_set())
         self.assertFalse(r.hud_pending)
         r.dismiss_hud()
         r.companion.hide.assert_called_once()
 
+    def test_long_highlight_finishes_in_yielding_batches(self):
+        pane = CodeEditorPane.__new__(CodeEditorPane)
+        pane.root = MagicMock()
+        pane._jobs = {}
+        pane.output = MagicMock()
+        source = MagicMock()
+        source.index.return_value = "900.10"
+        source.get.return_value = "return sum(items) + 1"
+        pending = []
+        pane.root.after.side_effect = lambda delay, callback: pending.append(callback) or "job"
+        pane.highlight(source)
+        self.assertTrue(pending)
+        self.assertLess(source.get.call_count, 900)
+        while pending:
+            pending.pop(0)()
+        spans = [a for call in source.tag_add.call_args_list for a in call.args[1:]]
+        self.assertIn("900.0", spans)
+        self.assertEqual(source.get.call_count, 900)
+        self.assertFalse(pane._jobs)
+
+    @patch("crow_overlay_app.code_reader.controller.profiles.fast_enabled", return_value=False)
+    @patch("crow_overlay_app.code_reader.controller.explain")
+    def test_offline_controller_cache_and_stale_preview(self, backend, fast):
+        window = MagicMock()
+        window.settings = window.service = None
+        window.effort, window.model_name = "low", "example"
+        window.editor.viewing = window.editor.demo = False
+        window.editor.result = None
+        window.editor.text.return_value = "x = lookup(key)"
+        controller = CodeReaderController(window)
+        result = {"language": "Python", "comments": {1: "查找值"}, "summary": "取值"}
+        backend.return_value = result
+        controller.generate()
+        kind, payload = controller.events.get(timeout=2)
+        self.assertEqual(kind, "result")
+        controller.receive(*payload)
+        controller.preview(payload[0], {"comments": {1: "迟到的结果"}})
+        controller.generate()
+        self.assertEqual(backend.call_count, 1)
+        self.assertEqual(window.editor.finish.call_count, 2)
+        window.editor.finish.assert_called_with(result)
+
     def test_source_is_preserved(self):
         source = "def f(a):\n\treturn a + 1\n\n"
-        raw = dict(language="Python", summary="返回后继值", comments=[
-            dict(line=2, text="计算\n下一个值"), dict(line=99, text="越界"),
-            dict(line=3, text="空白"), dict(line=2, text="重复")])
+        raw = dict(
+            language="Python",
+            summary="返回后继值",
+            comments=[
+                dict(line=2, text="计算\n下一个值"),
+                dict(line=99, text="越界"),
+                dict(line=3, text="空白"),
+                dict(line=2, text="重复"),
+            ],
+        )
         notes = _parse(json.dumps(raw), source.split("\n"))
         text, rows = annotate(source, notes)
         self.assertEqual(rows, [1, None, 2, 3, 4])
@@ -245,7 +329,7 @@ class CodeTests(unittest.TestCase):
     def test_inline(self):
         gray = Image.new("L", (600, 70), 32)
         boxes = {1: (8, 12, 200, 30)}
-        layer, count = render(gray, boxes, {1: "示例"}, "// ", .80)
+        layer, count = render(gray, boxes, {1: "示例"}, "// ", 0.80)
         self.assertEqual(count, 1)
         self.assertGreater(layer.getbbox()[0], 200)
         self.assertLessEqual(layer.getextrema()[3][1], 204)
@@ -253,13 +337,14 @@ class CodeTests(unittest.TestCase):
         ImageDraw.Draw(after).rectangle((232, 10, 246, 40), fill=245)
         self.assertTrue(changed(gray, after))
         self.assertFalse(changed(gray, gray))
-        self.assertEqual(render(after, boxes, {1: "示例"}, "// ", .90)[1], 0)
+        self.assertEqual(render(after, boxes, {1: "示例"}, "// ", 0.90)[1], 0)
 
     def test_ocr(self):
         source = "def double(value):\n    return value * 2"
         image = Image.new("RGB", (522, 130), "#151825")
-        ImageDraw.Draw(image).multiline_text((15, 12), source, fill="white",
-                                             font=ImageFont.truetype("consola.ttf", 24), spacing=8)
+        ImageDraw.Draw(image).multiline_text(
+            (15, 12), source, fill="white", font=ImageFont.truetype("consola.ttf", 24), spacing=8
+        )
         text, boxes = recognize_layout(image)
         self.assertEqual(text, source)
         self.assertGreater(boxes[2][0], boxes[1][0])

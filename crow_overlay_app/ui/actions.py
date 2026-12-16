@@ -1,0 +1,356 @@
+"""Commands shared by the companion, card and menu."""
+
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from crow_overlay_app.paths import CODE_ENTRY
+from crow_overlay_app.platform import focus, win32
+from crow_overlay_app.translate import engine as tr
+from crow_overlay_app.translate.workers import OPTIONS
+from crow_overlay_app.ui import projection as pr
+from crow_overlay_app.ui.theme import THEMES
+
+
+class OverlayActions:
+    def open_code(self, capture=False, ticket=None):
+        # The reader owns its own Tk loop, OCR instance and model process.
+
+        if capture:
+            if ticket is None:
+                ticket = self.captures.request(True)
+            if ticket != self.captures.current():
+                return
+            self.stop()
+        elif self.session.phase == "run" and self.session.view_mode == pr.DUAL:
+            # Keep live translations running without shading the code reader.
+            self.allow_shade = False
+            self.veil.withdraw()
+            self.rim.withdraw()
+        try:
+            if capture:
+                if win32.notify(r"Local\CrowCodeReaderCapture"):
+                    return
+            pythonw = Path(sys.executable).with_name("pythonw.exe")
+            args = (
+                [sys.executable, "--code"]
+                if getattr(sys, "frozen", False)
+                else [str(pythonw if pythonw.exists() else sys.executable), "-B", str(CODE_ENTRY)]
+            )
+            if capture:
+                args.extend(("--capture", "--ticket=" + str(ticket)))
+            subprocess.Popen(args, creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError:
+            from tkinter import messagebox
+
+            messagebox.showerror("小乌鸦", "无法启动代码解读，请检查安装目录。", parent=self.bar)
+
+    def click(self, e):
+        tool = self.tool_at(e.x)
+        if tool in pr.MODES:
+            self.switch_view(tool)
+        elif tool in ("prev", "next"):
+            self.turn_page(-1 if tool == "prev" else 1)
+        elif tool == "capture":
+            self.toggle_capture()
+        elif tool == "copy" and self.session.answer:
+            self.copy_text(self.session.answer)
+        elif tool == "close":
+            if self.session.phase == "idle":
+                self.bar.withdraw()
+            else:
+                self.stop()
+        elif tool in ("bird", "menu"):
+            self.open_options(e)
+        elif tool == "history":
+            self.recent()
+        elif tool == "code" and self.code_ready:
+            if self.session.phase == "idle":
+                self.bar.withdraw()
+            self.open_code(True)
+        elif tool in ("single", "live"):
+            self.begin(tool == "live")
+        elif tool == "lang":
+            self.language_menu()
+        elif tool == "swap":
+            self.swap()
+        elif tool == "retry":
+            if not self.session.live and self.session.busy:
+                return
+            if not self.session.live and self.session.cached:
+                self.choose(self.session.direction)
+                return
+            self.session.paused = not self.session.paused if self.session.live else False
+            self.invalidate()
+            self.session.busy = False
+            self.session.last = None
+            self.paint("")
+            if self.session.paused and not self.session.answer:
+                self.wait_view()
+                self.paint()
+            if not self.session.paused:
+                self.scan(self.session.epoch)
+        elif tool == "pin":
+            self.pin()
+
+    def change_engine(self, name):
+        self.mouse_was_down = True
+        if name == self.session.engine:
+            if self.session.phase == "run" and self.session.cached and not self.session.busy:
+                self.choose(self.session.direction)
+            return
+        try:
+            tr.save_engine(name)
+        except OSError:
+            self.show_tip("无法保存引擎设置")
+            return
+        self.session.engine = name
+        self.buttons[3].configure(text="引擎 · " + name)
+        if self.session.phase == "run":
+            if self.session.cached:
+                self.choose(self.session.direction)
+            else:
+                self.invalidate()
+                self.session.busy = False
+                self.session.last = None
+                self.scan(self.session.epoch)
+
+    def engine_popup(self):
+        w = self.buttons[3]
+        self.menu.open(
+            self.engine_rows(),
+            self.appearance,
+            w.winfo_rootx(),
+            w.winfo_rooty() + w.winfo_height() + 5,
+        )
+
+    def engine_rows(self):
+        labels = {
+            "增强自动": "增强自动（另含 MyMemory）",
+            "自动切换": "自动切换（Google / Mozhi）",
+            "MyMemory": "MyMemory（第三方在线）",
+            "仅识别文字": "仅识别文字（离线）",
+        }
+        return [
+            dict(
+                kind="radio",
+                label=labels.get(n, n),
+                selected=n == self.session.engine,
+                command=lambda n=n: self.change_engine(n),
+            )
+            for n in tr.ENGINES
+        ]
+
+    def view_rows(self):
+        return [
+            dict(
+                kind="radio",
+                label=n,
+                selected=n == self.session.view_mode,
+                command=lambda n=n: self.switch_view(n),
+            )
+            for n in pr.MODES
+        ]
+
+    def language_rows(self):
+        rows = [
+            dict(
+                kind="radio",
+                label=o[0],
+                selected=i == self.session.direction,
+                command=lambda i=i: self.choose(i),
+            )
+            for i, o in enumerate(OPTIONS)
+        ]
+        if self.session.phase == "run":
+            rows.extend([dict(kind="separator"), dict(label="交换翻译方向", command=self.swap)])
+        return rows
+
+    def style_rows(self):
+        return [
+            dict(
+                kind="radio",
+                label=n,
+                selected=n == self.appearance,
+                command=lambda n=n: self.choose_theme(n),
+            )
+            for n in THEMES
+        ]
+
+    def toggle_capture(self):
+        self.capture_choice.set(not self.capture_choice.get())
+        self.change_capture()
+
+    def toggle_option(self, key):
+        enabled = not (self.scroll_enabled if key == focus.LOCK else self.immersive)
+        try:
+            if self.policy.persist:
+                focus.save(key, enabled)
+        except OSError:
+            from tkinter import messagebox
+
+            messagebox.showwarning("小乌鸦", "无法保存选项，已保留原来的设置。", parent=self.bar)
+            return
+        if key == focus.LOCK:
+            self.scroll_enabled = enabled
+            if self.session.phase == "run" and self.policy.wheel:
+                self.scroll_lock.enable(enabled)
+        else:
+            self.immersive = enabled
+            self.reset_bar()
+
+    def menu_rows(self):
+        rows = [
+            dict(label="单次翻译", shortcut="Alt + X", command=lambda: self.begin(False)),
+            dict(label="实时翻译", shortcut="Alt + Shift + X", command=lambda: self.begin(True)),
+        ]
+        if self.code_ready:
+            rows.append(dict(label="代码解读", command=self.open_code))
+        if self.session.phase == "run":
+            rows.append(
+                dict(label="固定位置", kind="check", selected=self.session.locked, command=self.pin)
+            )
+        rows.extend(
+            [
+                dict(kind="separator"),
+                dict(
+                    label="翻译引擎",
+                    kind="cascade",
+                    detail=self.session.engine,
+                    children=self.engine_rows,
+                ),
+                dict(
+                    label="翻译方向",
+                    kind="cascade",
+                    detail=OPTIONS[self.session.direction][0],
+                    children=self.language_rows,
+                ),
+                dict(
+                    label="显示模式",
+                    kind="cascade",
+                    detail=self.session.view_mode,
+                    children=self.view_rows,
+                ),
+                dict(
+                    label="原位无感模式",
+                    kind="check",
+                    detail="自动收起浮条",
+                    selected=self.immersive,
+                    command=lambda: self.toggle_option(focus.IMMERSIVE),
+                ),
+                dict(
+                    label="框选后锁定滚动",
+                    kind="check",
+                    selected=self.scroll_enabled,
+                    command=lambda: self.toggle_option(focus.LOCK),
+                    detail="本次未锁定"
+                    if self.scroll_enabled
+                    and self.session.phase == "run"
+                    and not self.scroll_lock.active
+                    and self.policy.wheel
+                    else "",
+                ),
+                dict(
+                    label="截图时保留翻译",
+                    kind="check",
+                    selected=self.capture_choice.get(),
+                    command=self.toggle_capture,
+                ),
+                dict(kind="separator"),
+                dict(
+                    label="复制译文",
+                    disabled=not self.session.answer,
+                    command=lambda: self.copy_text(self.session.answer)
+                    if self.session.answer
+                    else None,
+                ),
+                dict(label="最近翻译", command=self.recent),
+                dict(
+                    label="外观", kind="cascade", detail=self.appearance, children=self.style_rows
+                ),
+                dict(kind="separator"),
+                dict(
+                    label="结束本次",
+                    shortcut="Esc",
+                    command=self.stop,
+                    disabled=self.session.phase != "run",
+                ),
+                dict(label="退出小乌鸦", kind="danger", command=self.root.quit),
+            ]
+        )
+        return rows
+
+    def open_options(self, e):
+        return self.menu.open(self.menu_rows(), self.appearance, e.x_root, e.y_root)
+
+    def toggle(self):
+        self.switch_view(pr.CARD if self.session.view_mode != pr.CARD else pr.REPLACE)
+
+    def view_menu(self):
+        w = self.buttons[1]
+        self.menu.open(
+            self.view_rows(),
+            self.appearance,
+            w.winfo_rootx(),
+            w.winfo_rooty() + w.winfo_height() + 5,
+        )
+
+    def switch_view(self, name):
+        self.allow_shade = True
+        self.mouse_was_down = True
+        if self.policy.persist:
+            try:
+                pr.save(name)
+            except OSError:
+                return
+        self.session.view_mode = name
+        self.session.show = True
+        self.session.peeking = False
+        if self.session.answer and self.session.layers:
+            self.display()
+        elif (
+            self.session.phase == "run"
+            and self.pending_note()
+            and (self.session.view_mode != pr.REPLACE or not self.session.busy)
+        ):
+            self.display()
+        elif self.session.phase == "run" and self.session.busy:
+            self.wait_view()
+        self.paint()
+
+    def choose(self, i):
+        self.session.direction = i
+        self.paint()
+        if self.session.phase != "run" or not self.session.cached:
+            return
+        self.invalidate()
+        self.session.busy = True
+        self.session.answer = ""
+        self.session.show = True
+        self.session.started = time.perf_counter()
+        self.session.compact = False
+        self.session.layers = None
+        self.card.withdraw()
+        self.wait_view()
+        self.workers.submit(
+            self.session.epoch, *self.session.cached, self.session.direction, self.session.engine
+        )
+        self.paint("翻译中…")
+        if self.session.view_mode == pr.DUAL and self.pending_note():
+            self.display()
+
+    def language_menu(self):
+        self.menu.open(
+            self.language_rows(),
+            self.appearance,
+            self.bar.winfo_rootx() + 45,
+            self.bar.winfo_rooty() + self.bar.winfo_height() + 5,
+        )
+
+    def swap(self):
+        i = {1: 2, 2: 1, 3: 4, 4: 3}.get(self.session.direction)
+        if not i:
+            i = 1 if re.search("[一-鿿]", self.session.original) else 2
+        self.choose(i)

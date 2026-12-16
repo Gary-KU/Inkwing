@@ -71,6 +71,9 @@ def install(tmp):
         '--only-binary=:all:', '-r', src/'requirements.txt')
     shutil.copytree(src/"crow_overlay_app", bin_dir/"crow_overlay_app", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (bin_dir/"tests").mkdir(exist_ok=True)
+    for name in ("__init__.py","smoke.py"):
+        shutil.copyfile(src/"tests"/name,bin_dir/"tests"/name)
     (bin_dir/"packaging").mkdir(exist_ok=True)
     shutil.copyfile(src/"packaging"/"crow.ico",bin_dir/"packaging"/"crow.ico")
     for name in ("crow_code.pyw","crow_overlay.pyw"):
@@ -94,4 +97,3 @@ if __name__ == '__main__':
         work.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=work, prefix='crow-install-') as tmp:
             install(Path(tmp))
-

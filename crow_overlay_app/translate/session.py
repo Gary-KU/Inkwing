@@ -1,0 +1,53 @@
+"""Main-thread state for one selection and all its translation attempts."""
+
+from dataclasses import dataclass, field
+
+from PIL import Image
+
+Rect = tuple[int, int, int, int]
+
+
+@dataclass(slots=True)
+class TranslationSession:
+    """Own request identity, presentation state and bounded in-memory history."""
+
+    engine: str
+    view_mode: str
+    epoch: int = 0
+    phase: str = "idle"
+    direction: int = 0
+    capture_ticket: int | None = None
+    region: Rect | None = None
+    cached: tuple | None = None
+    last: Image.Image | None = None
+    layers: tuple | None = None
+    original: str = ""
+    answer: str = ""
+    live: bool = False
+    paused: bool = False
+    show: bool = True
+    busy: bool = False
+    compact: bool = False
+    peeking: bool = False
+    locked: bool = False
+    pinned: tuple[int, int] | None = None
+    started: float = 0
+    elapsed: float = 0
+    history: list[tuple[str, str]] = field(default_factory=list)
+
+    def remember(self) -> None:
+        if not self.answer:
+            return
+        item = (self.original, self.answer)
+        if item in self.history:
+            self.history.remove(item)
+        self.history.insert(0, item)
+        del self.history[20:]
+
+    def advance(self) -> int:
+        self.epoch += 1
+        self.busy = False
+        return self.epoch
+
+    def accepts(self, task_id: int) -> bool:
+        return self.region is not None and self.epoch == task_id

@@ -1,0 +1,259 @@
+"""Single-owner OCR and bounded translation workers, independent of the UI."""
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from hashlib import blake2b
+from queue import Empty, SimpleQueue
+from threading import Condition, Event, Thread, current_thread
+from typing import Any
+
+import requests
+from PIL import Image
+
+from crow_overlay_app.translate import engine as tr
+from crow_overlay_app.translate import paragraph
+
+OPTIONS = (
+    ("中英互译", "auto", ""),
+    ("英文 → 中文", "en", "zh-CN"),
+    ("中文 → 英文", "zh-CN", "en"),
+    ("自动 → 中文", "auto", "zh-CN"),
+    ("自动 → 英文", "auto", "en"),
+)
+Line = tuple[tuple[int, int, int, int], str]
+Lines = tuple[Line, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CancellationToken:
+    """A superseded selection can never become active again, even with the same ID."""
+
+    _stop: Event = field(default_factory=Event)
+
+    def cancel(self) -> None:
+        self._stop.set()
+
+    def active(self) -> bool:
+        return not self._stop.is_set()
+
+
+@dataclass(frozen=True, slots=True)
+class _Task:
+    task_id: int
+    image: Image.Image
+    data: Lines | None
+    direction: int
+    engine: str
+    token: CancellationToken
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerResult:
+    """None text marks the OCR preview. Final results carry text or an error note."""
+
+    task_id: int
+    layers: Any
+    text: str | None
+    note: str
+    original: str = ""
+    cached: tuple[Image.Image, Lines] | None = None
+    providers: tuple[str, ...] = ()
+
+
+def _freeze(lines: Iterable[Line]) -> Lines:
+    return tuple((tuple(rect), text) for rect, text in lines)
+
+
+class WorkerPool:
+    """Keep only the newest pending selection at each stage. Never wait for HTTP on exit."""
+
+    def __init__(
+        self,
+        projector: Callable[..., Any],
+        translator: tr.Translator | None = None,
+        recognize: Callable[[Image.Image], Iterable[Line]] | None = None,
+    ) -> None:
+        self.results: SimpleQueue[WorkerResult] = SimpleQueue()
+        self._projector = projector
+        self._translator = translator if translator is not None else tr.Translator()
+        self._recognize = recognize
+        self._ready = Condition()
+        self._closed = False
+        self._token: CancellationToken | None = None
+        self._pending: _Task | None = None
+        self._network: tuple[_Task, Lines] | None = None
+        self._ocr: Thread | None = None
+
+    def start(self) -> None:
+        """Start explicitly. Two sockets allow a replacement while one request times out."""
+        with self._ready:
+            if self._closed:
+                raise RuntimeError("翻译任务池已关闭")
+            if self._ocr is not None:
+                return
+            self._ocr = Thread(target=self._ocr_loop, name="translation-ocr", daemon=True)
+            self._ocr.start()
+            for index in range(2):
+                Thread(target=self._network_loop, name=f"translation-{index}", daemon=True).start()
+
+    def submit(
+        self,
+        task_id: int,
+        im: Image.Image,
+        data: Iterable[Line] | None,
+        direction: int,
+        engine: str,
+    ) -> None:
+        """Replace the previous selection, optionally using its recognized lines."""
+        with self._ready:
+            if self._closed or self._ocr is None:
+                raise RuntimeError("翻译任务池未运行")
+            self._discard()
+            token = CancellationToken()
+            self._token = token
+            lines = None if data is None else _freeze(data)
+            self._pending = _Task(task_id, im.copy(), lines, direction, engine, token)
+            self._ready.notify_all()
+
+    def _discard(self) -> None:
+        # Called only under the condition lock, also held by every publisher.
+        if self._token is not None:
+            self._token.cancel()
+            self._token = None
+        self._pending = self._network = None
+        while True:
+            try:
+                self.results.get_nowait()
+            except Empty:
+                break
+
+    def cancel(self) -> None:
+        """Invalidate even an in-flight response from an uninterruptible HTTP call."""
+        with self._ready:
+            self._discard()
+
+    def close(self) -> None:
+        """Stop accepting work. Native cleanup stays on the owning OCR thread."""
+        with self._ready:
+            if self._closed:
+                return
+            self._closed = True
+            self._discard()
+            self._ready.notify_all()
+        if self._ocr is not None and self._ocr is not current_thread():
+            self._ocr.join(timeout=0.25)
+
+    def _publish(self, task: _Task, result: WorkerResult) -> None:
+        with self._ready:
+            if task.token.active():
+                self.results.put(result)
+
+    def _ocr_loop(self) -> None:
+        if self._recognize is not None:
+            self._recognition_loop(self._recognize)
+            return
+
+        from crow_overlay_app.ocr.tesseract import shutdown
+        from crow_overlay_app.ocr.translation import prepare, read
+
+        try:
+            try:
+                prepare()
+            except (OSError, RuntimeError):
+                # Lazy initialization in read() can retry after failed warm-up.
+                pass
+            self._recognition_loop(read)
+        finally:
+            shutdown()
+
+    def _recognition_loop(self, recognize: Callable[[Image.Image], Iterable[Line]]) -> None:
+        previous = None
+        recognized = ()
+        while True:
+            with self._ready:
+                self._ready.wait_for(lambda: self._closed or self._pending is not None)
+                if self._closed:
+                    return
+                task, self._pending = self._pending, None
+            try:
+                lines = task.data
+                if lines is None:
+                    image = task.image
+                    stamp = (
+                        image.size,
+                        image.mode,
+                        blake2b(image.tobytes(), digest_size=16).digest(),
+                    )
+                    if not task.token.active():
+                        continue
+                    if stamp != previous or not recognized:
+                        recognized = _freeze(recognize(image))
+                        previous = stamp
+                    lines = recognized
+                if not lines:
+                    self._publish(task, WorkerResult(task.task_id, None, "", "没看清，再框大点"))
+                    continue
+                preview = WorkerResult(
+                    task.task_id,
+                    None,
+                    None,
+                    "翻译中…",
+                    "\n".join(s for _, s in lines),
+                    (task.image, lines),
+                )
+                with self._ready:
+                    if task.token.active():
+                        self.results.put(preview)
+                        self._network = task, lines
+                        self._ready.notify_all()
+            except Exception:
+                self._publish(task, WorkerResult(task.task_id, None, "", "识别失败"))
+            finally:
+                task = image = preview = lines = None
+
+    def _network_loop(self) -> None:
+        while True:
+            with self._ready:
+                self._ready.wait_for(lambda: self._closed or self._network is not None)
+                if self._closed:
+                    return
+                task, lines = self._network
+                self._network = None
+            self._translate(task, lines)
+            del task, lines
+
+    def _translate(self, task: _Task, lines: Lines) -> None:
+        used = []
+
+        def convert(text: str) -> str:
+            if not task.token.active():
+                raise InterruptedError
+            value, provider = self._translator.translate(
+                text,
+                *OPTIONS[task.direction][1:],
+                task.engine,
+                task.token.active,
+            )
+            if provider not in used:
+                used.append(provider)
+            return value
+
+        try:
+            if task.engine == tr.LOCAL:
+                output, layers = lines, (None, None, None)
+            else:
+                limit = 470 if task.engine == tr.MEMORY else 1480
+                output = paragraph.translate(lines, convert, limit)
+                if not task.token.active():
+                    return
+                layers = self._projector(task.image, output, source=lines)
+            text = "\n".join(s for _, s in output)
+            result = WorkerResult(task.task_id, layers, text, "", providers=tuple(used))
+        except InterruptedError:
+            return
+        except tr.Unavailable as exc:
+            result = WorkerResult(task.task_id, None, "", f"网络 · {exc}")
+        except Exception as exc:
+            network = isinstance(exc, (requests.RequestException, KeyError, ValueError))
+            result = WorkerResult(task.task_id, None, "", "网络开小差了" if network else "排版失败")
+        self._publish(task, result)

@@ -1,9 +1,16 @@
-"""Windows launch stub for both Crow tools."""
+"""Windows launcher. Importing this file never starts a GUI."""
 import sys
 
-if __name__ == "__main__":
+
+def launch() -> int | None:
     if "--code" in sys.argv:
         from crow_overlay_app.ui.reader import main
-        main()
+    elif "--verify" in sys.argv or "--test" in sys.argv:
+        from tests.smoke import main
     else:
-        from crow_overlay_app.ui import overlay
+        from crow_overlay_app.ui.overlay import main
+    return main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(launch())

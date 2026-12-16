@@ -397,3 +397,10 @@ def draw_rgba(hwnd: int, image: Image.Image, left: int, top: int) -> None:
                              ct.byref(wt.SIZE(width, height)), dc,
                              ct.byref(wt.POINT()), 0, blend, ULW_ALPHA):
             raise RuntimeError("无法显示透明图层。")
+
+register_hotkey = user_api("RegisterHotKey", wt.BOOL, wt.HWND, ct.c_int, wt.UINT, wt.UINT)
+unregister_hotkey = user_api("UnregisterHotKey", wt.BOOL, wt.HWND, ct.c_int)
+peek_message = user_api("PeekMessageW", wt.BOOL, ct.POINTER(wt.MSG), wt.HWND,
+              wt.UINT, wt.UINT, wt.UINT)
+wait_messages = user_api("MsgWaitForMultipleObjects", wt.DWORD, wt.DWORD,
+              ct.POINTER(wt.HANDLE), wt.BOOL, wt.DWORD, wt.DWORD)

@@ -22,13 +22,11 @@ _SYNCHRONIZE = 0x00100000
 # Private ctypes bindings avoid changing the translation listener's prototypes.
 
 
-_register = win32.user_api("RegisterHotKey", wt.BOOL, wt.HWND, ct.c_int, wt.UINT, wt.UINT)
-_unregister = win32.user_api("UnregisterHotKey", wt.BOOL, wt.HWND, ct.c_int)
+_register = win32.register_hotkey
+_unregister = win32.unregister_hotkey
 _pressed = win32.user_api("GetAsyncKeyState", wt.SHORT, ct.c_int)
-_peek = win32.user_api("PeekMessageW", wt.BOOL, ct.POINTER(wt.MSG), wt.HWND,
-              wt.UINT, wt.UINT, wt.UINT)
-_wait = win32.user_api("MsgWaitForMultipleObjects", wt.DWORD, wt.DWORD,
-              ct.POINTER(wt.HANDLE), wt.BOOL, wt.DWORD, wt.DWORD)
+_peek = win32.peek_message
+_wait = win32.wait_messages
 _create = win32.kernel_api("CreateEventW", wt.HANDLE, ct.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR)
 _open = win32.kernel_api("OpenEventW", wt.HANDLE, wt.DWORD, wt.BOOL, wt.LPCWSTR)
 _check = win32.kernel_api("WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
