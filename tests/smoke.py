@@ -3,6 +3,7 @@
 import os
 import sys
 import tkinter as tk
+from ctypes import wintypes as wt
 
 from crow_overlay_app.ocr.tesseract import shutdown
 from crow_overlay_app.ocr.translation import read
@@ -181,9 +182,32 @@ class SmokeOverlay(OverlayController):
             if not self.session.live:
                 self.root.after(400, self.scan, self.session.epoch)
         elif self.stage == 1 and txt == "你好世界":
-            self.stage = 2
-            self.stop()
-            self.root.after(100, self.root.quit)
+            self.switch_view(pr.REPLACE)
+            self.root.after(180, self.verify_inline_close)
+
+    def verify_inline_close(self):
+        # Exercise real Windows hit testing, without installing a system hook
+        # or moving the user's pointer. Test both a clear gap and translated ink.
+        assert self.replacing()
+        box = self.session.region
+        handle = win32.get_hwnd(self.overlay)
+        assert win32.is_click_through(handle)
+        gesture = focus.InlineClick(box, self.scroll_lock.source, handle, self.keys)
+        self.scroll_lock.gesture = gesture
+        for x, y in ((box[0] + 4, box[1] + 4), ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)):
+            point = wt.POINT(x, y)
+            assert gesture.button(0x201, point)
+            assert gesture.button(0x202, point)
+            self._dispatch_keys()
+            assert self.replacing()
+        assert gesture.button(0x201, point)
+        assert gesture.button(0x202, point)
+        self._dispatch_keys()
+        assert self.session.phase == "idle" and self.session.region is None
+        assert not self.overlay.winfo_ismapped() and not self.bar.winfo_ismapped()
+        assert self.scroll_lock.source is None and self.scroll_lock.gesture is None
+        self.stage = 2
+        self.root.after(100, self.root.quit)
 
     def on_result(self, txt, note):
         print(

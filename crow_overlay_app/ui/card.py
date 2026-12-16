@@ -460,6 +460,7 @@ class ResultCard:
             self.session.peeking = True
             if self.replacing():
                 self.session.show = False
+                self.inline_clicks(False)
                 self.overlay_fade.set(0.0, 0.15)
             else:
                 self.compare()
@@ -468,6 +469,7 @@ class ResultCard:
             if not self.session.show:
                 self.session.show = True
                 if self.replacing():
+                    self.inline_clicks(True)
                     self.overlay_fade.set(1.0, 0.15)
                 elif self.session.answer or self.pending_note():
                     self.display()

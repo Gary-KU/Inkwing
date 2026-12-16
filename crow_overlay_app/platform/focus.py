@@ -22,6 +22,9 @@ def save(name: str, enabled: bool) -> None:
 
 _CALLBACK = ct.WINFUNCTYPE(ct.c_ssize_t, ct.c_int, wt.WPARAM, wt.LPARAM)
 _WHEELS = (0x020A, 0x020E)  # WM_MOUSEWHEEL and WM_MOUSEHWHEEL
+_LEFT_DOWN, _LEFT_UP = 0x0201, 0x0202
+_double_time = win32.user_api("GetDoubleClickTime", wt.UINT)
+_metric = win32.user_api("GetSystemMetrics", ct.c_int, ct.c_int)
 
 
 _window_at = win32.window_from_point
@@ -43,18 +46,59 @@ def window_at(point) -> int | None:
     )  # GA_ROOT includes the application's child controls.
 
 
-class WheelLock:
-    """Filter wheel input for just the selected top-level window.
+class InlineClick:
+    """A pair of completed clicks in one displayed replacement, including its clear gaps."""
 
-    Install only while enabled in a selection. Windows delivers the callback
-    to the installing thread, so it can keep pumping while Tk paints a frame.
-    No Tk calls, I/O or event history on that thread.
+    def __init__(self, box: win32.Rect, source: int, overlay: int, events):
+        self.box, self.source, self.overlay = box, source, overlay
+        self.events = events
+        self.interval = _double_time() / 1000
+        self.dx = max(1, _metric(36) // 2)  # SM_CXDOUBLECLK
+        self.dy = max(1, _metric(37) // 2)  # SM_CYDOUBLECLK
+        self.down = self.first = None
+
+    def _near(self, click, x, y):
+        return abs(x - click[0]) <= self.dx and abs(y - click[1]) <= self.dy
+
+    def button(self, message, point):
+        x, y = point.x, point.y
+        if message == _LEFT_DOWN:
+            if not near(self.box, x, y, 0) or window_at(point) not in (self.source, self.overlay):
+                self.first = self.down = None
+                return False
+            self.down = x, y, time.monotonic()
+            return True
+        click, self.down = self.down, None
+        if not click:
+            return False
+        # Consume the matching release, even when the pointer left the crop.
+        if not self._near(click, x, y) or not near(self.box, x, y, 0):
+            self.first = None
+        elif (
+            self.first
+            and self._near(self.first, *click[:2])
+            and click[2] - self.first[2] <= self.interval
+        ):
+            self.first = None
+            self.events.put(self)
+        else:
+            self.first = click
+        return True
+
+
+class WheelLock:
+    """Share the selection's mouse filter between scrolling and inline clicks.
+
+    No Tk calls on the Windows message thread. Only the current replacement
+    can enqueue a close request, and wheel locking remains independently optional.
     """
 
     def __init__(self):
         self.source = None
         self.thread = None
         self.active = False
+        self._wheel = False
+        self.gesture: InlineClick | None = None
 
     def select(self, rect: win32.Rect) -> None:
         self.close()
@@ -62,7 +106,25 @@ class WheelLock:
         self.source = window_at(wt.POINT((x + r) // 2, (y + b) // 2))
 
     def enable(self, enabled: bool) -> bool:
-        if not enabled:
+        self._wheel = enabled
+        return self._sync()
+
+    def watch(self, box=None, overlay=None, events=None) -> bool:
+        if box is None:
+            if self.gesture is None:
+                return True
+            self.gesture = None
+            return self._sync()
+        if not self.source:
+            return False
+        self.gesture = InlineClick(box, self.source, overlay, events)
+        if self._sync():
+            return True
+        self.gesture = None
+        return False
+
+    def _sync(self) -> bool:
+        if not self._wheel and not self.gesture:
             # Pass through immediately, even before the worker receives WM_QUIT.
             self.active = False
             thread, self.thread = self.thread, None
@@ -76,10 +138,12 @@ class WheelLock:
         self.thread = threading.Thread(target=self._pump, args=(ready,), daemon=True)
         self.thread.start()
         if not ready.wait(0.35):
+            self.gesture = None
             self.enable(False)
         return self.active
 
     def close(self) -> None:
+        self.gesture = None
         self.enable(False)
         self.source = None
 
@@ -89,17 +153,22 @@ class WheelLock:
         _peek(ct.byref(msg), None, 0, 0, 0)  # Ensure the thread has a message queue.
 
         @_CALLBACK
-        def filter_wheel(code, message, data):
-            if code == 0 and message in _WHEELS and self.active and self.thread is thread:
+        def filter_input(code, message, data):
+            if code == 0 and self.active and self.thread is thread:
                 try:
                     # The first field of MSLLHOOKSTRUCT is POINT, in desktop coordinates.
-                    if window_at(wt.POINT.from_address(data)) == self.source:
-                        return 1
+                    if self._wheel and message in _WHEELS:
+                        if window_at(wt.POINT.from_address(data)) == self.source:
+                            return 1
+                    gesture = self.gesture
+                    if gesture and message in (_LEFT_DOWN, _LEFT_UP):
+                        if gesture.button(message, wt.POINT.from_address(data)):
+                            return 1
                 except (ValueError, OSError):
                     pass
             return _next(None, code, message, data)
 
-        handle = _hook(win32.WH_MOUSE_LL, filter_wheel, _get_module(None), 0)  # WH_MOUSE_LL
+        handle = _hook(win32.WH_MOUSE_LL, filter_input, _get_module(None), 0)  # WH_MOUSE_LL
         try:
             if self.thread is thread:
                 self.active = bool(handle)

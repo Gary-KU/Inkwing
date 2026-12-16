@@ -292,6 +292,7 @@ class ToolbarController:
             and not self.dragging
             and not self.adjusting
             and not self.inside(self.rim, x, y)
+            and not (self.session.show and self.replacing() and self.inside(self.overlay, x, y))
             and not self.capture_choice.get()
             and not self.session.live
             and not self.session.locked

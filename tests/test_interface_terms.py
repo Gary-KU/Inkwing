@@ -36,6 +36,29 @@ class InterfaceTermsTests(unittest.TestCase):
             with self.subTest(source=source, target=target):
                 self.assertIsNone(translate_labels("Open", source, target))
 
+    def test_clipped_adjective_and_whole_electrical_property(self):
+        for text, result in (
+            ("constant-", "恒定-"),
+            ("constant -", "恒定-"),
+            ("constant_", "恒定_"),
+            ("constant-charge-current-max-microamp", "恒定充电电流上限（微安）"),
+            ("constant-charge-voltage-max-microvolt", "恒定充电电压上限（微伏）"),
+            ("input_current_limit", "输入电流限制"),
+            ("charge current", "充电电流"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(translate_labels(text, "auto", "zh-CN"), result)
+        for text in (
+            "constant",
+            "constant - 1",
+            "constant-value",
+            "thermal_limit()",
+            "voltage = 5;",
+            "constant-charge-current-max-microamp = <2000000>;",
+            "a constant current source",
+        ):
+            self.assertIsNone(translate_labels(text, "en", "zh-CN"))
+
     def test_does_not_translate_part_of_a_selection(self):
         for unknown in ("Hello", "Bye", "Good morning", "Test", "Hello world", "自定义", "???"):
             with self.subTest(unknown=unknown):

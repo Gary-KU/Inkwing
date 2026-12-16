@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from PIL import ImageChops
 
 from crow_overlay_app.paths import CODE_ENTRY
+from crow_overlay_app.platform import focus, sound, win32
 from crow_overlay_app.platform import shortcut as crow_shortcut
-from crow_overlay_app.platform import sound, win32
 from crow_overlay_app.platform.hotkeys import (
     CODE,
     ESCAPE,
@@ -298,6 +298,10 @@ class OverlayController(
             self.stop()
         while not self.keys.empty():
             item = self.keys.get()
+            if isinstance(item, focus.InlineClick):
+                if item is self.scroll_lock.gesture:
+                    self.finish_inline()
+                continue
             key, ticket = item if isinstance(item, tuple) else (item, None)
             if ticket is not None and ticket != self.captures.current():
                 continue

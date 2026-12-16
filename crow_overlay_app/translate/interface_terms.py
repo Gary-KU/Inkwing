@@ -1,4 +1,6 @@
-"""Exact English interface labels for immediate offline Chinese translation."""
+"""Exact English interface labels and recognizable technical compounds."""
+
+import re
 
 _LABELS = {
     # Dialogs and navigation
@@ -154,6 +156,69 @@ _LABELS = {
 }
 
 
+# Keep a clipped identifier's separator with its adjective. A bare word in
+# running text can have a different meaning and is left to the model.
+_PREFIX = {
+    "constant": "恒定",
+    "variable": "可变",
+    "maximum": "最大",
+    "minimum": "最小",
+    "default": "默认",
+    "input": "输入",
+    "output": "输出",
+    "voltage": "电压",
+    "frequency": "频率",
+    "battery": "电池",
+    "thermal": "温度",
+    "power": "电源",
+    "charging": "充电",
+}
+_QUANTITIES = {"current": "电流", "voltage": "电压", "power": "功率", "frequency": "频率"}
+_UNITS = {
+    "microamp": "微安",
+    "milliamp": "毫安",
+    "microvolt": "微伏",
+    "millivolt": "毫伏",
+    "microwatt": "微瓦",
+    "milliwatt": "毫瓦",
+    "hz": "赫兹",
+}
+_MODIFIERS = {
+    "constant": "恒定",
+    "charge": "充电",
+    "charging": "充电",
+    "discharge": "放电",
+    "input": "输入",
+    "output": "输出",
+    "battery": "电池",
+    "supply": "供电",
+}
+_LIMITS = {"max": "上限", "min": "下限", "limit": "限制"}
+
+
+def _technical(label: str) -> str | None:
+    """Recognize whole electrical property names, never rewrite a substring of code."""
+    prefix = re.fullmatch(r"([a-z]+) *([-_])", label)
+    if prefix and prefix[1] in _PREFIX:
+        return _PREFIX[prefix[1]] + prefix[2]
+    if not re.fullmatch(r"[a-z]+(?:[-_ ][a-z]+){1,6}", label):
+        return None
+    words = re.split("[-_ ]", label)
+    unit = _UNITS.get(words[-1])
+    if unit:
+        words.pop()
+    limit = _LIMITS.get(words[-1])
+    if limit:
+        words.pop()
+    if not words or words[-1] not in _QUANTITIES:
+        return None
+    quantity = _QUANTITIES[words.pop()]
+    if len(words) > 2 or any(word not in _MODIFIERS for word in words):
+        return None
+    name = "".join(_MODIFIERS[word] for word in words) + quantity
+    return name + (limit or "") + (f"（{unit}）" if unit else "")
+
+
 def translate_labels(text: str, source: str, target: str) -> str | None:
     """Preserve layout and return a translation only when every label is known."""
     if source not in ("auto", "en") or target != "zh-CN":
@@ -170,6 +235,11 @@ def translate_labels(text: str, source: str, target: str) -> str | None:
             if label.endswith(suffix):
                 label = label[: -len(suffix)].rstrip()
                 break
+        technical = _technical(label)
+        if technical:
+            output.append(line.replace(label, technical, 1))
+            matched = True
+            continue
         # Keep acronyms, constants, mixed-case identifiers and lookalikes out.
         if not label.isascii():
             return None

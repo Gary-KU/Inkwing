@@ -1,5 +1,6 @@
 """Local translation layers. All coordinates are relative to the captured area."""
 
+import re
 from collections.abc import Iterator, Sequence
 from functools import lru_cache
 from statistics import median
@@ -415,6 +416,84 @@ def _uses_bold(delta: Image.Image) -> bool:
     return contour > 0 and 2 * area / contour > max(1.32, (box[3] - box[1]) * 0.135)
 
 
+def _identifier_prefix(
+    layer: Image.Image, im: Image.Image, rect: Box, original: str, text: str
+) -> bool:
+    """Fit a translated identifier prefix against its original visible separator."""
+    match = re.fullmatch(r"[A-Za-z][A-Za-z0-9]{2,39}\s*([-_])", original.strip())
+    if not match:
+        return False
+    separator = match[1]
+    label = text.strip().removesuffix(separator).rstrip()
+    if not re.fullmatch(r"[一-鿿]{1,12}", label):
+        return False
+    left, top, right, bottom = rect
+    if not (14 <= right - left <= 800 and 8 <= bottom - top <= 80):
+        return False
+    sample = im.crop(rect).convert("RGB")
+    paper, fallback, _ = colors(im, rect)
+    background = Image.new("RGB", sample.size, paper)
+    delta = _distance(sample, background)
+    limit = max(24, round(delta.getextrema()[1] * 0.3))
+    mask = delta.point([0] * limit + [255] * (256 - limit))
+    # A few pixels of the adjacent line can inflate the OCR height dramatically.
+    bands = re.finditer(rb"[^\x00]+", bytes(mask.getprojection()[1]))
+    band = max(bands, key=lambda item: len(item[0]), default=None)
+    if band is None or len(band[0]) < 5:
+        return False
+    start, end = band.span()
+    height = end - start
+    base = min(sample.height, end + height // 2) if separator == "_" else end
+    strip = mask.crop((0, start, sample.width, base))
+    # Preserve the actual dash and any stroke of the next letter caught by the crop.
+    runs = re.finditer(rb"[^\x00]+", bytes(strip.getprojection()[0]))
+    for run in reversed(list(runs)):
+        x, edge = run.span()
+        if sample.width - edge > max(5, height // 2):
+            return False
+        _, y, _, lower = strip.crop((x, 0, edge, strip.height)).getbbox()
+        if edge - x >= 3 and lower - y <= max(2, height // 4):
+            break
+    else:
+        return False
+    if x < sample.width * 0.6:
+        return False
+    if separator == "-" and not 0.2 <= (y + lower) / (2 * height) <= 0.8:
+        return False
+    if separator == "_" and lower < height * 0.85:
+        return False
+    gap = max(2, round(height * 0.22))
+    size = min(32, max(12, round(height * 1.25)))
+    font = theme.font(size)
+    ink_left, ink_top, ink_right, ink_bottom = font.getbbox(label)
+    glyph_height = ink_bottom - ink_top
+    if ink_right - ink_left > x - gap or glyph_height > sample.height:
+        return False
+    glyph_top = max(0, min(sample.height - glyph_height, end + 1 - glyph_height))
+    if start > glyph_top and delta.crop((0, glyph_top, x - 1, start)).getextrema()[1] > 12:
+        return False
+    # Restrict erasure to the measured ink band on a flat editor background.
+    if any(
+        delta.crop((0, row, x - 1, row + 1)).getextrema()[1] > 12
+        for row in (start - 1, end)
+        if 0 <= row < sample.height
+    ):
+        return False
+    stroke = delta.crop((0, start, x - 1, end))
+    color = _source_ink(sample.crop((0, start, x - 1, end)), stroke, paper, fallback)
+    changed = Image.new("L", sample.size)
+    changed.paste(stroke.point([0] * 4 + [255] * 252), (0, start))
+    glyphs = Image.new("L", sample.size)
+    ImageDraw.Draw(glyphs).text(
+        (x - gap - ink_right, glyph_top - ink_top), label, font=font, fill=255
+    )
+    background.paste(color, (0, 0, *sample.size), glyphs)
+    layer.paste(
+        background, (left, top), ImageChops.lighter(changed, glyphs.point([0] + [255] * 255))
+    )
+    return True
+
+
 def _replacement(
     layer: Image.Image, im: Image.Image, rect: Box, text: str, rects: Sequence[Box], typical: float
 ) -> bool:
@@ -560,6 +639,12 @@ class InlinePages:
                 continue
             x, y, right, bottom = rect
             if x >= right or y >= bottom:
+                continue
+            if (
+                len(blocks) == len(source) == 1
+                and box in originals
+                and _identifier_prefix(self.image, im, rect, source[0][1], text)
+            ):
                 continue
             if box in originals and _replacement(self.image, im, rect, text, rects, typical + 4):
                 continue

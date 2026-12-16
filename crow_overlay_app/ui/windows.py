@@ -19,6 +19,7 @@ class OverlayWindows:
         self.overlay = self.window()
         self.pane = tk.Label(self.overlay, bg=TRANSPARENT_KEY, bd=0)
         self.pane.pack(fill="both", expand=True)
+        self.pane.bind("<Double-ButtonRelease-1>", self.finish_inline)
         self.veil = self.window()
         self.veil.attributes("-transparentcolor", "")
         self.rim = self.window()
@@ -146,7 +147,35 @@ class OverlayWindows:
             and self.overlay.winfo_ismapped()
         )
 
+    def finish_inline(self, event=None) -> str:
+        if (
+            self.session.phase == "run"
+            and self.session.show
+            and not self.session.peeking
+            and self.replacing()
+            and self.current_translation()
+            and not self.dragging
+            and not self.adjusting
+            and not self.menu.visible()
+            and not (self.popup and self.popup.winfo_exists())
+        ):
+            self.stop()
+        return "break"
+
+    def inline_clicks(self, visible: bool) -> None:
+        # Use the selection's input filter so even a transparent gap in the
+        # translated text can be double-clicked without opening the file behind it.
+        handle = win32.get_hwnd(self.overlay)
+        if visible and self.policy.wheel:
+            # Tk can still receive clicks on the painted glyphs if the hook fails.
+            passthrough = self.scroll_lock.watch(self.session.region, handle, self.keys)
+        else:
+            self.scroll_lock.watch()
+            passthrough = True
+        win32.click_through(handle, passthrough)
+
     def hide_layer(self) -> None:
+        self.scroll_lock.watch()
         self.focus_dark = None
         self.veil.withdraw()
         self.rim.withdraw()
@@ -442,7 +471,7 @@ class OverlayWindows:
             if positions:
                 self.draw_rim(self.session.region, self.focus_dark)
             self.overlay.lift()
-        win32.click_through(win32.get_hwnd(self.overlay))
+        self.inline_clicks(inline)
         if not positions:
             bounds = (
                 min(x, self.session.region[0]),
