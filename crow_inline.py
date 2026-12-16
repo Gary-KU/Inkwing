@@ -10,6 +10,74 @@ gdi = c.windll.gdi32
 gdi.CreateCompatibleDC.restype = gdi.SelectObject.restype = gdi.CreateDIBSection.restype = w.HANDLE
 user.CreateWindowExW.restype = w.HWND
 user.GetDC.restype = w.HDC
+user.MonitorFromRect.restype = w.HANDLE
+
+
+class _Monitor(c.Structure):
+    _fields_ = [("size", w.DWORD), ("screen", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
+
+
+class _Composition(c.Structure):
+    _fields_ = [("attribute", c.c_int), ("data", c.c_void_p), ("size", c.c_size_t)]
+
+
+def surroundings(area, work):
+    """Four nonoverlapping surfaces keep native blur out of the selected text."""
+    l, t, r, b = work
+    x, y, right, bottom = area
+    x, y, right, bottom = max(l,x), max(t,y), min(r,right), min(b,bottom)
+    if x >= right or y >= bottom:
+        return []
+    bands = [(l,t,r,y), (l,bottom,r,b), (l,y,x,bottom), (right,y,r,bottom)]
+    return [rect for rect in bands if rect[0] < rect[2] and rect[1] < rect[3]]
+
+
+def frost_color(snapshot):
+    sample = snapshot.convert("L")
+    sample.thumbnail((96,96))
+    return (7,11,18,105) if median(sample.tobytes()) < 112 else (249,251,255,125)
+
+
+class Focus:
+    """DWM blurs the background locally. No extra desktop capture is needed."""
+    def __init__(self):
+        self.windows = []
+
+    def hide(self):
+        for hwnd in self.windows:
+            user.DestroyWindow(hwnd)
+        self.windows.clear()
+
+    def show(self, area, color, behind):
+        if self.windows:
+            return
+        info = _Monitor()
+        info.size = c.sizeof(info)
+        monitor = w.HANDLE(user.MonitorFromRect(c.byref(w.RECT(*area)), 2))
+        if not user.GetMonitorInfoW(monitor, c.byref(info)):
+            return
+        box = info.work
+        try:
+            for x,y,r,b in surroundings(area, (box.left,box.top,box.right,box.bottom)):
+                width, height = r-x, b-y
+                hwnd = w.HWND(user.CreateWindowExW(0x080800A8, "STATIC", None, 0x80000000,
+                                                   x, y, width, height, None, None, None, None))
+                if not hwnd:
+                    raise OSError()
+                self.windows.append(hwnd)
+                if not user.SetWindowDisplayAffinity(hwnd, 0x11):
+                    raise OSError()
+                draw_rgba(hwnd, Image.new("RGBA", (width,height), color), x, y)
+                # Keep the tint on Windows configurations without backdrop blur.
+                accent = getattr(user, "SetWindowCompositionAttribute", None)
+                if accent:
+                    policy = (w.DWORD * 4)(3,0,0,0)
+                    data = _Composition(19,c.addressof(policy),c.sizeof(policy))
+                    accent(hwnd,c.byref(data))
+                if not user.SetWindowPos(hwnd, behind, x, y, width, height, 0x50):
+                    raise OSError()
+        except (MemoryError, OSError, RuntimeError, ValueError):
+            self.hide()
 
 
 def grab_region(area):
@@ -147,11 +215,13 @@ def render(background, boxes, comments, prefix, opacity):
 class Inline:
     def __init__(self, root):
         self.root = root
+        self.focus = Focus()
         self.window = None
         self.timer = None
         self.on_change = None
 
     def hide(self):
+        self.focus.hide()
         if self.timer is not None:
             self.root.after_cancel(self.timer)
             self.timer = None
@@ -163,6 +233,7 @@ class Inline:
 
     def show(self, area, snapshot, boxes, comments, prefix, opacity, pending=False):
         self.hide()
+        self.area, self.tint = area, frost_color(snapshot)
         x, y, right, bottom = area
         screen_right = user.GetSystemMetrics(76) + user.GetSystemMetrics(78)
         self.region = (x, y, min(screen_right, right+540), bottom)
@@ -188,6 +259,8 @@ class Inline:
         user.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
         if not user.SetWindowPos(hwnd, w.HWND(-1), x, y, image.width, image.height, 0x50):
             raise RuntimeError("无法定位行尾注释。")
+        if count:
+            self.focus.show(self.area, self.tint, self.window)
         self.timer = self.root.after(220, self.check)
         return count
 
@@ -198,6 +271,7 @@ class Inline:
         if count:
             draw_rgba(self.window, image, *self.region[:2])
             self.footprint = image.getchannel("A").point(lambda a: 255 if a else 0)
+            self.focus.show(self.area, self.tint, self.window)
         return count
 
     def check(self):

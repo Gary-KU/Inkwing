@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageTk
 import crow_shortcut
+from crow_menu import Menu
 from crow_controls import Button, Opacity, surface, titlebar
 
 from crow_code_engine import explain
@@ -93,6 +94,7 @@ def annotate(source, result):
 class Reader:
     def __init__(self, root, event=None, capture_event=None):
         self.root, self.event = root, event
+        self.theme_menu = Menu(root)
         self.capture_event = capture_event
         self.inline = Inline(root)
         self.inline.on_change = self.detach_hud
@@ -111,9 +113,10 @@ class Reader:
         self.job = self.selection = self.result = None
         self.capture_timer = None
         self.picker_escape = None
+        self.capture_ticket = self.last_request = None
         self.shortcut_since = time.monotonic()
         self.last_key = None
-        self.hotkey = crow_shortcut.Shortcut(lambda: self.events.put(("capture", None)))
+        self.hotkey = crow_shortcut.Shortcut(lambda ticket: self.events.put(("capture", ticket)))
         self.peek = self.demo = self.viewing = False
         self.color_job = None
         self.row_map = []
@@ -134,19 +137,14 @@ class Reader:
         self.finish(DEMO, demo=True)
         self.hotkey.start()
         self.sync_key()
-        root.after(70, self.poll)
+        root.after(10, self.poll)
 
     def appearance_menu(self):
-        if getattr(self, "theme_menu", None):
-            self.theme_menu.destroy()
-        menu = self.theme_menu = tk.Menu(self.root, tearoff=False, bg=self.paper, fg=self.ink,
-                       activebackground=self.primary, activeforeground=self.on_primary,
-                       font=("Microsoft YaHei UI", -14))
-        for name in THEMES:
-            menu.add_command(label=("✓  " if name == self.theme else "    ") + name,
-                             command=lambda n=name: self.switch_theme(n, save=True))
+        rows = [dict(kind="radio", label=n, selected=n==self.theme,
+                     command=lambda n=n: self.switch_theme(n, save=True)) for n in THEMES]
         button = self.theme_button
-        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty()+button.winfo_height()+4)
+        self.theme_menu.open(rows, self.theme, button.winfo_rootx(),
+                             button.winfo_rooty()+button.winfo_height()+5)
 
     def switch_theme(self, name, save=False):
         if (name == self.theme or self.settings or self.selection or self.job
@@ -751,6 +749,7 @@ class Reader:
         try:
             count = self.inline.refresh(self.capture_info[2], result["comments"], prefix, self.alpha.get()/100)
         except (OSError, RuntimeError, tk.TclError):
+            self.inline.hide()
             count = 0
         self.hud_result = result
         if final:
@@ -789,7 +788,42 @@ class Reader:
             self.status.configure(text="Alt + C 已启用，翻译或解读运行时可用。" if active
                                   else "正在注册 Alt + C…" if pending else "Alt + C 已关闭。")
 
-    def request_capture(self):
+    def yield_capture(self):
+        """Remove each stage of the screen operation before releasing the desktop."""
+        if self.selection:
+            self.end_selection(background=True)
+        if self.capture_timer is not None:
+            self.root.after_cancel(self.capture_timer)
+            self.capture_timer = None
+            if self.root.state() == "withdrawn":
+                self.root.iconify()
+        if self.job and (self.mode == "ocr" or self.hud_pending):
+            self.job.set()
+            self.job = None  # queued previews and completions no longer match
+            self.busy(False)
+            self.status.configure(text="已切换框选，原码已保留。")
+        self.clear_hud()
+        self.capture_ticket = None
+        crow_shortcut.captures.release()
+
+    def check_capture(self):
+        if self.capture_ticket is None:
+            return
+        current = crow_shortcut.captures.current()
+        if current != self.capture_ticket and not (current & 1):
+            self.yield_capture()
+        elif not (self.selection or self.capture_timer or self.hud_pending or
+                  self.inline.window or self.companion.win or (self.job and self.mode == "ocr")):
+            self.capture_ticket = None
+            crow_shortcut.captures.release()
+
+    def request_capture(self, ticket):
+        if not (ticket and ticket & 1) or ticket != crow_shortcut.captures.current() or ticket == self.last_request:
+            return
+        self.last_request = ticket
+        if self.capture_ticket and ticket - self.capture_ticket > 2:
+            # C -> X -> C can finish before the reader's next poll.
+            self.yield_capture()
         if self.selection:
             self.end_selection()
             return
@@ -811,7 +845,7 @@ class Reader:
             self.show()
             self.status.configure(text="请先取消或等待当前任务完成。")
         else:
-            self.capture(auto=self.hud_enabled)
+            self.capture(auto=self.hud_enabled, ticket=ticket)
 
     def show(self):
         self.clear_hud()
@@ -825,12 +859,21 @@ class Reader:
         else:
             self.box.focus_force()
 
-    def capture(self, auto=False):
+    def capture(self, auto=False, ticket=None):
+        self.theme_menu.close()
         if self.settings:
             self.show()
             return
         if self.job or self.selection:
             return
+        switch = crow_shortcut.captures
+        ticket = switch.request(True) if ticket is None else ticket
+        if ticket != switch.current():
+            return
+        if not switch.acquire(ticket):
+            self.root.after(10, self.capture, auto, ticket)
+            return
+        self.capture_ticket = ticket
         # Load language data while the user draws. This reads no screen pixels.
         from crow_code_ocr import prewarm
         threading.Thread(target=prewarm, daemon=True).start()
@@ -849,51 +892,75 @@ class Reader:
         win.deiconify()
         win.update_idletasks()
         hwnd = wt.HWND(U.GetParent(win.winfo_id()))
-        U.SetWindowPos(hwnd, wt.HWND(-1), x, y, w, h, 0x50)
+        style = U.GetWindowLongW(hwnd, -20)
+        U.SetWindowLongW(hwnd, -20, style & ~(0x20 | 0x08000000))
+        U.SetWindowPos(hwnd, wt.HWND(-1), x, y, w, h, 0x40)
         U.SetForegroundWindow(hwnd)
-        U.SetWindowDisplayAffinity(wt.HWND(U.GetParent(win.winfo_id())), 0x11)
+        U.SetWindowDisplayAffinity(hwnd, 0x11)
         pad.create_text(U.GetSystemMetrics(0)//2-x, 47-y, fill="white",
                         text=(f"松手发送给 {self.provider()}    ·    右键取消" if auto else "框选代码    ·    右键取消"),
                         font=("Microsoft YaHei UI", -20, "bold"))
         self.anchor = None
 
         def down(e):
+            if self.selection is not win:
+                return
+            pad.grab_set()
             self.anchor = e.x_root, e.y_root
 
         def drag(e):
-            if self.anchor:
+            if self.selection is win and self.anchor:
                 pad.delete("box")
                 a, b = self.anchor
                 pad.create_rectangle(a-x, b-y, e.x, e.y, outline="#00ffcb",
                                      width=4, fill="white", tags="box")
 
         def up(e):
-            if self.anchor:
-                a, b = self.anchor
-                area = min(a, e.x_root), min(b, e.y_root), max(a, e.x_root), max(b, e.y_root)
-                self.end_selection(area if abs(a-e.x_root) >= 22 and abs(b-e.y_root) >= 10 else None)
+            if self.selection is not win or not self.anchor:
+                return
+            if self.picker_escape.cancelled() or ticket != switch.current():
+                if ticket + 2 == switch.current():
+                    self.last_request = ticket + 2
+                self.end_selection(background=True)
+                return
+            a, b = self.anchor
+            if abs(a-e.x_root) < 22 or abs(b-e.y_root) < 10:
+                self.anchor = None
+                pad.delete("box")
+                if pad.grab_current() == pad:
+                    pad.grab_release()
+                return
+            self.end_selection((min(a, e.x_root), min(b, e.y_root),
+                                max(a, e.x_root), max(b, e.y_root)))
 
         pad.bind("<Button-1>", down)
         pad.bind("<B1-Motion>", drag)
         pad.bind("<ButtonRelease-1>", up)
         win.bind("<Button-3>", lambda e: self.end_selection())
         win.bind("<Escape>", lambda e: self.end_selection())
-        def focus_lost(e):
-            # Alt release and Tk mapping can cause a transient focus change.
-            def check():
-                if self.selection is win and not self.anchor and U.GetForegroundWindow() != hwnd.value:
-                    self.end_selection(background=True)
-            self.root.after(220, check)
-        win.bind("<FocusOut>", focus_lost)
-        win.focus_force()
-        if self.selection is win and U.GetForegroundWindow() != hwnd.value:
-            self.picker_escape = crow_shortcut.SelectionEscape(
-                lambda: self.events.put(("cancel_picker", win)))
+        pad.focus_force()
+        self.picker_escape = crow_shortcut.SelectionEscape(
+            lambda: self.events.put(("cancel_picker", win)))
+
+        def guard():
+            if self.selection is not win:
+                return
+            if self.picker_escape.cancelled() or not (switch.current() & 1):
+                self.end_selection(background=True)
+                return
+            if crow_shortcut.picker_obscured(hwnd):
+                U.SetWindowPos(hwnd, wt.HWND(-1), 0, 0, 0, 0, 0x13)
+            win.after(30, guard)
+        win.after(16, guard)
 
     def end_selection(self, area=None, background=False):
         if not self.selection:
             return
         win, self.selection = self.selection, None
+        self.anchor = None
+        grabbed = win.grab_current()
+        if grabbed and grabbed.winfo_toplevel() == win:
+            grabbed.grab_release()
         if self.picker_escape:
             self.picker_escape.close()
             self.picker_escape = None
@@ -909,6 +976,9 @@ class Reader:
 
     def read_region(self, area):
         self.capture_timer = None
+        if self.capture_ticket != crow_shortcut.captures.current():
+            self.yield_capture()
+            return
         try:
             from crow_code_ocr import recognize_layout
             im = grab_region(area)
@@ -948,10 +1018,18 @@ class Reader:
         if not self.viewing or not self.capture_info or self.job:
             return
         self.root.iconify()
-        self.root.after(280, self.place_notes)
+        self.capture_ticket = crow_shortcut.captures.request(True)
+        self.capture_timer = self.root.after(280, self.place_notes)
 
     def place_notes(self):
+        self.capture_timer = None
+        if self.capture_ticket != crow_shortcut.captures.current():
+            self.yield_capture()
+            return
         if self.root.state() != "iconic" or not self.capture_info or not self.result:
+            return
+        if not crow_shortcut.captures.acquire(self.capture_ticket):
+            self.capture_timer = self.root.after(10, self.place_notes)
             return
         area, snapshot, boxes, _ = self.capture_info
         prefix = comment_format(self.result["language"])[0]
@@ -974,7 +1052,10 @@ class Reader:
             self.last_theme_check = time.monotonic()
             self.switch_theme(theme_name())
         if self.capture_event and K.WaitForSingleObject(self.capture_event, 0) == 0:
-            self.request_capture()
+            self.request_capture(crow_shortcut.captures.current())
+        # A second Alt+C toggles the picker off. A translation supersedes it
+        # even if the reader is waiting for OCR or the model.
+        self.check_capture()
         self.sync_key()
         if self.event and K.WaitForSingleObject(self.event, 0) == 0 and not self.selection:
             self.show()
@@ -982,15 +1063,18 @@ class Reader:
             self.show_progress()
         while not self.events.empty():
             kind, value = self.events.get_nowait()
+            if kind in ("result", "preview"):
+                self.check_capture()
             if kind == "result":
                 self.receive(*value)
             elif kind == "preview":
                 self.preview(*value)
             elif kind == "capture":
-                self.request_capture()
+                self.request_capture(value)
             elif kind == "cancel_picker" and self.selection is value:
                 self.end_selection()
-        self.root.after(15 if self.job or self.selection else 55 if self.last_key[0] else 180, self.poll)
+        self.check_capture()
+        self.root.after(15 if self.job or self.selection or self.last_key[0] or self.capture_ticket else 180, self.poll)
 
     def escape(self, event):
         if self.job:
@@ -1002,6 +1086,7 @@ class Reader:
         return "break"
 
     def close(self):
+        self.theme_menu.close()
         if self.job:
             self.job.set()
         self.hotkey.close()
@@ -1013,11 +1098,17 @@ class Reader:
         for timer in self.root.tk.splitlist(self.root.tk.call("after", "info")):
             self.root.tk.call("after", "cancel", timer)
         self.root.destroy()
+        crow_shortcut.captures.release()
 
 
 def main():
     U.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
     capture = "--capture" in sys.argv
+    if capture:
+        supplied = next((s for s in sys.argv if s.startswith("--ticket=")), None)
+        ticket = int(supplied.split("=", 1)[1]) if supplied else crow_shortcut.captures.request(True)
+        if ticket != crow_shortcut.captures.current():
+            return
     request = wt.HANDLE(K.CreateEventW(None, False, capture, r"Local\CrowCodeReaderCapture"))
     event = K.CreateEventW(None, False, False, r"Local\CrowCodeReaderShow")
     existing = K.GetLastError() == 183

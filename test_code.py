@@ -14,12 +14,42 @@ import crow_models as models
 from crow_quick import preview as local_preview
 from crow_code_engine import _parse, explain, validate_service
 from crow_code_ocr import recognize_layout
-from crow_inline import render, changed, moved
+from crow_inline import render, changed, moved, surroundings, frost_color
+from crow_menu_art import render as menu_image
+from crow_style import THEMES
 
 reader = runpy.run_path(str(Path(__file__).with_name("crow_code.pyw")))
 
 
 class ModelTests(unittest.TestCase):
+    def test_frost_bands_preserve_selected_pixels(self):
+        work = (-1920, 0, 0, 1040)
+        for area in ((-1850, 50, -500, 700),(-2100, 80, -900, 180),work):
+            bands = surroundings(area, work)
+            mask = Image.new("L",(1920,1040),0)
+            for x,y,r,b in bands:
+                rect = (1920+x,y,1920+r,b)
+                self.assertIsNone(mask.crop(rect).getbbox())
+                mask.paste(255,rect)
+            x,y,r,b = area
+            self.assertIsNone(mask.crop((1920+x,y,1920+r,b)).getbbox())
+            self.assertEqual(mask.histogram()[0], (r-max(x,-1920))*(b-y))
+        self.assertLess(frost_color(Image.new("L",(8,8),28))[0],30)
+        self.assertGreater(frost_color(Image.new("L",(8,8),245))[0],230)
+
+    def test_popover_hit_regions(self):
+        rows = [dict(kind="back",label="外观"),dict(kind="separator"),
+                dict(kind="radio",label=THEMES[0],selected=True),
+                dict(kind="command",label="实时翻译",shortcut="Alt + Shift + X")]
+        for theme in THEMES:
+            for scale in (.9, 1.25):
+                image,hits = menu_image(rows,theme,hover=3,scale=scale)
+                self.assertEqual(len(hits), len(rows))
+                self.assertEqual(image.getpixel((0,0))[3], 0)
+                self.assertIsNone(hits[1])
+                self.assertLess(hits[0][3],hits[2][1])
+                self.assertLess(hits[-1][3],image.height)
+
     @patch.object(models, "winreg")
     def test_fast_is_opt_in_and_model_specific(self, registry):
         registry.QueryValueEx.return_value = ('{"model":"gpt-6.2-sol","effort":"low"}', 1)

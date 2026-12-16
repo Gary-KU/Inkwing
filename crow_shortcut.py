@@ -2,6 +2,8 @@
 
 import ctypes as ct
 import logging
+import mmap
+import struct
 import threading
 import time
 import winreg
@@ -10,6 +12,7 @@ from ctypes import wintypes as wt
 _KEY = r"Software\CrowOverlay"
 _VALUE = "CodeHotkey"
 _EVENT = r"Local\CrowCodeAltCActive"
+_CANCEL_PICKER = r"Local\CrowCancelCodeSelection"
 _ID = 4
 _VK_C, _VK_ALT = ord("C"), 0x12
 _MOD_ALT, _MOD_NOREPEAT = 0x0001, 0x4000
@@ -39,6 +42,91 @@ _check = _bind(_kernel.WaitForSingleObject, wt.DWORD, wt.HANDLE, wt.DWORD)
 _signal = _bind(_kernel.SetEvent, wt.BOOL, wt.HANDLE)
 _reset = _bind(_kernel.ResetEvent, wt.BOOL, wt.HANDLE)
 _close = _bind(_kernel.CloseHandle, wt.BOOL, wt.HANDLE)
+_mutex = _bind(_kernel.CreateMutexW, wt.HANDLE, ct.c_void_p, wt.BOOL, wt.LPCWSTR)
+_release = _bind(_kernel.ReleaseMutex, wt.BOOL, wt.HANDLE)
+_ticks = _bind(_kernel.GetTickCount, wt.DWORD)
+_above = _bind(_user.GetWindow, wt.HWND, wt.HWND, wt.UINT)
+_visible = _bind(_user.IsWindowVisible, wt.BOOL, wt.HWND)
+_minimized = _bind(_user.IsIconic, wt.BOOL, wt.HWND)
+_style = _bind(_user.GetWindowLongW, ct.c_long, wt.HWND, ct.c_int)
+
+
+class CaptureSwitch:
+    """Order hotkeys by Windows input time and give only one UI the desktop."""
+    def __init__(self, name=r"Local\CrowCaptureSwitch2"):
+        self._state = mmap.mmap(-1, 8, tagname=name)
+        self._writer = _mutex(None, False, name+"Write")
+        self._screen = _mutex(None, False, name+"Screen")
+        self.held = False
+        if not self._writer or not self._screen:
+            raise ct.WinError(ct.get_last_error())
+
+    def request(self, code, stamp=None):
+        # MSG.time and GetTickCount both wrap every 2**32 ms. Comparing
+        # dispatch times instead would let the delayed Alt+C overtake Alt+X.
+        if stamp is None:
+            stamp = _ticks()
+        if _check(self._writer, 0xffffffff) not in (0, 0x80):
+            raise ct.WinError(ct.get_last_error())
+        try:
+            prev, ticket = struct.unpack_from("<II", self._state)
+            if ticket and (stamp-prev) % (1<<32) >= 1<<31 and (_ticks()-prev) % (1<<32) < 60000:
+                return None
+            ticket = (((ticket >> 1) % 0x7fffffff + 1) << 1) | int(code)
+            struct.pack_into("<I", self._state, 0, stamp)
+            # Publish the new mode and sequence together in one aligned DWORD.
+            wt.DWORD.from_buffer(self._state, 4).value = ticket
+            return ticket
+        finally:
+            _release(self._writer)
+
+    def current(self):
+        return struct.unpack_from("<I", self._state, 4)[0]
+
+    def acquire(self, ticket):
+        # Called on the Tk thread only. Never block the event loop while
+        # the other process is cancelling a drag or withdrawing its HUD.
+        if not ticket or ticket != self.current():
+            return False
+        if not self.held:
+            self.held = _check(self._screen, 0) in (0, 0x80)
+        return self.held
+
+    def release(self):
+        if self.held:
+            _release(self._screen)
+            self.held = False
+
+    def close(self):
+        self.release()
+        _close(self._screen)
+        _close(self._writer)
+        self._state.close()
+
+
+captures = CaptureSwitch()
+
+
+def picker_obscured(hwnd, hint=None):
+    """Ignore the picker's hint and windows that pass mouse input through."""
+    for _ in range(48):
+        hwnd = _above(hwnd, 3)  # GW_HWNDPREV
+        if not hwnd:
+            return False
+        if hwnd != hint and _visible(hwnd) and not _minimized(hwnd) and not (_style(hwnd, -20) & 32):
+            return True
+    return False
+
+
+def cancel_code_picker():
+    """Hand Esc or a new translation selection to the active code picker."""
+    event = _open(2, False, _CANCEL_PICKER)  # EVENT_MODIFY_STATE
+    if not event:
+        return False
+    try:
+        return bool(_signal(event))
+    finally:
+        _close(event)
 
 
 def enabled() -> bool:
@@ -101,10 +189,10 @@ class Shortcut:
     @staticmethod
     def _drain():
         message = wt.MSG()
-        found = False
+        found = None
         while _peek(ct.byref(message), None, _WM_HOTKEY, _WM_HOTKEY, _PM_REMOVE):
             if message.wParam == _ID:
-                found = True
+                found = message.time
         return found
 
     def _listen(self):
@@ -121,18 +209,23 @@ class Shortcut:
                     if not enabled():
                         return
                     next_check = time.monotonic() + 0.25
-                if self._drain() and pending is None:
-                    pending = time.monotonic()
+                stamp = self._drain()
+                if stamp is not None:
+                    pending = captures.request(True, stamp)
+                    pressed_at = time.monotonic()
                 if pending is not None:
+                    if pending != captures.current():
+                        pending = None
+                        continue
                     # Give Alt a moment to come up, but also support holding the chord.
-                    if time.monotonic()-pending < .12 and (_pressed(_VK_ALT) | _pressed(_VK_C)) & 0x8000:
+                    if time.monotonic()-pressed_at < .12 and (_pressed(_VK_ALT) | _pressed(_VK_C)) & 0x8000:
                         self._stop.wait(0.015)
                         continue
                     if self._stop.is_set() or not enabled():
                         return
-                    pending = None
+                    ticket, pending = pending, None
                     try:
-                        self._callback()
+                        self._callback(ticket)
                     except Exception:
                         logging.exception("Crow Alt+C callback failed")
                 _wait(0, None, False, 80, _QS_HOTKEY)
@@ -142,11 +235,15 @@ class Shortcut:
 
 
 class SelectionEscape:
-    """Only while a visible picker lacks focus, handle Esc if nobody owns it."""
+    """Accept cancellation from Esc or from the translation process."""
     def __init__(self, callback):
+        self.event = _create(None, True, False, _CANCEL_PICKER)
         self.stopped = threading.Event()
         self.thread = threading.Thread(target=self.watch, args=(callback,), daemon=True)
         self.thread.start()
+
+    def cancelled(self):
+        return bool(self.event and _check(self.event, 0) == 0)
 
     def watch(self, callback):
         if not _register(None, 5, _MOD_NOREPEAT, 27):
@@ -165,3 +262,6 @@ class SelectionEscape:
     def close(self):
         self.stopped.set()
         self.thread.join(timeout=.2)
+        if self.event:
+            _close(self.event)
+            self.event = None
