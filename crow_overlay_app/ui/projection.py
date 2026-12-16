@@ -5,7 +5,8 @@ from functools import lru_cache
 from statistics import median
 from typing import NamedTuple
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+from PIL.ImageFont import FreeTypeFont
 
 from crow_overlay_app.config import settings
 from crow_overlay_app.ui import theme
@@ -28,7 +29,7 @@ class PageSpec(NamedTuple):
 
     bounds: Box
     ink: str
-    font: ImageFont.FreeTypeFont
+    font: FreeTypeFont
     step: int
     rows: int
     lines: list[str]
@@ -37,7 +38,7 @@ class PageSpec(NamedTuple):
 class TextLayout(NamedTuple):
     """Glyph bounds for a fitted paragraph, excluding line spacing at the edges."""
 
-    font: ImageFont.FreeTypeFont
+    font: FreeTypeFont
     lines: list[str]
     boxes: list[Box]
     height: int
@@ -96,7 +97,7 @@ def colors(im: Image.Image, rect: Box) -> tuple[RGB, str, str]:
     return background, palette.ink, palette.accent
 
 
-def _wrap(text: str, font: ImageFont.FreeTypeFont, width: int) -> Iterator[str]:
+def _wrap(text: str, font: FreeTypeFont, width: int) -> Iterator[str]:
     for part in text.splitlines():
         while part:
             low, high = 0, min(len(part), width // 2 + 1)
@@ -271,13 +272,15 @@ def focus_panel(
     *,
     separate: bool = False,
     waiting: bool = False,
+    dark: bool | None = None,
     scale: float = 1.0,
 ) -> tuple[Image.Image, bool] | None:
     """Frost only selected pixels. The original crop is already in physical pixels."""
     limit, height = available
     thumb = im.convert("RGB")
     thumb.thumbnail((96, 96))
-    dark = median(thumb.convert("L").tobytes()) < 112
+    if dark is None:
+        dark = median(thumb.convert("L").tobytes()) < 112
     palette = tokens(THEMES[int(dark)])
     inset = px(palette.space.lg + palette.space.xs, scale)
     span = limit - px(palette.space.lg, scale)
@@ -472,7 +475,7 @@ def _replacement(
     return True
 
 
-def _prose_lines(text: str, font: ImageFont.FreeTypeFont, width: int) -> Iterator[str]:
+def _prose_lines(text: str, font: FreeTypeFont, width: int) -> Iterator[str]:
     # CJK glyphs are full-em in YaHei. Avoid repeated full-string FreeType
     # measurements for each binary search on each line of a long paragraph.
     widths = {}
@@ -503,7 +506,7 @@ def _prose_lines(text: str, font: ImageFont.FreeTypeFont, width: int) -> Iterato
 
 def _layout_prose(
     text: str, width: int, height: int, typical: float
-) -> tuple[ImageFont.FreeTypeFont, int, int, list[str]]:
+) -> tuple[FreeTypeFont, int, int, list[str]]:
     """Choose a legible size, then paginate instead of shrinking indefinitely."""
     # Keep Chinese prose close to the original x-height, with room for strokes.
     minimum = min(12, max(9, min(height, width) - 1))

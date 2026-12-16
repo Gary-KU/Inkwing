@@ -155,12 +155,10 @@ class OverlayWindows:
             self.overlay_fade.set(1.0)
         self.reset_bar()
 
-    def shade(self, area: win32.Rect, dark: bool, opening: win32.Rect | None = None) -> None:
+    def shade(self, area: win32.Rect, opening: win32.Rect) -> None:
         left, top, right, bottom = area
-        self.veil.configure(
-            bg=tokens(THEMES[int(dark)]).shadow if dark else tokens(THEMES[0]).frost
-        )
-        self.veil.attributes("-alpha", 0.56 if dark else 0.58)
+        self.veil.configure(bg=tokens(THEMES[1]).shadow)
+        self.veil.attributes("-alpha", 0.43)
         handle = win32.get_hwnd(self.veil)
         win32.click_through(handle)
         win32.cutout(handle, area, opening)
@@ -347,8 +345,9 @@ class OverlayWindows:
         )
         work = self.workarea(self.session.region)
         panel = positions = None
-        self.focus_dark = None
-        if (self.session.view_mode == pr.DUAL or status) and self.session.cached:
+        bilingual = self.session.view_mode == pr.DUAL
+        self.focus_dark = True if bilingual else None
+        if (bilingual or status) and self.session.cached:
             work_left, work_top, work_right, work_bottom = work
             space = (work_right - work_left, work_bottom - work_top)
             panel = pr.focus_panel(
@@ -357,6 +356,7 @@ class OverlayWindows:
                 status or self.session.answer,
                 space,
                 scale=self.tool_scale,
+                dark=self.focus_dark,
                 separate=True,
                 waiting=bool(status and self.session.busy),
             )
@@ -378,6 +378,7 @@ class OverlayWindows:
                     self.session.original,
                     status or self.session.answer,
                     space,
+                    dark=self.focus_dark,
                     scale=self.tool_scale,
                 )
                 if panel:
@@ -399,9 +400,9 @@ class OverlayWindows:
                     )
             if panel:
                 image, self.focus_dark = panel
-        if not positions or not self.allow_shade or self.session.view_mode != pr.DUAL:
+        if not positions or not self.allow_shade or not bilingual:
             self.rim.withdraw()
-        if not panel or not self.allow_shade or self.session.view_mode != pr.DUAL:
+        if not panel or not self.allow_shade or not bilingual:
             self.veil.withdraw()
         if image is None:
             if status:
@@ -436,8 +437,8 @@ class OverlayWindows:
         self.apply_capture(self.overlay)
         if inline:
             self.overlay_fade.set(1.0, 0.15)
-        if panel and self.allow_shade and self.session.view_mode == pr.DUAL:
-            self.shade(work, self.focus_dark, self.session.region if positions else None)
+        if panel and self.allow_shade and bilingual:
+            self.shade(work, self.session.region)
             if positions:
                 self.draw_rim(self.session.region, self.focus_dark)
             self.overlay.lift()
@@ -459,6 +460,8 @@ class OverlayWindows:
         self.hide_layer()
         self.session.compact = self.session.engine != tr.LOCAL
         if self.session.compact:
+            if self.session.view_mode == pr.DUAL:
+                self.focus_dark = True
             self.card.withdraw()
             x, y = self.dock(
                 self.session.region,

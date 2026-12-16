@@ -327,6 +327,13 @@ def partial_json(raw: str, lines: Sequence[str]) -> Explanation:
     return {"summary": summary, "language": language, "comments": {}}
 
 
+_PREVIEW_INTERVAL = 0.08
+
+
+def _unfence(content: str) -> str:
+    return re.sub(r"^```(?:json)?\s*|```$", "", content.strip(), flags=re.I)
+
+
 def stream_content(
     response: requests.Response,
     lines: Sequence[str],
@@ -334,13 +341,22 @@ def stream_content(
     cancel: threading.Event,
     done: threading.Event,
 ) -> str:
-    """Read bounded SSE content and emit validated changes to the preview."""
+    """Show the first summary and note promptly, then coalesce rapid SSE deltas."""
     fragments = []
     received_bytes = 0
     last = None
+    next_preview = 0.0
+    # Even a one-character stream can split language and summary at eight quotes.
+    # Bound eager probes so a malformed stream cannot force unbounded rescans.
+    header_probes = 8
+    note_probes = 2
+
+    def stopped() -> bool:
+        return cancel.is_set() or done.is_set()
+
     # Keep latency low for tiny JSON deltas. Do not expose reasoning traces.
     for line in response.iter_lines(chunk_size=256):
-        if cancel.is_set() or done.is_set():
+        if stopped():
             return ""
         received_bytes += len(line)
         if received_bytes > 8_000_000:
@@ -359,12 +375,36 @@ def stream_content(
         if not isinstance(fragment, str) or not fragment:
             continue
         fragments.append(fragment)
-        if partial and ('"' in fragment or "}" in fragment):
-            current = partial_json("".join(fragments), lines)
-            if current["summary"] and current != last:
-                partial(current)
-                last = current
-    return "".join(fragments)
+        if not partial or ('"' not in fragment and "}" not in fragment):
+            continue
+        now = time.monotonic()
+        if last is None and header_probes:
+            header_probes -= 1
+        elif last and not last["comments"] and "}" in fragment and note_probes:
+            note_probes -= 1
+        elif now < next_preview:
+            continue
+        next_preview = now + _PREVIEW_INTERVAL
+        current = partial_json("".join(fragments), lines)
+        if current["summary"] and current != last and not stopped():
+            partial(current)
+            last = current
+            if stopped():
+                return ""
+
+    if stopped():
+        return ""
+    content = "".join(fragments)
+    if partial:
+        # The preview parser intentionally limits its work and can truncate long
+        # summaries. Flush with the very same validation as the final answer.
+        try:
+            final = _parse(_unfence(content), lines)
+        except RuntimeError:
+            return content  # The caller reports an invalid answer as usual.
+        if final != last and not stopped():
+            partial(final)
+    return "" if stopped() else content
 
 
 def _chat(
@@ -437,7 +477,7 @@ def _chat(
                         content = json.loads(raw)["choices"][0]["message"]["content"]
                     if not isinstance(content, str):
                         raise ValueError
-                    result = re.sub(r"^```(?:json)?\s*|```$", "", content.strip(), flags=re.I)
+                    result = _unfence(content)
         except requests.Timeout:
             failure = "API 请求超时，请缩短选段或检查网络后重试。"
         except (requests.RequestException, OSError):

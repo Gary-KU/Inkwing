@@ -22,6 +22,7 @@ from crow_overlay_app.ui.inline import Inline, grab_region
 from crow_overlay_app.ui.menu import Menu
 from crow_overlay_app.ui.models import Settings
 from crow_overlay_app.ui.reader_selection import CodeSelection
+from crow_overlay_app.ui.sound_option import sound_row
 from crow_overlay_app.ui.theme import (
     SYMBOL_FAMILY,
     THEMES,
@@ -36,6 +37,7 @@ from crow_overlay_app.ui.theme import (
 )
 
 VIEWS = ("源代码", "中文注释")
+KEY_CHECK_SECONDS = 0.3
 
 SAMPLE = """static int read_sensor(int *value) {
     if (value == NULL)
@@ -73,6 +75,8 @@ class CodeReaderWindow:
         self.service, self.model_name, self.effort = self.controller.load_profile()
         self.shortcut_since = time.monotonic()
         self.last_key = None
+        self._next_key_check = 0.0
+        self._key_activity = False
         self._set_palette(theme_name())
         self.scale = dpi_scale(root)
         self.alpha = tk.IntVar(root, value=self.t.reader_alpha)
@@ -89,6 +93,7 @@ class CodeReaderWindow:
         root.bind("<Escape>", self.escape)
         root.bind("<Map>", self.exclude)
         self.build_reader()
+        root.bind("<Activate>", self._activated, add="+")
         self.editor.replace(SAMPLE)
         self.editor.finish(DEMO, demo=True)
         self.theme_watch = watch_theme(self.root, self.switch_theme, self.theme)
@@ -144,6 +149,7 @@ class CodeReaderWindow:
             )
             for name in THEMES
         ]
+        rows.extend((dict(kind="separator"), sound_row(self.root)))
         self._menu(self.theme_button, rows)
 
     def model_menu(self) -> None:
@@ -524,10 +530,22 @@ class CodeReaderWindow:
         self.shortcut_since = time.monotonic()
         self.sync_key(force=True)
 
+    def _activated(self, event: tk.Event) -> None:
+        if event.widget is self.root:
+            self._next_key_check = 0.0
+            self.sync_key()
+
     def sync_key(self, force: bool = False) -> None:
+        """Throttle registry and kernel queries except on user or activity changes."""
+        now = time.monotonic()
+        activity = self.controller.active
+        if not force and activity == self._key_activity and now < self._next_key_check:
+            return
+        self._key_activity = activity
+        self._next_key_check = now + KEY_CHECK_SECONDS
         enabled = crow_shortcut.enabled()
         active = enabled and self.controller.hotkey.active()
-        pending = enabled and not active and time.monotonic() - self.shortcut_since < 0.8
+        pending = enabled and not active and now - self.shortcut_since < 0.8
         state = enabled, active, pending
         if not force and state == self.last_key:
             return

@@ -83,6 +83,11 @@ class SelectionController:
         self.session.capture_ticket = ticket
         self.start_picker(self.session.epoch)
 
+    def position_picker_hint(self) -> None:
+        """Position the visible hint using logical pixels, including after a small drag."""
+        width = self.tool_layout(compact=False).width
+        self.position((win32.primary_width() - width) // 2, px(38, self.tool_scale))
+
     def start_picker(self, token: int) -> None:
         if token != self.session.epoch or self.session.phase != "waiting":
             return
@@ -93,6 +98,7 @@ class SelectionController:
             self.root.after(10, self.start_picker, token)
             return
         self.session.phase = "pick"
+        self.ensure_result_poll()
         self.desktop_left, self.desktop_top, self.desktop_width, self.desktop_height = (
             win32.virtual_screen()
         )
@@ -109,7 +115,7 @@ class SelectionController:
             handle, self.desktop_left, self.desktop_top, self.desktop_width, self.desktop_height
         )
         self.selection_canvas.focus_force()
-        self.position((win32.primary_width() - self.tool_layout(compact=False).width) // 2, 38)
+        self.position_picker_hint()
         self.paint()
         hint_hwnd = win32.get_hwnd(self.bar)
         win32.click_through(hint_hwnd)
@@ -161,7 +167,7 @@ class SelectionController:
             if self.selection_canvas.grab_current() == self.selection_canvas:
                 self.selection_canvas.grab_release()
             self.selection_canvas.delete("all")
-            self.position((win32.primary_width() - self.tool_layout(compact=False).width) // 2, 38)
+            self.position_picker_hint()
             self.raise_picker()
             return
         self.start((min(start_x, x), min(start_y, y), max(start_x, x), max(start_y, y)))
@@ -174,6 +180,8 @@ class SelectionController:
         self.end_pick()
         self.session.region = box
         self.session.phase = "run"
+        self.session.first_result_seen = False
+        self.ensure_result_poll()
         self.session.paused = False
         self.session.show = True
         self.session.last = None
@@ -182,6 +190,7 @@ class SelectionController:
         if self.scroll_enabled and self.policy.wheel:
             self.scroll_lock.enable(True)
         self.wait_view()
+        self.ensure_interaction()
         self.paint("读字中…")
         self.root.after(32, self.scan, self.session.epoch)
 
@@ -232,7 +241,7 @@ class SelectionController:
             self.overlay.withdraw()
             self.bar.withdraw()
         self.session.region = box
-        self.shade(area, dark, box)
+        self.shade(area, box)
         self.draw_rim(box, dark)
 
     def rim_up(self, event: tk.Event) -> None:

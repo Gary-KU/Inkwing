@@ -12,6 +12,7 @@ from crow_overlay_app.platform import focus, win32
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate.workers import OPTIONS
 from crow_overlay_app.ui import projection as pr
+from crow_overlay_app.ui.sound_option import sound_row
 from crow_overlay_app.ui.theme import THEMES
 
 
@@ -260,6 +261,7 @@ class OverlayActions:
                     selected=self.capture_choice.get(),
                     command=self.toggle_capture,
                 ),
+                sound_row(self.bar),
                 dict(kind="separator"),
                 dict(
                     label="复制译文",

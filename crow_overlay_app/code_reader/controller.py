@@ -15,7 +15,7 @@ from crow_overlay_app.code_reader.annotations import Explanation, comment_format
 from crow_overlay_app.code_reader.engine import explain
 from crow_overlay_app.code_reader.quick import preview as quick_preview
 from crow_overlay_app.config.providers import CUSTOM, KEY_PROVIDERS, PRESETS, levels
-from crow_overlay_app.platform import shortcut, win32
+from crow_overlay_app.platform import shortcut, sound, win32
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -30,6 +30,8 @@ type FrameId = tuple[tuple[int, int], bytes]
 type OcrResult = tuple[str, CaptureInfo, bool, FrameId]
 
 MAX_CACHED_RESULTS = 12
+ACTIVE_POLL_MS = 15
+IDLE_POLL_MS = 80
 
 
 class CodeReaderController:
@@ -162,8 +164,7 @@ class CodeReaderController:
             fast = service is None and profiles.fast_enabled(model)
             self.cache_key = hashlib.sha256(repr((code, service, effort, model)).encode()).digest()
             if self.cache_key in self.notes_cache:
-                self.editor.finish(self.notes_cache[self.cache_key])
-                self.update_hud(self.editor.result, final=True)
+                self._finish_model(self.notes_cache[self.cache_key])
                 self.window.set_status("已复用本次运行的注释，未请求模型。")
                 return "break"
 
@@ -188,6 +189,13 @@ class CodeReaderController:
         else:
             self.window.set_status("请先粘贴、输入或框选一段代码。")
         return "break"
+
+    def _finish_model(self, result: Explanation) -> None:
+        """Publish a completed answer once, whether fresh or cached."""
+        self.editor.finish(result)
+        self.update_hud(result, final=True)
+        if result.get("comments") and not result.get("local"):
+            sound.notify_ready()
 
     def run(self, mode: str, work: Callable[[threading.Event], Explanation | OcrResult]) -> None:
         """Run one cancellable task and post its outcome to the UI queue."""
@@ -285,8 +293,7 @@ class CodeReaderController:
             if len(self.notes_cache) >= MAX_CACHED_RESULTS:
                 self.notes_cache.pop(next(iter(self.notes_cache)))
             self.notes_cache[self.cache_key] = data
-            self.editor.finish(data)
-            self.update_hud(data, final=True)
+            self._finish_model(data)
             elapsed = time.monotonic() - self.started
             first = f"首条 {self.first_result:.1f} 秒  ·  " if self.first_result is not None else ""
             self.window.set_status(f"{first}完成 {elapsed:.1f} 秒  ·  {self.window.model_name}")
@@ -583,6 +590,11 @@ class CodeReaderController:
                 str(exc) if isinstance(exc, RuntimeError) else "无法贴回，请检查选区后重试。"
             )
 
+    @property
+    def active(self) -> bool:
+        """Only live work or ownership of a screen selection needs fast polling."""
+        return bool(self.job or self.selection or self.capture_ticket)
+
     def poll(self) -> None:
         """Process only messages for the current capture and task."""
         if self.capture_event and win32.signalled(self.capture_event):
@@ -590,7 +602,6 @@ class CodeReaderController:
         # A second Alt+C toggles the picker off. A translation supersedes it
         # even if the reader is waiting for OCR or the model.
         self.check_capture()
-        self.window.sync_key()
         if self.event and win32.signalled(self.event) and not self.selection:
             self.window.show()
         if self.job:
@@ -608,9 +619,5 @@ class CodeReaderController:
             elif kind == "cancel_picker" and self.selection is value:
                 self.end_selection()
         self.check_capture()
-        self.root.after(
-            15
-            if self.job or self.selection or self.window.last_key[0] or self.capture_ticket
-            else 180,
-            self.poll,
-        )
+        self.window.sync_key()
+        self.root.after(ACTIVE_POLL_MS if self.active else IDLE_POLL_MS, self.poll)

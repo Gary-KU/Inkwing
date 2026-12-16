@@ -97,6 +97,9 @@ def moved(before: Image.Image, after: Image.Image, boxes: dict) -> bool:
     return False
 
 
+_OBSTRUCTION = bytes(255 if delta > 27 else 0 for delta in range(256))
+
+
 def _available_width(
     gray: Image.Image, left: int, y: int, height: int, size: int
 ) -> tuple[int, bool]:
@@ -107,11 +110,16 @@ def _available_width(
     if band.width < 5:
         return 0, False
     base = median(band.crop((0, 0, 5, band.height)).tobytes())
-    pixels = band.load()
-    for col in range(band.width):
-        if any(abs(pixels[col, row] - base) > 27 for row in range(band.height)):
-            return max(0, col - 5), base < 135
-    return band.width - 5, base < 135
+    lower = int(base)
+    delta = ImageChops.difference(band, Image.new("L", band.size, lower))
+    if lower != base:
+        # For a half-integer median the larger distance to its neighbours
+        # is ceil(abs(pixel - base)), preserving the strict > 27 cutoff.
+        upper_delta = ImageChops.difference(band, Image.new("L", band.size, lower + 1))
+        delta = ImageChops.lighter(delta, upper_delta)
+    obstruction = delta.point(_OBSTRUCTION).getbbox()
+    end = obstruction[0] if obstruction else band.width
+    return max(0, end - 5), base < 135
 
 
 def _capsule(

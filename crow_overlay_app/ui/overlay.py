@@ -10,7 +10,7 @@ from PIL import ImageChops
 
 from crow_overlay_app.paths import CODE_ENTRY
 from crow_overlay_app.platform import shortcut as crow_shortcut
-from crow_overlay_app.platform import win32
+from crow_overlay_app.platform import sound, win32
 from crow_overlay_app.platform.hotkeys import (
     CODE,
     ESCAPE,
@@ -31,6 +31,10 @@ from crow_overlay_app.ui.selection import SelectionController
 from crow_overlay_app.ui.theme import px, theme_name, tokens
 from crow_overlay_app.ui.toolbar import ToolbarController
 from crow_overlay_app.ui.windows import OverlayWindows
+
+IDLE_KEY_MS = 32
+ACTIVE_KEY_MS = 10
+RESULT_MS = 25
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +64,10 @@ class OverlayController(
         self.captures = captures
         self.hotkeys: HotkeyCoordinator | None = None
         self.keys = queue.Queue()
+        self._escape_active = False
+        self._result_timer: str | None = None
+        self._interaction_timer: str | None = None
+        self._wink_timer: str | None = None
         self.dragging = None
         self.expanded = False
         self.hover = ""
@@ -80,6 +88,7 @@ class OverlayController(
         self.menu = Menu(self.root)
         self.build_windows()
         self.build_card()
+        self.bar.bind("<Map>", self.toolbar_mapped, add="+")
         self.canvas.bind("<Motion>", self.over_toolbar)
         self.canvas.bind("<Leave>", self.over_toolbar)
         self.selection_canvas.bind("<ButtonPress-1>", self.down)
@@ -97,7 +106,11 @@ class OverlayController(
         self.workers.cancel()
 
     def on_result(self, text: str, note: str) -> None:
-        """Notify interested views after a final result has been presented."""
+        """One quiet cue per successful command, or the first result of a live selection."""
+        if not text or note or (self.session.live and self.session.first_result_seen):
+            return
+        self.session.first_result_seen = True
+        sound.notify_ready()
 
     def check_event(self, signal: StartupSignal) -> None:
         if signal.requested() and self.session.phase == "idle":
@@ -128,7 +141,6 @@ class OverlayController(
         try:
             self.apply_theme(self.tokens.name)
             self.theme_watch = watch_theme(self.root, self.refresh_appearance, self.appearance)
-            self.interaction()
             if signal is not None:
                 self.hotkeys = HotkeyCoordinator(self.captures, self.keys)
                 if not self.hotkeys.start():
@@ -142,9 +154,7 @@ class OverlayController(
                 self.home()
                 self.root.after(6500, self.hide_home)
             self.workers.start()
-            self.root.after(2400, self.wink)
             self.poll_keys()
-            self.root.after(35, self.poll)
             self.root.mainloop()
             return 0
         finally:
@@ -259,9 +269,16 @@ class OverlayController(
 
     def poll_keys(self) -> None:
         """Discard out-of-order keyboard events before changing capture ownership."""
-        self.root.after(10, self.poll_keys)
-        if self.hotkeys:
-            self.hotkeys.set_active(self.session.phase != "idle")
+        try:
+            self._dispatch_keys()
+        finally:
+            active = self.session.phase != "idle" or self.session.capture_ticket is not None
+            if self.hotkeys and active != self._escape_active:
+                self.hotkeys.set_active(active)
+                self._escape_active = active
+            self.root.after(ACTIVE_KEY_MS if active else IDLE_KEY_MS, self.poll_keys)
+
+    def _dispatch_keys(self) -> None:
         if self.session.capture_ticket and not self.current_translation():
             self.stop()
         while not self.keys.empty():
@@ -282,8 +299,19 @@ class OverlayController(
             elif key == CODE:
                 self.open_code(True, ticket)
 
+    def ensure_result_poll(self) -> None:
+        """Arm a single Tk timer on selection entry. Idle sessions have no producer."""
+        if self._result_timer is None and (
+            self.session.region or self.session.phase in ("pick", "run")
+        ):
+            self._result_timer = self.root.after(RESULT_MS, self.poll)
+
     def poll(self) -> None:
         """Apply worker results on the Tk thread for the active capture only."""
+        self._result_timer = None
+        if self.session.phase == "idle" and not self.session.region:
+            return
+        self.ensure_result_poll()
         while not self.workers.results.empty():
             result = self.workers.results.get_nowait()
             if not self.session.accepts(result.task_id) or not self.current_translation():
@@ -340,9 +368,6 @@ class OverlayController(
             self.on_result(text, note)
             if self.session.live:
                 self.root.after(430 if self.session.last else 4000, self.scan, task_id)
-        self.root.after(
-            25 if self.session.region or self.session.phase == "pick" else 60, self.poll
-        )
 
 
 def main() -> int:

@@ -114,11 +114,31 @@ class ToolbarController:
         self.canvas.bird = ImageTk.PhotoImage(mascot(self.appearance, blink, mood, row.scale))
         self.canvas.create_image(*row.rect("bird").center, image=self.canvas.bird, tags="bird")
 
+    def toolbar_mapped(self, event: tk.Event) -> None:
+        """A real remap resumes input. Zero opacity still permits immersive pointer reveal."""
+        if event.widget is not self.bar:
+            return
+        self.ensure_interaction()
+        if not self.session.compact and self._wink_timer is None:
+            self._wink_timer = self.root.after(2400, self.wink)
+
+    def ensure_interaction(self) -> None:
+        """Only track the pointer during a visible or dragged translation session."""
+        if (
+            self._interaction_timer is None
+            and self.session.phase == "run"
+            and (self.dragging or self.bar.winfo_ismapped())
+        ):
+            self._interaction_timer = self.root.after(45, self.interaction)
+
     def wink(self) -> None:
         """Schedule a brief blink and return to the current mood."""
+        self._wink_timer = None
+        if self.session.compact or not self.bar.winfo_ismapped():
+            return
         self.bird(True)
         self.root.after(130, self.bird)
-        self.root.after(4100, self.wink)
+        self._wink_timer = self.root.after(4100, self.wink)
 
     def paint(self, msg: str | None = None) -> None:
         """Render and install a matching pair of toolbar artwork and input geometry."""
@@ -242,50 +262,47 @@ class ToolbarController:
 
     def interaction(self) -> None:
         """Poll pointer transitions across the toolbar, card and click-through regions."""
-        if self.session.phase == "run":
-            x, y = self.root.winfo_pointerxy()
-            down = bool(win32.button_down())
-            if self.immersive and self.replacing():
-                hold = bool(
-                    self.session.locked or self.dragging or self.menu.visible() or self.notice
-                )
-                visible = self.autohide.visible(
-                    self.session.region, win32.window_rect(self.bar), x, y, hold
-                )
-                self.bar_fade.set(self.bar_opacity() if visible else 0.0, 0.15)
-            left, top, right, bottom = win32.window_rect(self.bar)
-            over = self.bar.winfo_ismapped() and left <= x < right and top <= y < bottom
-            around = over or self.inside(self.card, x, y)
-            if (
-                self.card.winfo_ismapped()
-                and left <= x < right
-                and bottom <= y < win32.window_rect(self.card)[1]
-            ):
-                around = True
-            hovered = self.tool_at(x - left, y - top) if over else ""
-            if (self.expanded, self.hover) != (around, hovered):
-                self.expanded = around
-                self.hover = hovered
-                self.paint()
-            self.animate_progress()
-            self.tool_hint(hovered if not down else "")
-            if (
-                down
-                and not self.mouse_was_down
-                and not around
-                and not self.dragging
-                and not self.adjusting
-                and not self.inside(self.rim, x, y)
-                and not self.capture_choice.get()
-                and not self.session.live
-                and not self.session.locked
-                and self.policy.dismiss_on_click
-                and not self.menu.visible()
-                and not (self.popup and self.popup.winfo_exists())
-            ):
-                self.stop()
-            self.mouse_was_down = down
-        self.root.after(45 if self.session.phase == "run" else 140, self.interaction)
+        self._interaction_timer = None
+        self.ensure_interaction()
+        if self._interaction_timer is None:
+            return
+        x, y = self.root.winfo_pointerxy()
+        down = bool(win32.button_down())
+        left, top, right, bottom = bar_rect = win32.window_rect(self.bar)
+        if self.immersive and self.replacing():
+            hold = bool(self.session.locked or self.dragging or self.menu.visible() or self.notice)
+            visible = self.autohide.visible(self.session.region, bar_rect, x, y, hold)
+            self.bar_fade.set(self.bar_opacity() if visible else 0.0, 0.15)
+        over = self.bar.winfo_ismapped() and left <= x < right and top <= y < bottom
+        around = over
+        if not around and self.card.winfo_ismapped():
+            card_left, card_top, card_right, card_bottom = win32.window_rect(self.card)
+            around = (card_left <= x < card_right and card_top <= y < card_bottom) or (
+                left <= x < right and bottom <= y < card_top
+            )
+        hovered = self.tool_at(x - left, y - top) if over else ""
+        if (self.expanded, self.hover) != (around, hovered):
+            self.expanded = around
+            self.hover = hovered
+            self.paint()
+        self.animate_progress()
+        self.tool_hint(hovered if not down else "")
+        if (
+            down
+            and not self.mouse_was_down
+            and not around
+            and not self.dragging
+            and not self.adjusting
+            and not self.inside(self.rim, x, y)
+            and not self.capture_choice.get()
+            and not self.session.live
+            and not self.session.locked
+            and self.policy.dismiss_on_click
+            and not self.menu.visible()
+            and not (self.popup and self.popup.winfo_exists())
+        ):
+            self.stop()
+        self.mouse_was_down = down
 
     def home(self) -> None:
         """Center the starter toolbar on the primary monitor."""

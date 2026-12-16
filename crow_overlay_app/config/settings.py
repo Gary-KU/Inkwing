@@ -16,6 +16,7 @@ INCLUDE_CAPTURE = "IncludeTranslationInCapture"
 LOCK_SCROLL = "LockTranslationScroll"
 IMMERSIVE = "ImmersiveReplace"
 CODE_HOTKEY = "CodeHotkey"
+READY_SOUND = "ReadySound"
 CODE_PROFILE = "CodeProfile"
 INLINE_CAPTURE = "InlineCapture"
 REASONING_PREFIX = "Reasoning."
@@ -45,13 +46,13 @@ def read_flag(name: str) -> bool:
         return item is None or item[1] != winreg.REG_DWORD or item[0] != 0
     if name == INCLUDE_CAPTURE:
         return item is not None and item[0] == 1
-    if name == CODE_HOTKEY:
+    if name in (CODE_HOTKEY, READY_SOUND):
         return item is not None and item[1] == winreg.REG_DWORD and item[0] == 1
     raise ValueError(name)
 
 
 def write_flag(name: str, enabled: bool) -> None:
-    if name not in (LOCK_SCROLL, IMMERSIVE, INCLUDE_CAPTURE, CODE_HOTKEY):
+    if name not in (LOCK_SCROLL, IMMERSIVE, INCLUDE_CAPTURE, CODE_HOTKEY, READY_SOUND):
         raise ValueError(name)
     _write(name, winreg.REG_DWORD, int(bool(enabled)))
 

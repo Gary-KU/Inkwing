@@ -190,8 +190,33 @@ class Button(tk.Label):
             self.command()
         return "break"
 
+    def _paint_state(self) -> tuple[object, ...]:
+        """Include the parent color because the rounded corners expose it."""
+        return (
+            self.master["bg"],
+            self.theme,
+            self.scale,
+            self.face,
+            self.title,
+            self.icon,
+            self.icon_only,
+            self.switch,
+            self.color,
+            self.ink,
+            self.hover,
+            self.dim,
+            self.height,
+            self.pad,
+            self.radius,
+            self.min_width,
+            self.disabled,
+            self.focused,
+            self.over,
+            self.down,
+        )
+
     def configure(self, **kwargs: Any) -> None:
-        """Apply style or state changes without replacing the widget."""
+        """Forward native Tk options while reusing unchanged Pillow artwork."""
         if "theme" in kwargs:
             self.theme = _theme(kwargs.pop("theme"))
         for key, target in (
@@ -207,9 +232,16 @@ class Button(tk.Label):
                 setattr(self, target, kwargs.pop(key))
         if "state" in kwargs:
             self.disabled = kwargs.pop("state") == "disabled"
-            kwargs.update(cursor="arrow" if self.disabled else "hand2", takefocus=not self.disabled)
+            cursor = "arrow" if self.disabled else "hand2"
+            focus = int(not self.disabled)
+            if "cursor" in kwargs or self.cget("cursor") != cursor:
+                kwargs["cursor"] = cursor
+            if "takefocus" in kwargs or str(self.cget("takefocus")) != str(focus):
+                kwargs["takefocus"] = focus
         if kwargs:
             super().configure(**kwargs)
+        if self._paint_state() == self._painted:
+            return
         self.paint()
 
     def paint(self) -> None:
@@ -259,6 +291,7 @@ class Button(tk.Label):
                 scale=unit,
             )
         _paint_label(self, image)
+        self._painted = self._paint_state()
 
 
 class Segmented(tk.Label):

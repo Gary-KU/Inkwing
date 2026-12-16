@@ -297,6 +297,7 @@ class CodeTests(unittest.TestCase):
     @patch("crow_overlay_app.code_reader.controller.profiles.fast_enabled", return_value=False)
     @patch("crow_overlay_app.code_reader.controller.explain")
     def test_offline_controller_cache_and_stale_preview(self, backend, fast):
+        self.enterContext(patch("crow_overlay_app.platform.sound.notify_ready"))
         window = MagicMock()
         window.settings = window.service = None
         window.effort, window.model_name = "low", "example"

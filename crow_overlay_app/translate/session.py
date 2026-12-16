@@ -24,6 +24,7 @@ class TranslationSession:
     original: str = ""
     answer: str = ""
     live: bool = False
+    first_result_seen: bool = False
     paused: bool = False
     show: bool = True
     busy: bool = False

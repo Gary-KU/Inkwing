@@ -66,6 +66,7 @@ class CodeEditorPane:
         self.viewing = self.peek = self.demo = False
         self.result = None
         self.row_map = []
+        self._number_key = None
         self.color_job = None
         self._jobs = {}
         self._redraw = None
@@ -213,15 +214,39 @@ class CodeEditorPane:
         return "break"
 
     def draw_numbers(self, *args) -> None:
+        """Keep the scrollbar current but repaint only a changed gutter."""
         if args:
             self.ybar.set(*args)
             self.visibility(self.ybar, *args)
         box = self.box
-        self.gutter.delete("all")
         size, t = self.window.size, self.window.t
-        line_number = int(box.index("@0,0").split(".")[0])
-        last = int(box.index("end-1c").split(".")[0])
-        while line_number <= last and (info := box.dlineinfo(f"{line_number}.0")) is not None:
+        height = box.winfo_height()
+        first_index = box.index("@0,0")
+        last_index = box.index(f"@0,{height - 1}")
+        line_number = int(first_index.split(".")[0])
+        last = int(last_index.split(".")[0])
+        info = box.dlineinfo(first_index)
+        bottom = box.dlineinfo(last_index)
+        # Compare pixel offsets as a partial-line scroll can keep both row numbers.
+        key = (
+            box,
+            self.viewing,
+            self.peek,
+            t,
+            self.window.scale,
+            box.winfo_width(),
+            height,
+            line_number,
+            last,
+            info and (info[1], info[3]),
+            bottom and (bottom[1], bottom[3]),
+            tuple(self.row_map[line_number - 1 : last]) if self.viewing else (),
+        )
+        if self._number_key == key:
+            return
+        self._number_key = key
+        self.gutter.delete("all")
+        while line_number <= last and info is not None:
             value = (
                 self.row_map[line_number - 1]
                 if self.viewing and line_number <= len(self.row_map)
@@ -255,6 +280,8 @@ class CodeEditorPane:
                     font=tk_font(t.type.small, scale=self.window.scale, family=SYMBOL_FAMILY),
                 )
             line_number += 1
+            if line_number <= last:
+                info = box.dlineinfo(f"{line_number}.0")
 
     @staticmethod
     def visibility(bar: ttk.Scrollbar, low: str, high: str) -> None:
@@ -276,6 +303,8 @@ class CodeEditorPane:
     def highlight(self, box: tk.Text) -> None:
         """Batch Tcl calls and yield to Tk between chunks for both views."""
         self._cancel_highlight(box)
+        if box is self.output:
+            self._number_key = None
         for name in (*TOKEN.groupindex, "note", "explanation"):
             box.tag_remove(name, "1.0", "end")
         ranges = _syntax_ranges(box, self.row_map if box is self.output else None)
@@ -295,6 +324,10 @@ class CodeEditorPane:
                     grouped.setdefault(name, []).extend((start, end))
             for name, spans in grouped.items():
                 box.tag_add(name, *spans)
+            if "note" in grouped and self.viewing:
+                # Wrapping a note can shift interior rows without moving either edge.
+                self._number_key = None
+                self.queue_numbers()
             if not exhausted:
                 self._jobs[box] = self.root.after(1, batch)
 

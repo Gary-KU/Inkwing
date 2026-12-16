@@ -15,6 +15,7 @@ from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool
 from crow_overlay_app.ui import projection as pr
 from crow_overlay_app.ui.overlay import OverlayController, OverlayPolicy
+from crow_overlay_app.ui.theme import THEMES, tokens
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 
@@ -108,6 +109,8 @@ class SmokeOverlay(OverlayController):
                 and self.veil.winfo_ismapped()
             )
             assert self.rim.winfo_ismapped() and self.veil.opening == self.session.region
+            assert self.focus_dark and self.veil.cget("bg") == tokens(THEMES[1]).shadow
+            assert self._interaction_timer is not None and self._result_timer is not None
             assert (
                 win32.window_rect(self.overlay)[3] < self.session.region[1]
                 and win32.window_rect(self.bar)[1] > self.session.region[3]
