@@ -5,13 +5,12 @@ import threading
 import tkinter as tk
 from queue import SimpleQueue
 from tkinter import ttk
-from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from crow_overlay_app.translate import custom
-from crow_overlay_app.ui import translator
-from crow_overlay_app.ui.theme import THEMES
+from crow_overlay_app.ui.dialogs import translator
+from crow_overlay_app.ui.core.theme import THEMES
 
 
 class TranslatorUITests(TestCase):
@@ -24,14 +23,10 @@ class TranslatorUITests(TestCase):
         root.withdraw()
         self.addCleanup(root.destroy)
         ttk.Style(root).theme_use("clam")
-        self.app = SimpleNamespace(
-            root=root,
-            policy=SimpleNamespace(persist=True),
-            appearance=THEMES[1],
-            workers=SimpleNamespace(service=None),
-            session=SimpleNamespace(region=None, engine=translator.tr.AUTO),
-            activate_engine=Mock(),
-        )
+        self.root = root
+        self.service = None
+        self.apply = Mock()
+        self.closed = Mock()
         self.vault = self.enterContext(patch.object(translator, "saved"))
         self.vault.load.return_value = None
         self.save = self.enterContext(patch.object(translator.tr, "save_engine"))
@@ -42,13 +37,16 @@ class TranslatorUITests(TestCase):
         self.enterContext(patch.object(tk.Toplevel, "deiconify"))
 
     def dialog(self):
-        ui = translator.TranslatorSettings(self.app)
+        ui = translator.TranslatorSettings(
+            self.root, THEMES[1], service=self.service, persist=True, selected=False,
+            current_engine=lambda: translator.tr.AUTO, on_apply=self.apply, on_close=self.closed,
+        )
         self.addCleanup(ui.close)
         self.assertEqual(ui.win.winfo_class(), "InkwingTranslatorSettings")
         return ui
 
     def test_key_is_not_reused_after_changing_destination(self):
-        self.app.workers.service = self.vault.load.return_value = custom.service(
+        self.service = self.vault.load.return_value = custom.service(
             custom.OPENAI, "https://example.com/v1", "example", "local-test"
         )
         ui = self.dialog()
@@ -61,6 +59,8 @@ class TranslatorUITests(TestCase):
         self.assertFalse(ui.key.get())
         self.assertEqual(ui.profile().kind, custom.LIBRE)
         ui.close()
+        ui.close()
+        self.closed.assert_called_once_with()
         self.vault.remember.assert_not_called()
         self.save.assert_not_called()
 
@@ -85,7 +85,7 @@ class TranslatorUITests(TestCase):
             translator._run("test", ui.profile(), results, threading.Event())
         self.assertEqual(call.call_args.args[1:4], ("The file is ready.", "en", "zh-CN"))
         self.assertIn("文件已就绪。", results.get_nowait()[1])
-        self.app.activate_engine.assert_not_called()
+        self.apply.assert_not_called()
         self.vault.remember.assert_not_called()
         self.save.assert_not_called()
 

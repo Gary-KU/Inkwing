@@ -9,8 +9,8 @@ from unittest.mock import Mock, patch
 from crow_overlay_app.config import settings
 from crow_overlay_app.platform import sound
 from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.ui.overlay import OverlayController
-from crow_overlay_app.ui.preferences import sound_row
+from tests.overlay_fixture import build_overlay
+from crow_overlay_app.ui.core.preferences import sound_row
 
 
 class SoundTests(unittest.TestCase):
@@ -46,8 +46,7 @@ class SoundTests(unittest.TestCase):
 
     @patch.object(sound, "notify_ready")
     def test_live_only_first_success_and_no_error(self, notify):
-        app = OverlayController.__new__(OverlayController)
-        app.session = TranslationSession("auto", "inline", live=True)
+        app = build_overlay(TranslationSession("auto", "inline", live=True))
         app.on_result("", "未识别")
         notify.assert_not_called()
         app.on_result("你好", "")

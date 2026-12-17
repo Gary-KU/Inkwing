@@ -10,7 +10,7 @@ from crow_overlay_app.config import language, providers, settings
 from crow_overlay_app.config.english import MESSAGES
 from crow_overlay_app.platform import win32
 from crow_overlay_app.translate import custom, engine
-from crow_overlay_app.ui import menu_art, preferences, theme
+from crow_overlay_app.ui.core import menu_art, preferences, theme
 
 
 class TestLanguage(TestCase):

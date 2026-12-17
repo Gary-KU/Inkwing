@@ -5,19 +5,18 @@ from unittest.mock import Mock, patch
 
 from crow_overlay_app.platform import hotkeys, win32
 from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.ui.overlay import OverlayController
+from tests.overlay_fixture import build_overlay
 
 
 class SessionTests(unittest.TestCase):
     def test_advance_invalidates_old_jobs(self):
-        controller = OverlayController.__new__(OverlayController)
-        session = controller.session = TranslationSession("auto", "inline")
-        controller.workers = Mock()
+        session = TranslationSession("auto", "inline")
+        controller = build_overlay(session)
         session.region = (8, 10, 420, 150)
         session.busy = True
         previous = session.epoch
         self.assertTrue(session.accepts(previous))
-        controller.invalidate()
+        controller.flow.invalidate()
         controller.workers.cancel.assert_called_once()
         self.assertFalse(session.accepts(previous))
         self.assertFalse(session.busy)

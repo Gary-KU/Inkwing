@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from crow_overlay_app.config import settings
 from crow_overlay_app.platform import wheel
-from crow_overlay_app.ui import immersive
+from crow_overlay_app.ui.core import immersive
 
 
 class WheelAndImmersionTests(TestCase):

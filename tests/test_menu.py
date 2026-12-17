@@ -7,8 +7,9 @@ from unittest.mock import Mock, call, patch
 from PIL import ImageDraw
 
 from crow_overlay_app.config import language, settings
-from crow_overlay_app.ui import menu, menu_art, orb, preferences, theme
-from crow_overlay_app.ui.drawing import AA
+from crow_overlay_app.ui.core import menu, menu_art, preferences, theme
+from crow_overlay_app.ui.companion import orb
+from crow_overlay_app.ui.core.drawing import AA
 
 
 class MenuTests(TestCase):

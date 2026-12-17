@@ -5,25 +5,38 @@ import sys
 import tkinter as tk
 from ctypes import wintypes as wt
 
+from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+from crow_overlay_app.config.view_modes import CARD, DUAL, REPLACE
 from crow_overlay_app.ocr.tesseract import shutdown
 from crow_overlay_app.ocr.translation import read
 from crow_overlay_app.platform import shortcut as crow_shortcut
 from crow_overlay_app.platform import wheel, win32
+from crow_overlay_app.platform.hotkeys import LIVE, SINGLE
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate import offline
 from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool
-from crow_overlay_app.ui import projection as pr
-from crow_overlay_app.ui.overlay import OverlayController, OverlayPolicy
-from crow_overlay_app.ui.theme import THEMES, tokens
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from crow_overlay_app.ui.core.theme import THEMES, tokens
+from crow_overlay_app.ui.overlay import projection as pr
+from crow_overlay_app.ui.overlay.controller import OverlayController
+from crow_overlay_app.ui.overlay.policy import OverlayPolicy
+from crow_overlay_app.ui.overlay.runtime import run
 
 
-class SmokeOverlay(OverlayController):
-    def demo(self):
+class SmokeOverlay:
+    """Exercise the real controller through its composed views and public commands."""
+
+    def __init__(self, app: OverlayController, lock: wheel.WheelLock) -> None:
+        self.app = app
+        self.lock = lock
         self.stage = 0
-        self.session.live = "--single" not in sys.argv
-        win = tk.Toplevel(self.root)
+
+    def demo(self) -> None:
+        """Challenge the picker with another topmost window, then select the sample."""
+        app = self.app
+        app.session.live = "--single" not in sys.argv
+        win = tk.Toplevel(app.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.geometry("420x110+180+180")
@@ -32,211 +45,197 @@ class SmokeOverlay(OverlayController):
         )
         self.sample.pack(fill="both", expand=True)
 
-        def challenge():
-            assert self.session.phase == "pick"
+        def challenge() -> None:
+            assert app.session.phase == "pick"
+            assert app.picker.window.winfo_ismapped()
             win.lift()
-            self.root.after(120, drag_sample)
+            app.root.after(120, self.drag_sample, win)
 
-        def drag_sample():
-            # Cover the actual picker, not just start(box). Check Windows' mouse
-            # targets after another topmost window jumps in front of the selector.
-            for x, y in ((240, 220), (540, 267), (win32.window_rect(self.bar)[0] + 90, 65)):
-                assert win32.window_at(x, y) == self.selection_canvas.winfo_id()
+        def test_pick() -> None:
+            app.keys.put(LIVE if app.session.live else SINGLE)
+            app.root.after(120, challenge)
 
-            def send(event, x, y):
-                self.selection_canvas.event_generate(
-                    event, x=x - self.desktop_left, y=y - self.desktop_top
-                )
+        app.root.after(900, test_pick)
+        app.root.after(14000, app.root.quit)
 
-            send("<ButtonPress-1>", 220, 220)
-            send("<ButtonRelease-1>", 221, 221)
-            assert (
-                self.session.phase == "pick"
-                and self.anchor is None
-                and not self.selection_canvas.grab_current()
-            )
-            send("<ButtonPress-1>", 180, 180)
-            assert (
-                self.anchor == (180, 180)
-                and self.selection_canvas.grab_current() == self.selection_canvas
-            )
-            send("<B1-Motion>", 600, 290)
-            send("<ButtonRelease-1>", 600, 290)
-            assert (
-                self.session.phase == "run"
-                and self.session.region == (180, 180, 600, 290)
-                and not self.selection_canvas.grab_current()
-            )
-            assert self.scroll_lock.source == win32.get_hwnd(win)
-            assert not win32.is_click_through(win32.get_hwnd(self.bar))
+    def drag_sample(self, win: tk.Toplevel) -> None:
+        """Check Windows hit testing and both rejected and accepted picker gestures."""
+        app = self.app
+        picker = app.picker
+        bar = app.toolbar.window
+        for x, y in ((240, 220), (540, 267), (win32.window_rect(bar)[0] + 90, 65)):
+            assert win32.window_at(x, y) == picker.canvas.winfo_id()
 
-        def test_pick():
-            self.keys.put(2 if self.session.live else 1)
-            self.root.after(120, challenge)
+        def send(event: str, x: int, y: int) -> None:
+            left, top = picker.origin
+            picker.canvas.event_generate(event, x=x - left, y=y - top)
 
-        self.root.after(900, test_pick)
-        self.root.after(14000, self.root.quit)
+        send("<ButtonPress-1>", 220, 220)
+        send("<ButtonRelease-1>", 221, 221)
+        assert app.session.phase == "pick"
+        assert picker.anchor is None and not picker.canvas.grab_current()
+        send("<ButtonPress-1>", 180, 180)
+        assert picker.anchor == (180, 180) and picker.has_grab()
+        send("<B1-Motion>", 600, 290)
+        send("<ButtonRelease-1>", 600, 290)
+        assert app.session.phase == "run" and app.session.region == (180, 180, 600, 290)
+        assert not picker.canvas.grab_current() and not picker.window.winfo_ismapped()
+        assert self.lock.source == win32.get_hwnd(win)
+        assert not win32.is_click_through(win32.get_hwnd(bar))
 
-    def verify(self, txt, note):
+    def verify_layers(self) -> None:
+        """Verify the inline layer, bilingual cutout, capture policy and peek gestures."""
+        app = self.app
+        session, surface = app.session, app.surface
+        bar, card = app.toolbar.window, app.card.window
+        gap = win32.window_rect(card)[1] - win32.window_rect(bar)[3]
+        print("card gap", gap, flush=True)
+        assert gap == app.card_gap
+        assert not surface.visible() and win32.window_rect(bar)[1] >= 290
+        assert win32.window_rect(card)[1] == win32.window_rect(bar)[3] + app.card_gap
+        app.switch_view(REPLACE)
+        assert session.compact and surface.visible() and not app.card.visible()
+        app.peek(True)
+        assert session.peeking and surface.opacity == 0
+        app.peek(False)
+        assert surface.visible() and surface.opacity == 1
+        app.switch_view(DUAL)
+        assert session.compact and surface.visible() and surface.veil.winfo_ismapped()
+        assert session.region is not None and session.cached is not None
+        assert surface.rim.winfo_ismapped() and surface.opening == session.region
+        assert surface.focus_dark and surface.veil.cget("bg") == tokens(THEMES[1]).shadow
+        assert app.toolbar.tracking and app.flow.polling
+        assert win32.window_rect(surface.window)[3] < session.region[1]
+        assert win32.window_rect(bar)[1] > session.region[3]
+        initial = surface.capture_enabled
+        for enabled in (False, True, initial):
+            surface.change_capture(enabled)
+            assert surface.capture_enabled == enabled
+            windows = surface.capture_windows()
+            assert {bar, surface.window, surface.veil, surface.rim}.issubset(windows)
+            for window in windows:
+                assert win32.capture_included(win32.get_hwnd(window)) == enabled
+            assert not ImageChops.difference(
+                surface.grab_source(session.region), session.cached[0]
+            ).getbbox()
+        assert win32.is_click_through(win32.get_hwnd(surface.veil))
+        app.peek(True)
+        assert not surface.veil.winfo_ismapped() and not surface.rim.winfo_ismapped()
+        app.peek(False)
+        assert surface.veil.winfo_ismapped()
+        app.switch_view(REPLACE)
+        assert not surface.veil.winfo_ismapped()
+        app.switch_view(DUAL)
+        assert surface.veil.winfo_ismapped()
+
+    def verify_card(self) -> None:
+        """Exercise the toolbar hit map, card, history and translator dialog."""
+        app = self.app
+        toolbar, card = app.toolbar, app.card
+        app.switch_view(CARD)
+        assert not app.surface.veil.winfo_ismapped()
+        assert card.visible() and not app.surface.visible()
+        left, top, right, bottom = win32.window_rect(toolbar.window)
+        layout = toolbar.tool_layout()
+        assert right - left == layout.width and bottom - top == layout.height
+        assert toolbar.tool_at(22) == REPLACE and toolbar.tool_at(layout.width - 15) == "close"
+        app.root.update_idletasks()
+        body, footer = card.content_sizes()
+        print("sizes", body, footer, flush=True)
+        assert body > 25 and footer > 15
+        app.peek(True)
+        assert card.text() == "Good morning"
+        app.peek(False)
+        assert app.session.show
+        app.pin()
+        assert app.session.locked
+        app.pin()
+        assert not app.session.locked
+        card.recent()
+        assert card.history_visible()
+        card.close_history()
+        assert not card.history_visible()
+        # Exercise the dynamic translator import in the frozen Windows build.
+        assert not app.policy.persist
+        app.open_translator()
+        dialog = app.translator_settings
+        assert dialog is not None
+        for index in (1, 2, 0):
+            dialog.provider._select(index)
+            dialog.win.update_idletasks()
+            assert dialog.combo.winfo_ismapped() == (index != 2)
+            assert dialog.key_entry.winfo_ismapped() == (index != 0)
+        dialog.close()
+        assert app.translator_settings is None
+        print(
+            "ux",
+            app.palette.dark,
+            win32.window_rect(card.window),
+            card.content_sizes()[1],
+            len(app.session.history),
+            flush=True,
+        )
+
+    def verify(self, txt: str, note: str) -> None:
+        """Require both a retranslation and a subsequent OCR change before dismissal."""
+        app = self.app
         print(self.stage, ascii(txt), ascii(note), flush=True)
         if self.stage == 0 and txt == "早上好":
-            assert win32.window_rect(self.card)[1] - win32.window_rect(self.bar)[3] == self.card_gap
-            print(
-                "card gap",
-                win32.window_rect(self.card)[1] - win32.window_rect(self.bar)[3],
-                flush=True,
-            )
-            assert (
-                not self.overlay.winfo_ismapped()
-                and win32.window_rect(self.bar)[1] >= 290
-                and win32.window_rect(self.card)[1]
-                == win32.window_rect(self.bar)[3] + self.card_gap
-            )
-            self.switch_view(pr.REPLACE)
-            assert (
-                self.session.compact
-                and self.overlay.winfo_ismapped()
-                and not self.card.winfo_ismapped()
-            )
-            self.peek(True)
-            assert self.session.peeking and self.overlay_fade.target == 0
-            self.peek(False)
-            assert self.overlay.winfo_ismapped() and self.overlay_fade.target == 1
-            self.switch_view(pr.DUAL)
-            assert (
-                self.session.compact
-                and self.overlay.winfo_ismapped()
-                and self.veil.winfo_ismapped()
-            )
-            assert self.rim.winfo_ismapped() and self.veil.opening == self.session.region
-            assert self.focus_dark and self.veil.cget("bg") == tokens(THEMES[1]).shadow
-            assert self._interaction_timer is not None and self._result_timer is not None
-            assert (
-                win32.window_rect(self.overlay)[3] < self.session.region[1]
-                and win32.window_rect(self.bar)[1] > self.session.region[3]
-            )
-            initial = self.capture_choice.get()
-            for enabled in (False, True, initial):
-                self.capture_choice.set(enabled)
-                self.change_capture()
-                for w in self.capture_windows():
-                    assert win32.capture_included(win32.get_hwnd(w)) == enabled
-                assert not ImageChops.difference(
-                    self.grab_source(self.session.region), self.session.cached[0]
-                ).getbbox()
-            assert win32.is_click_through(win32.get_hwnd(self.veil))
-            self.peek(True)
-            assert not self.veil.winfo_ismapped() and not self.rim.winfo_ismapped()
-            self.peek(False)
-            assert self.veil.winfo_ismapped()
-            self.switch_view(pr.REPLACE)
-            assert not self.veil.winfo_ismapped()
-            self.switch_view(pr.DUAL)
-            assert self.veil.winfo_ismapped()
-            self.switch_view(pr.CARD)
-            assert (
-                not self.veil.winfo_ismapped()
-                and self.card.winfo_ismapped()
-                and not self.overlay.winfo_ismapped()
-            )
-            assert (
-                win32.window_rect(self.bar)[2] - win32.window_rect(self.bar)[0]
-                == self.tool_layout().width
-                and win32.window_rect(self.bar)[3] - win32.window_rect(self.bar)[1]
-                == self.tool_layout().height
-            )
-            assert (
-                self.tool_at(22) == pr.REPLACE
-                and self.tool_at(self.tool_layout().width - 15) == "close"
-            )
-            self.root.update_idletasks()
-            print("sizes", self.body.winfo_height(), self.card_footer.winfo_height(), flush=True)
-            assert self.body.winfo_height() > 25 and self.card_footer.winfo_height() > 15
-            self.peek(True)
-            assert self.body.get("1.0", "end-1c") == "Good morning"
-            self.peek(False)
-            assert self.session.show
-            self.pin()
-            assert self.session.locked
-            self.pin()
-            assert not self.session.locked
-            self.recent()
-            assert self.popup.winfo_exists()
-            self.popup.destroy()
-            # Also exercise the dynamic translator import in the frozen Windows build.
-            assert not self.policy.persist
-            self.open_translator()
-            dialog = self.translator_settings
-            for index in (1, 2, 0):
-                dialog.provider._select(index)
-                dialog.win.update_idletasks()
-                assert dialog.combo.winfo_ismapped() == (index != 2)
-                assert dialog.key_entry.winfo_ismapped() == (index != 0)
-            dialog.close()
-            assert self.translator_settings is None
-            print(
-                "ux",
-                self.dark,
-                win32.window_rect(self.card),
-                self.card_footer.winfo_height(),
-                len(self.session.history),
-                flush=True,
-            )
+            self.verify_layers()
+            self.verify_card()
             self.stage = -1
-            self.choose(1)
-            return
-        if self.stage == -1 and txt == "早上好":
+            app.flow.choose(1)
+        elif self.stage == -1 and txt == "早上好":
             self.stage = 1
-            self.root.after(200, lambda: self.sample.configure(text="Hello world"))
-            if not self.session.live:
-                self.root.after(400, self.scan, self.session.epoch)
+            app.root.after(200, lambda: self.sample.configure(text="Hello world"))
+            if not app.session.live:
+                app.root.after(400, app.flow.scan, app.session.epoch)
         elif self.stage == 1 and txt == "你好世界":
-            self.switch_view(pr.REPLACE)
-            self.root.after(180, self.verify_inline_close)
+            app.switch_view(REPLACE)
+            app.root.after(180, self.verify_inline_close)
 
-    def verify_inline_close(self):
-        # Exercise real Windows hit testing, without installing a system hook
-        # or moving the user's pointer. Test both a clear gap and translated ink.
-        assert self.replacing()
-        box = self.session.region
-        handle = win32.get_hwnd(self.overlay)
+    def verify_inline_close(self) -> None:
+        """Test clear gaps and translated ink without moving the pointer or installing hooks."""
+        app = self.app
+        assert app.surface.replacing()
+        box = app.session.region
+        assert box is not None
+        handle = win32.get_hwnd(app.surface.window)
         assert win32.is_click_through(handle)
-        gesture = wheel.InlineClick(box, self.scroll_lock.source, handle, self.keys)
-        self.scroll_lock.gesture = gesture
+        gesture = wheel.InlineClick(box, self.lock.source, handle, app.keys)
+        self.lock.gesture = gesture
         for x, y in ((box[0] + 4, box[1] + 4), ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)):
             point = wt.POINT(x, y)
             assert gesture.button(0x201, point)
             assert gesture.button(0x202, point)
-            self._dispatch_keys()
-            assert self.replacing()
+            app.dispatch_keys()
+            assert app.surface.replacing()
         assert gesture.button(0x201, point)
         assert gesture.button(0x202, point)
-        self._dispatch_keys()
-        assert self.session.phase == "idle" and self.session.region is None
-        assert not self.overlay.winfo_ismapped() and not self.bar.winfo_ismapped()
-        assert self.scroll_lock.source is None and self.scroll_lock.gesture is None
+        app.dispatch_keys()
+        assert app.session.phase == "idle" and app.session.region is None
+        assert not app.surface.visible() and not app.toolbar.window.winfo_ismapped()
+        assert self.lock.source is None and self.lock.gesture is None
         self.stage = 2
-        self.root.after(100, self.root.quit)
+        app.root.after(100, app.root.quit)
 
-    def on_result(self, txt, note):
+    def on_result(self, txt: str, note: str) -> None:
+        """Observe real results in place of the production sound callback."""
+        app = self.app
         print(
             "rects",
-            self.session.region,
-            win32.window_rect(self.bar),
-            win32.window_rect(self.card),
+            app.session.region,
+            win32.window_rect(app.toolbar.window),
+            win32.window_rect(app.card.window),
             "layer",
-            self.overlay.winfo_ismapped(),
+            app.surface.visible(),
             flush=True,
         )
-        print(
-            "card",
-            self.card.winfo_ismapped(),
-            self.body.get("1.0", "end-1c") == txt,
-            round(self.session.elapsed, 2),
-            flush=True,
-        )
-        if self.card.winfo_ismapped() and self.body.get("1.0", "end-1c") == txt:
-            self.root.after(170, self.verify, txt, note)
+        shown = app.card.visible()
+        matches = app.card.text() == txt
+        print("card", shown, matches, round(app.session.elapsed, 2), flush=True)
+        if shown and matches:
+            app.root.after(170, self.verify, txt, note)
 
 
 SAMPLES = {"Good morning": "早上好", "Hello world": "你好世界"}
@@ -315,18 +314,22 @@ def main() -> int:
     root.withdraw()
     captures = crow_shortcut.CaptureSwitch("Local\\CrowOverlayVerify" + str(os.getpid()))
     try:
-        app = SmokeOverlay(
+        lock = wheel.WheelLock()
+        app = OverlayController(
             root,
             captures=captures,
             session=TranslationSession(
-                tr.AUTO if translator.remote is None else tr.load_engine(), pr.CARD
+                tr.AUTO if translator.remote is None else tr.load_engine(), CARD
             ),
             workers=WorkerPool(pr.render, translator),
-            policy=OverlayPolicy(False, False, False, False),
+            policy=OverlayPolicy(persist=False, focus=False, dismiss_on_click=False, wheel=False),
+            wheel_lock=lock,
         )
-        app.demo()
-        app.run()
-        return 0 if app.stage == 2 and not errors else 1
+        runner = SmokeOverlay(app, lock)
+        app.result_listener = runner.on_result
+        runner.demo()
+        run(app)
+        return 0 if runner.stage == 2 and not errors else 1
     finally:
         captures.close()
 

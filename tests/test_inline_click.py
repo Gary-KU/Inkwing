@@ -6,10 +6,10 @@ from ctypes import wintypes as wt
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from crow_overlay_app.config import view_modes
 from crow_overlay_app.platform import wheel
 from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.ui import projection as pr
-from crow_overlay_app.ui.overlay import OverlayController
+from tests.overlay_fixture import build_overlay
 
 
 class InlineClickTests(TestCase):
@@ -85,13 +85,9 @@ class InlineClickTests(TestCase):
             self.assertIsNone(lock.gesture)
 
     def test_only_current_replacement_may_end_session(self):
-        app = OverlayController.__new__(OverlayController)
-        app.keys = self.events
-        app.stop = Mock()
-        app.current_translation = Mock(return_value=True)
-        app.session = TranslationSession(
+        session = TranslationSession(
             "auto",
-            pr.REPLACE,
+            view_modes.REPLACE,
             phase="run",
             compact=True,
             answer="测试",
@@ -101,27 +97,26 @@ class InlineClickTests(TestCase):
             live=True,
             layers=(object(), None, None),
         )
-        app.menu = Mock()
-        app.menu.visible.return_value = False
-        app.popup = app.dragging = app.adjusting = None
-        app.overlay = Mock()
-        app.overlay.winfo_ismapped.return_value = True
-        app.scroll_lock = Mock(gesture=self.gesture)
+        app = build_overlay(session, lock=Mock(gesture=self.gesture))
+        app.keys = self.events
+        app.stop = Mock()
+        app.current_translation = Mock(return_value=True)
+        app.surface.window.winfo_ismapped.return_value = True
         self.events.put(wheel.InlineClick(self.box, 33, 44, self.events))
-        app._dispatch_keys()
+        app.dispatch_keys()
         app.stop.assert_not_called()
         for field, value in (
-            ("view_mode", pr.DUAL),
-            ("view_mode", pr.CARD),
+            ("view_mode", view_modes.DUAL),
+            ("view_mode", view_modes.CARD),
             ("show", False),
             ("phase", "pick"),
             ("peeking", True),
         ):
             with patch.object(app.session, field, value):
                 self.events.put(self.gesture)
-                app._dispatch_keys()
+                app.dispatch_keys()
                 app.stop.assert_not_called()
         self.tap()
         self.tap()
-        app._dispatch_keys()
+        app.dispatch_keys()
         app.stop.assert_called_once_with()

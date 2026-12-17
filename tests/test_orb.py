@@ -9,9 +9,9 @@ from unittest.mock import Mock, call, patch
 from crow_overlay_app.config import settings
 from crow_overlay_app.config.characters import CHARACTERS, NAIWA
 from crow_overlay_app.platform import launcher, orb_host, orb_sound, win32
-from crow_overlay_app.ui import orb
-from crow_overlay_app.ui.orb_art import pose_at
-from crow_overlay_app.ui.orb_store import PreviewStore, RegistryStore
+from crow_overlay_app.ui.companion import orb, preview
+from crow_overlay_app.ui.companion.orb_art import pose_at
+from crow_overlay_app.ui.companion.orb_store import PreviewStore, RegistryStore
 
 
 class OrbTests(unittest.TestCase):
@@ -251,13 +251,13 @@ class OrbTests(unittest.TestCase):
 
     def test_preview_quit_preserves_feedback(self):
         host = self.ball.host
-        with patch.object(orb, "messagebox") as dialogs:
-            orb._quit_preview(host)
+        with patch.object(preview, "messagebox") as dialogs:
+            preview._quit_preview(host)
             host.open_feedback.assert_called_once_with()
             dialogs.showinfo.assert_called_once()
             host.root.quit.assert_not_called()
             host.feedback = None
-            orb._quit_preview(host)
+            preview._quit_preview(host)
             host.root.quit.assert_called_once()
 
     def test_laugh_pose_and_return_to_rest(self):
@@ -300,15 +300,15 @@ class OrbTests(unittest.TestCase):
         root = Mock()
         host = Mock(root=root, feedback=None)
         with (
-            patch.object(orb.language, "initialize"),
-            patch.object(orb.tk, "Tk", return_value=root),
+            patch.object(preview.language, "initialize"),
+            patch.object(preview.tk, "Tk", return_value=root),
             patch.object(win32, "enable_dpi_awareness"),
             patch.object(win32, "create_event", return_value=(91, False)),
             patch.object(win32, "signalled", return_value=False),
             patch.object(win32, "close_handle") as closed,
             patch.object(Path, "read_text", side_effect=FileNotFoundError),
-            patch("crow_overlay_app.ui.host.AppHost", return_value=host) as create_host,
-            patch.object(orb, "Orb") as create_badge,
+            patch.object(preview, "AppHost", return_value=host) as create_host,
+            patch.object(preview, "Orb") as create_badge,
         ):
             def mainloop():
                 owner, assets, store, skin = create_badge.call_args.args
@@ -318,7 +318,7 @@ class OrbTests(unittest.TestCase):
                 store.choose("off")
 
             root.mainloop.side_effect = mainloop
-            orb.run(folder)
+            preview.run(folder)
         create_host.assert_called_once_with(root, root.quit)
         host.start.assert_not_called()
         host.observe.assert_not_called()
@@ -329,3 +329,37 @@ class OrbTests(unittest.TestCase):
         root.quit.assert_called_once_with()
         root.destroy.assert_called_once_with()
         closed.assert_called_once_with(91)
+
+    def test_second_preview_wakes_the_first_without_creating_windows(self):
+        with (
+            patch.object(preview.language, "initialize"),
+            patch.object(preview.tk, "Tk") as create_root,
+            patch.object(win32, "enable_dpi_awareness"),
+            patch.object(win32, "create_event", return_value=(92, True)) as create_event,
+            patch.object(win32, "signal") as wake,
+            patch.object(win32, "close_handle") as closed,
+        ):
+            preview.run(Path("mock"))
+        create_event.assert_called_once_with(r"Local\InkwingMascotPreview")
+        create_root.assert_not_called()
+        wake.assert_called_once_with(92)
+        closed.assert_called_once_with(92)
+
+    def test_failed_preview_start_releases_host_interpreter_and_signal(self):
+        root = Mock()
+        with (
+            patch.object(preview.language, "initialize"),
+            patch.object(preview.tk, "Tk", return_value=root),
+            patch.object(win32, "enable_dpi_awareness"),
+            patch.object(win32, "create_event", return_value=(93, False)),
+            patch.object(win32, "close_handle") as closed,
+            patch.object(Path, "read_text", side_effect=FileNotFoundError),
+            patch.object(preview, "AppHost") as host,
+            patch.object(preview, "Orb", side_effect=FileNotFoundError),
+            self.assertRaises(FileNotFoundError),
+        ):
+            preview.run(Path("mock"))
+        root.mainloop.assert_not_called()
+        host.return_value.close.assert_called_once_with()
+        root.destroy.assert_called_once_with()
+        closed.assert_called_once_with(93)

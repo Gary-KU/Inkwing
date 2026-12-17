@@ -7,11 +7,11 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from crow_overlay_app.code_reader import profiles
-from crow_overlay_app.config import language, providers, settings
+from crow_overlay_app.config import language, providers, settings, view_modes
 from crow_overlay_app.platform import shortcut, vault
 from crow_overlay_app.translate import engine as translation
-from crow_overlay_app.ui import projection, theme
-from crow_overlay_app.ui.reader_settings import ReaderSettings
+from crow_overlay_app.ui.core import theme
+from crow_overlay_app.ui.reader.settings import ReaderSettings
 
 
 class SettingsTests(TestCase):
@@ -28,7 +28,7 @@ class SettingsTests(TestCase):
     def test_original_path_and_names(self):
         for write, read, name, value in (
             (theme.save_theme, theme.theme_name, "Appearance", theme.THEMES[-1]),
-            (projection.save, projection.preferred, "DisplayMode", projection.DUAL),
+            (view_modes.save, view_modes.preferred, "DisplayMode", view_modes.DUAL),
             (
                 translation.save_engine,
                 translation.load_engine,
@@ -36,8 +36,8 @@ class SettingsTests(TestCase):
                 translation.AUTO,
             ),
             (
-                projection.save_capture,
-                projection.capture_enabled,
+                view_modes.save_capture,
+                view_modes.capture_enabled,
                 "IncludeTranslationInCapture",
                 True,
             ),
@@ -161,7 +161,7 @@ class SettingsTests(TestCase):
             profiles.store_profile(providers.DEEPSEEK, service, True, False)
         self.assertFalse(self.vault.mock_calls)
 
-    @patch("crow_overlay_app.ui.reader_settings.os.startfile")
+    @patch("crow_overlay_app.ui.reader.settings.os.startfile")
     def test_key_links_only_open_the_selected_provider(self, start):
         for name, host in (
             (providers.DEEPSEEK, "platform.deepseek.com"),

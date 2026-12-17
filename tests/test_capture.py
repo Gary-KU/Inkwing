@@ -6,7 +6,8 @@ import uuid
 from unittest.mock import MagicMock, patch
 
 from crow_overlay_app.code_reader.controller import CodeReaderController
-from crow_overlay_app.platform import shortcut
+from crow_overlay_app.platform import hotkeys, launcher, shortcut
+from tests.overlay_fixture import build_overlay
 
 
 class CaptureTests(unittest.TestCase):
@@ -14,6 +15,54 @@ class CaptureTests(unittest.TestCase):
         self.name = "Local\\CrowTest" + uuid.uuid4().hex
         self.switch = shortcut.CaptureSwitch(self.name)
         self.addCleanup(self.switch.close)
+
+    def test_only_latest_shortcut_can_open_a_picker_or_launch_code(self):
+        app = build_overlay(captures=self.switch)
+        with patch.object(launcher, "capture_code") as launch:
+            code = self.switch.request(True)
+            single = self.switch.request(False)
+            app.keys.put((hotkeys.SINGLE, single))
+            app.keys.put((hotkeys.CODE, code))
+            app.dispatch_keys()
+            self.assertEqual(app.session.phase, "pick")
+            self.assertFalse(app.session.live)
+            app.picker.show.assert_called_once_with()
+            self.assertTrue(self.switch.held)
+            launch.assert_not_called()
+
+            live = self.switch.request(False)
+            app.keys.put((hotkeys.LIVE, live))
+            app.keys.put((hotkeys.SINGLE, single))
+            app.dispatch_keys()
+            self.assertTrue(app.session.live)
+            self.assertEqual(app.session.capture_ticket, live)
+            self.assertEqual(app.picker.show.call_count, 2)
+            self.assertTrue(self.switch.held)
+
+            newest = self.switch.request(True)
+            app.keys.put((hotkeys.LIVE, live))
+            app.keys.put((hotkeys.CODE, newest))
+            app.dispatch_keys()
+            launch.assert_called_once_with(newest)
+            self.assertEqual(app.session.phase, "idle")
+            self.assertFalse(self.switch.held)
+            self.assertEqual(app.picker.show.call_count, 2)
+
+    def test_late_retry_cannot_reopen_a_superseded_selection(self):
+        app = build_overlay()
+        app.captures.current.return_value = 10
+        app.captures.acquire.side_effect = [False, True]
+        app.begin(False, 10)
+        self.assertEqual(app.session.phase, "waiting")
+        first = app.session.epoch
+        app.root.after.assert_called_with(10, app.start_picker, first)
+        app.captures.current.return_value = 12
+        app.begin(True, 12)
+        app.start_picker(first)
+        app.picker.show.assert_called_once_with()
+        self.assertTrue(app.session.live)
+        self.assertEqual(app.session.capture_ticket, 12)
+        self.assertEqual(app.captures.acquire.call_count, 2)
 
     def test_older_listener_cannot_win_after_delayed_delivery(self):
         now = shortcut._ticks()

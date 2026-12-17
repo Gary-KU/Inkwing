@@ -4,11 +4,11 @@ import tkinter as tk
 from collections.abc import Callable
 from contextlib import ExitStack
 
-from crow_overlay_app.ui.appearance import ThemeWatch, watch_theme
-from crow_overlay_app.ui.companion import Companion, notify_owner, read_skin
-from crow_overlay_app.ui.feedback import Feedback
-from crow_overlay_app.ui.updater import Updates, support_row
-from crow_overlay_app.ui.welcome import Choices, Welcome
+from crow_overlay_app.ui.core.appearance import ThemeWatch, watch_theme
+from crow_overlay_app.ui.companion.manager import Companion, notify_owner, read_skin
+from crow_overlay_app.ui.dialogs.feedback import Feedback
+from crow_overlay_app.ui.dialogs.updater import Updates, support_row
+from crow_overlay_app.ui.dialogs.welcome import Choices, Welcome
 from crow_overlay_app.updates import jobs
 
 

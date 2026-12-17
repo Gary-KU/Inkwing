@@ -3,14 +3,13 @@
 import io
 import json
 from threading import Event
-from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from crow_overlay_app.config import settings
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate import offline
-from crow_overlay_app.ui.actions import OverlayActions
+from tests.overlay_fixture import build_overlay
 
 
 class LocalTranslationTests(TestCase):
@@ -91,9 +90,10 @@ class LocalTranslationTests(TestCase):
         self.client.cached.assert_called_once()
 
     def test_menu_keeps_offline_only_and_online_fallback_distinct(self):
-        actions = SimpleNamespace(session=SimpleNamespace(engine=tr.AUTO), change_engine=Mock())
+        actions = build_overlay()
+        actions.change_engine = Mock()
         with patch.object(offline, "installed", return_value=False):
-            rows = OverlayActions.engine_rows(actions)
+            rows = actions.menus.engine_rows()
             self.assertTrue(
                 next(r for r in rows if r.get("label", "").startswith(tr.OFFLINE_PACK))["disabled"]
             )
@@ -103,7 +103,7 @@ class LocalTranslationTests(TestCase):
             patch.object(settings, "write_flag") as write,
         ):
             toggle = next(
-                row for row in OverlayActions.engine_rows(actions) if row.get("label") == "本机优先"
+                row for row in actions.menus.engine_rows() if row.get("label") == "本机优先"
             )
             self.assertTrue(toggle["selected"])
             toggle["command"]()

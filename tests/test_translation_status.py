@@ -6,11 +6,15 @@ from threading import Event
 from unittest.mock import Mock, patch
 
 import requests
+from crow_overlay_app.config import view_modes
+from crow_overlay_app.config import language
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool, WorkerResult
-from crow_overlay_app.ui import projection as pr
-from crow_overlay_app.ui.overlay import OverlayController
+from crow_overlay_app.ui.overlay.card import ResultCardView
+from crow_overlay_app.ui.overlay.flow import FlowOutput, TranslationFlow
+from crow_overlay_app.ui.overlay.surface import OverlaySurface
+from crow_overlay_app.ui.overlay.toolbar import ToolbarView
 from PIL import Image
 
 LINES = (((0, 0, 80, 16), "reading"),)
@@ -72,98 +76,104 @@ class WorkerStatusTests(unittest.TestCase):
 
 
 class LiveStatusTests(unittest.TestCase):
-    def setUp(self):
-        app = self.app = OverlayController.__new__(OverlayController)
-        app.session = TranslationSession(
-            tr.AUTO, pr.DUAL, region=(0, 0, 80, 16), phase="run", busy=True, live=True
+    def setUp(self) -> None:
+        self.enterContext(patch.object(language, "_current", "zh"))
+        image = Image.new("RGB", (80, 16), "white")
+        session = TranslationSession(
+            tr.AUTO, view_modes.DUAL, region=(0, 0, 80, 16), phase="run", busy=True, live=True,
+            last=image.convert("L"), cached=(image, LINES), original="reading",
         )
-        self.image = Image.new("RGB", (80, 16), "white")
-        app.session.last = self.image.convert("L")
-        app.session.cached = (self.image, LINES)
-        app.session.original = "reading"
-        app._retry_at = 0.0
-        app._result_timer = None
-        app.root = Mock()
-        app.workers = Mock()
-        app.workers.results = queue.SimpleQueue()
-        app.current_translation = Mock(return_value=True)
-        app.grab_source = Mock(return_value=self.image)
-        app.adjusting = None
-        app.overlay = Mock()
-        app.overlay.winfo_ismapped.return_value = True
-        app.pane = Mock(progress=False)
-        app.card = Mock()
-        app.card.winfo_ismapped.return_value = False
-        app.buttons = [Mock() for _ in range(4)]
-        app.display = Mock()
-        app.hide_layer = Mock()
-        app.paint = Mock()
-        app.on_result = Mock()
-        app.bird = Mock()
-        app.menu = Mock()
-        self.preview = WorkerResult(0, None, None, "翻译中…", "reading", app.session.cached)
+        workers = Mock(spec=WorkerPool)
+        workers.results = queue.SimpleQueue()
+        surface = Mock(spec=OverlaySurface, resizing=False, progress=False)
+        surface.grab_source.return_value = image
+        surface.visible.return_value = True
+        card = Mock(spec=ResultCardView)
+        card.visible.return_value = False
+        self.actions = Mock(spec=FlowOutput)
+        self.actions.current_translation.return_value = True
+        self.flow = TranslationFlow(
+            Mock(), session, workers, surface, Mock(spec=ToolbarView), card, self.actions
+        )
+        self.preview = WorkerResult(0, None, None, "翻译中…", "reading", session.cached)
 
-    def poll(self, *results):
+    def poll(self, *results: WorkerResult) -> None:
         for result in results:
-            self.app.workers.results.put(result)
-        self.app.poll()
+            self.flow.workers.results.put(result)
+        self.flow.poll()
 
-    @patch("crow_overlay_app.ui.overlay.time.monotonic")
+    @patch("crow_overlay_app.ui.overlay.flow.time.monotonic")
     def test_live_retry_preserves_the_same_error_until_recovery(self, clock):
-        app = self.app
+        flow = self.flow
         clock.return_value = 10
         limited = WorkerResult.service_error(0, "服务限流，请稍后重试")
         self.poll(limited)
-        self.assertEqual(app.pending_note(), "服务限流  ·  稍后自动重试")
-        self.assertEqual(app._retry_at, 70)
-        app.display.assert_called_once()
-        app.display.reset_mock()
-        app.session.compact = True
+        self.assertEqual(flow.session.hint, "服务限流")
+        self.assertEqual(flow.pending_note(), "服务限流  ·  稍后自动重试")
+        self.assertEqual(flow.retry_at, 70)
+        self.actions.display.assert_called_once()
+        self.actions.display.reset_mock()
+        flow.session.compact = True
         clock.return_value = 69
-        app.scan(0)
-        app.workers.submit.assert_not_called()
+        flow.scan(0)
+        flow.workers.submit.assert_not_called()
         clock.return_value = 70
-        app.scan(0)
-        app.workers.submit.assert_called_once()
+        flow.scan(0)
+        flow.workers.submit.assert_called_once()
         self.poll(self.preview)
         self.poll(limited)
-        app.hide_layer.assert_not_called()
-        app.display.assert_not_called()
-        app.paint.assert_not_called()
-        self.assertEqual(app._retry_at, 130)
+        flow.surface.hide_layer.assert_not_called()
+        self.actions.display.assert_not_called()
+        self.actions.paint.assert_not_called()
+        self.assertEqual(flow.retry_at, 130)
         clock.return_value = 131
-        app.scan(0)
+        flow.scan(0)
         self.poll(self.preview, WorkerResult(0, (1, 2, 3), "阅读", ""))
-        app.display.assert_called_once()
-        self.assertFalse(app._retry_at)
-        self.assertEqual(app.session.answer, "阅读")
+        self.actions.display.assert_called_once()
+        self.assertFalse(flow.retry_at)
+        self.assertEqual(flow.session.answer, "阅读")
+        self.actions.on_result.assert_called_with("阅读", "")
+        flow.toolbar.bird.assert_called_once_with(True)
 
     def test_view_change_during_retry_cannot_leave_spinner_active(self):
-        app = self.app
+        flow = self.flow
         failure = WorkerResult.service_error(0, "连接超时")
         self.poll(failure)
-        app.display.reset_mock()
-        app.session.busy = True
-        app.pane.progress = True
+        self.actions.display.reset_mock()
+        flow.session.busy = True
+        flow.surface.progress = True
         self.poll(self.preview, failure)
-        app.display.assert_called_once()
-        self.assertFalse(app.session.busy)
+        self.actions.display.assert_called_once()
+        self.assertFalse(flow.session.busy)
 
     def test_changed_image_can_use_local_terms_immediately(self):
-        app = self.app
+        flow = self.flow
         self.poll(WorkerResult.service_error(0, "服务限流"))
-        app.grab_source.return_value = Image.new("RGB", (80, 16), "black")
-        app.scan(0)
-        app.workers.submit.assert_called_once()
-        self.assertFalse(app._retry_at)
+        flow.surface.grab_source.return_value = Image.new("RGB", (80, 16), "black")
+        flow.scan(0)
+        flow.workers.submit.assert_called_once()
+        self.assertFalse(flow.retry_at)
+
+    def test_lost_capture_drops_both_preview_and_completion_before_the_next_key_tick(self):
+        self.actions.current_translation.return_value = False
+        self.flow.session.original = ""
+        self.flow.session.cached = None
+        self.poll(self.preview, WorkerResult(0, (1, 2, 3), "阅读", ""))
+        self.assertFalse(self.flow.session.original)
+        self.assertIsNone(self.flow.session.cached)
+        self.assertFalse(self.flow.session.answer)
+        self.actions.display.assert_not_called()
+        self.actions.on_result.assert_not_called()
+        self.flow.toolbar.bird.assert_not_called()
 
     def test_single_failure_keeps_source_without_automatic_retry(self):
-        app = self.app
-        app.session.live = False
+        flow = self.flow
+        flow.session.live = False
         self.poll(self.preview, WorkerResult.service_error(0, "连接超时"))
-        self.assertEqual(app.pending_note(), "连接超时  ·  可切换引擎")
-        self.assertEqual(app.session.cached, self.preview.cached)
-        app.display.assert_called_once()
-        app.root.after.assert_called_once_with(25, app.poll)
-        app.invalidate()
-        self.assertFalse(app._retry_at)
+        self.assertEqual(flow.pending_note(), "连接超时  ·  可切换引擎")
+        self.assertEqual(flow.session.cached, self.preview.cached)
+        self.assertEqual(flow.session.original, "reading")
+        self.actions.display.assert_called_once()
+        flow.root.after.assert_called_once_with(25, flow.poll)
+        flow.invalidate()
+        self.assertFalse(flow.retry_at)

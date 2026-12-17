@@ -9,8 +9,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from crow_overlay_app.code_reader import engine
-from crow_overlay_app.ui.controls import Button
-from crow_overlay_app.ui.theme import THEMES, tokens
+from crow_overlay_app.ui.core.controls import Button
+from crow_overlay_app.ui.core.theme import THEMES, tokens
 
 
 class ButtonRenderTests(unittest.TestCase):

@@ -35,6 +35,7 @@ class TranslationSession:
     started: float = 0
     elapsed: float = 0
     history: list[tuple[str, str]] = field(default_factory=list)
+    hint: str = ""
 
     def remember(self) -> None:
         if not self.answer:

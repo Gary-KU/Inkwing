@@ -22,7 +22,7 @@
 
 ## Get started
 
-Run the [Inkwing v1.3.7 installer][setup]. Choose **Browse** to select a writable local folder such as `D:\Apps\Inkwing`. For a new installation or a move, choose a new or empty folder. A folder containing only `Inkwing-Setup-*-x64.exe` installers also works. To update in place, keep the suggested installation folder. Select **Start Inkwing** on the last page. The installer includes Python and OCR for English and Simplified Chinese.
+Run the [Inkwing v1.3.8 installer][setup]. Choose **Browse** to select a writable local folder such as `D:\Apps\Inkwing`. For a new installation or a move, choose a new or empty folder. A folder containing only `Inkwing-Setup-*-x64.exe` installers also works. To update in place, keep the suggested installation folder. Select **Start Inkwing** on the last page. The installer includes Python and OCR for English and Simplified Chinese.
 
 The first launch walks you through five choices.
 
@@ -65,7 +65,7 @@ You should see “Keep this window open during the update.” Choose **Dual** to
 - **Upgrading** — In v1.3.1 or later, choose **Updates & feedback → Check for updates…**. On v1.3.0 or earlier, save your work, exit both apps and run the [installer][setup]. Inkwing keeps your preferences, credentials and `CrowOverlay.exe` filename. If you already have settings, Inkwing skips the welcome screen. The v1.3.0 language pack still works.
 - **Moving to a new folder** — Close Translate and Code Reader. Run the [installer][setup], choose **Browse**, select the new location and confirm the move. If the official v1.3.0 English ↔ Chinese pack is registered on your PC, setup verifies and moves it locally. No second download is needed.
 - **If setup cannot verify the pack** — A damaged or unrecognized pack blocks the move. Keep the current folder to update in place. To move later, repair the pack using the [official installer][pack] and try again.
-- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.7-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
+- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.8-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
 - **Installation** — Installation and optional sign-in launch apply only to your Windows account. The installer creates Start menu shortcuts only. You can uninstall the app and the language pack separately in **Installed apps**.
 - **Language** — Choose **Language** under **···** in Translate or **Appearance** in Code Reader. **System** uses English when your Windows display language is unsupported. Restart each app for changes to take effect. Translation direction, engine and OCR languages are independent of the interface language.
 - **Missing characters** — If Chinese text appears as boxes, add **Chinese (Simplified) Supplemental Fonts** in Windows Optional features and restart Inkwing.
@@ -178,15 +178,21 @@ Inkwing is a Python 3.12 desktop app built with Tk, Pillow and Windows 11 APIs. 
 <details>
 <summary>Source tree and module responsibilities</summary>
 
-| Directory | Responsibility |
+| Module or directory | Responsibility |
 | --- | --- |
-| [config](crow_overlay_app/config) | Display language, localized UI text, compatible preferences and provider presets |
-| [platform](crow_overlay_app/platform) | Win32 bindings, hotkeys, wake events, capture ownership, wheel and double-click handling in `wheel.py`, credentials in `vault.py`, optional sign-in launch in `startup.py` |
+| [bootstrap.py](crow_overlay_app/bootstrap.py) | Both entry scripts share welcome and language setup, then dispatch to Translate, Code Reader or verification |
+| [config](crow_overlay_app/config) | Interface languages, compatible preferences, provider presets and companion metadata |
+| [platform](crow_overlay_app/platform) | Win32 bindings, hotkeys, [process launch and wake events](crow_overlay_app/platform/launcher.py), capture ownership, [wheel and double-click handling](crow_overlay_app/platform/wheel.py), [credentials](crow_overlay_app/platform/vault.py) and [sign-in launch](crow_overlay_app/platform/startup.py) |
 | [ocr](crow_overlay_app/ocr) | Tesseract lifecycle, text line bounds and code indentation |
 | [translate](crow_overlay_app/translate) | Routing in `engine.py`, scheduling in `transport.py`, adapters in `custom.py`, Ollama downloads in `deployment.py`, opt-in profiles in `saved.py`, worker process access in `offline.py` |
 | [code_reader](crow_overlay_app/code_reader) | Reader controller, provider profiles, inline consent, local hints, streaming and line mapping |
 | [updates](crow_overlay_app/updates) | Stable release checks, daily schedule, cancellable downloads and installer verification |
-| [ui](crow_overlay_app/ui) | Menus in `actions.py`, shared `forms.py`, settings in `reader_settings.py` and `translator.py`, panel geometry in `geometry.py`, toolbar rectangles in `tool_layout.py`, fading in `immersive.py`, inline toolbar in `hud.py` |
+| [ui/host.py](crow_overlay_app/ui/host.py) | One `AppHost` per running app process coordinates preference subscriptions, updates, dialogs and the desktop companion |
+| [ui/core](crow_overlay_app/ui/core) | Theme tokens, drawing, controls, [shared forms](crow_overlay_app/ui/core/forms.py), menus, [panel geometry](crow_overlay_app/ui/core/geometry.py), [toolbar layout](crow_overlay_app/ui/core/tool_layout.py) and [auto-hide](crow_overlay_app/ui/core/immersive.py) |
+| [ui/overlay](crow_overlay_app/ui/overlay) | [OverlayController](crow_overlay_app/ui/overlay/controller.py) connects the picker, overlay, toolbar and result card to one translation session. [TranslationFlow](crow_overlay_app/ui/overlay/flow.py) handles scans, worker results and retries |
+| [ui/reader](crow_overlay_app/ui/reader) | [Window assembly](crow_overlay_app/ui/reader/window.py), [actions](crow_overlay_app/ui/reader/actions.py), editor, [model settings](crow_overlay_app/ui/reader/settings.py), code selection and [inline toolbar](crow_overlay_app/ui/reader/hud.py) |
+| [ui/dialogs](crow_overlay_app/ui/dialogs) | [Guided setup](crow_overlay_app/ui/dialogs/welcome.py), theme and companion pickers, [translator settings](crow_overlay_app/ui/dialogs/translator.py), updates and feedback |
+| [ui/companion](crow_overlay_app/ui/companion) | [Ownership across processes](crow_overlay_app/ui/companion/manager.py), desktop interactions, artwork and [separate storage for the app and preview](crow_overlay_app/ui/companion/orb_store.py) |
 | [tests](tests) · [packaging](packaging) | Unit tests, window checks, benchmarks, and builds for the main app and offline pack |
 
 </details>
@@ -205,9 +211,9 @@ Inkwing’s own code is open source under the [MIT License](LICENSE). You can us
 
 The [companion media](packaging/companions/NOTICE.txt) are distributed separately from the MIT license. Third-party components and models retain their own licenses. See the [build and attribution notes](docs/build.md) and the notices bundled with the app and offline pack.
 
-[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.7/Inkwing-Setup-1.3.7-x64.exe
+[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.8/Inkwing-Setup-1.3.8-x64.exe
 [pack]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe
 [demo]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4
 [bilingual]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4
-[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.7/SHA256SUMS.txt
-[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.7
+[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.8/SHA256SUMS.txt
+[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.8

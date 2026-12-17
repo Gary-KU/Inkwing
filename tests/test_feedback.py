@@ -6,7 +6,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from crow_overlay_app.ui import feedback
+from crow_overlay_app.ui.dialogs import feedback
 from crow_overlay_app.ui.host import AppHost
 
 

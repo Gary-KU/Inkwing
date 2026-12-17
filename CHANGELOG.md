@@ -1,5 +1,14 @@
 # 更新日志
 
+## v1.3.8 · 拆分翻译界面组件，补齐快捷键切换回归测试
+
+[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.8) · [对比 v1.3.7](https://github.com/Gary-KU/Inkwing/compare/v1.3.7...v1.3.8)
+
+- **升级无需重新设置**　沿用原有快捷键、偏好和 Windows 凭据。已安装的 v1.3.0 中英离线包可继续使用，首次使用可[单独下载](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)。
+- **框选交接**　快速切换 `Alt+X`、`Alt+Shift+X` 和 `Alt+C` 时，仍以最后一次按键为准。新增回归测试，确认旧选区的延迟重试不会重新打开选框，迟到的识别结果和译文不会覆盖新任务。
+- **界面组合**　翻译控制器从五重继承改为组合选框、覆盖层、浮条和结果卡片。各视图共用一个翻译会话，由 `TranslationFlow` 调度扫描、重试和结果处理。代码解读的窗口与操作、欢迎向导的设置草稿与动画也各自分离。[架构说明](docs/architecture.md)
+- **回归检查**　覆盖跨屏拖动、150% 缩放下的浮条定位及截图设置失败时恢复原选项。新增依赖检查，防止界面模块循环导入或共享控件反向依赖具体功能。
+
 ## v1.3.7 · 更小的悬浮球菜单和直接更新入口
 
 [下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.7) · [对比 v1.3.6](https://github.com/Gary-KU/Inkwing/compare/v1.3.6...v1.3.7)

@@ -12,7 +12,7 @@ from crow_overlay_app import __version__
 from crow_overlay_app.config import settings
 from crow_overlay_app.platform import win32
 from crow_overlay_app.translate import engine
-from crow_overlay_app.ui import updater
+from crow_overlay_app.ui.dialogs import updater
 from crow_overlay_app.ui.host import AppHost
 from crow_overlay_app.updates import jobs, release
 

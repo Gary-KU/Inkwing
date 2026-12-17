@@ -21,7 +21,7 @@ from crow_overlay_app.ocr import tesseract
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate import offline
 from crow_overlay_app.translate.workers import WorkerPool
-from crow_overlay_app.ui import projection
+from crow_overlay_app.ui.overlay import projection
 from PIL import Image, ImageDraw, ImageFont
 
 LABELS = (

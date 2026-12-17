@@ -1,13 +1,17 @@
 """Tool rendering, hit testing and hints must all refer to the same frame."""
 
 import unittest
+from unittest.mock import Mock, patch
 
-from crow_overlay_app.ui.projection import MODES, REPLACE
-from crow_overlay_app.ui.theme import THEMES
-from crow_overlay_app.ui.tool_layout import layout
-from crow_overlay_app.ui.toolbar import ToolbarController
-from crow_overlay_app.ui.toolbar_art import render, tooltip
 from PIL import ImageChops
+
+from crow_overlay_app.translate.engine import AUTO
+from crow_overlay_app.translate.session import TranslationSession
+from crow_overlay_app.ui.core.theme import THEMES, tokens
+from crow_overlay_app.ui.core.tool_layout import layout
+from crow_overlay_app.ui.core.toolbar_art import render, tooltip
+from crow_overlay_app.ui.overlay import toolbar
+from crow_overlay_app.config.view_modes import MODES, REPLACE
 
 
 class ToolbarTests(unittest.TestCase):
@@ -29,23 +33,39 @@ class ToolbarTests(unittest.TestCase):
         self.assertIn("正在翻译", row.hint("retry", waiting=True))
 
     def test_current_frame_drives_half_open_hit_boxes(self):
-        controller = ToolbarController()
-        self.assertEqual(controller.tool_at(2, 2), "")
+        self.enterContext(patch.object(toolbar, "tk"))
+        self.enterContext(patch.object(toolbar, "floating_window", side_effect=lambda _: Mock()))
+        self.enterContext(patch.object(toolbar.settings, "read_flag", return_value=False))
+        self.enterContext(patch.object(toolbar.ImageTk, "PhotoImage", side_effect=lambda img: img))
+        root = Mock()
+        session = TranslationSession(engine=AUTO, view_mode=REPLACE)
+        actions = Mock(spec=toolbar.ToolbarActions)
+        actions.toolbar_state.return_value = toolbar.ToolbarState(
+            notice="", hint="", retrying=False, code_ready=True, capture=False,
+            menu_open=False, dragging=False, adjusting=False, replacing=False,
+            layer_visible=False, focus_dark=None,
+        )
+        view = toolbar.ToolbarView(root, session, tokens(THEMES[0]), Mock(), actions)
+        self.assertEqual(view.tool_at(2, 2), "")
         for scale in (0.9, 1.0, 1.25, 1.5, 2.0):
+            root.winfo_fpixels.return_value = 96 * scale
             for phase, compact in (("idle", False), ("run", False), ("run", True)):
                 row = layout(phase, compact=compact, scale=scale)
-                controller._displayed_tools = row
-                self.assertEqual(controller.tool_at(-1, 0), "")
-                self.assertEqual(controller.tool_at(0, -1), "")
-                self.assertEqual(controller.tool_at(row.width, 0), "")
-                self.assertEqual(controller.tool_at(0, row.height), "")
+                session.phase, session.compact = phase, compact
+                view.paint()
+                self.assertEqual(view.canvas.toolbar.size, row.size)
+                # A queued mode change must not alter hit boxes before the next paint.
+                session.phase, session.compact = "pick", False
+                self.assertEqual(view.tool_at(-1, 0), "")
+                self.assertEqual(view.tool_at(0, -1), "")
+                self.assertEqual(view.tool_at(row.width, 0), "")
+                self.assertEqual(view.tool_at(0, row.height), "")
                 for tool in row.tools:
                     rect = tool.rect
-                    self.assertEqual(controller.tool_at(rect.left, rect.top), tool.name)
-                    self.assertEqual(controller.tool_at(rect.right - 1, rect.bottom - 1), tool.name)
-                    self.assertEqual(controller.tool_at(int(rect.center[0])), tool.name)
-                    self.assertNotEqual(controller.tool_at(rect.right, rect.top), tool.name)
-                self.assertEqual(render(row, THEMES[0]).size, row.size)
+                    self.assertEqual(view.tool_at(rect.left, rect.top), tool.name)
+                    self.assertEqual(view.tool_at(rect.right - 1, rect.bottom - 1), tool.name)
+                    self.assertEqual(view.tool_at(int(rect.center[0])), tool.name)
+                    self.assertNotEqual(view.tool_at(rect.right, rect.top), tool.name)
         pick = layout("pick")
         self.assertEqual(pick.hit(pick.width // 2), "")
         self.assertEqual(pick.hit(pick.width - 5), "close")

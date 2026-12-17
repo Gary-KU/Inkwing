@@ -9,7 +9,7 @@ from unittest.mock import Mock, call, patch
 
 from crow_overlay_app import bootstrap, paths
 from crow_overlay_app.platform import hotkeys, launcher, orb_host, shortcut, win32
-from crow_overlay_app.ui.actions import OverlayActions
+from tests.overlay_fixture import build_overlay
 
 
 class EntryTests(unittest.TestCase):
@@ -24,8 +24,8 @@ class EntryTests(unittest.TestCase):
 
     def test_welcome_precedes_language_and_dispatch_without_consuming_options(self):
         for args, reader, entry in (
-            (["--startup"], False, "crow_overlay_app.ui.overlay"),
-            (["--code", "--capture", "--ticket=13"], True, "crow_overlay_app.ui.reader"),
+            (["--startup"], False, "crow_overlay_app.ui.overlay.runtime"),
+            (["--code", "--capture", "--ticket=13"], True, "crow_overlay_app.ui.reader.window"),
             (["--verify", "--offline", "--single"], False, "tests.smoke"),
             (["--test", "--offline"], False, "tests.smoke"),
         ):
@@ -35,7 +35,7 @@ class EntryTests(unittest.TestCase):
             with (
                 self.subTest(args=args),
                 patch.object(sys, "argv", ["Inkwing", *args]),
-                patch("crow_overlay_app.ui.welcome.before_launch", steps.before),
+                patch("crow_overlay_app.ui.dialogs.welcome.before_launch", steps.before),
                 patch("crow_overlay_app.config.language.initialize", steps.language),
                 patch(entry + ".main", steps.run),
             ):
@@ -48,9 +48,9 @@ class EntryTests(unittest.TestCase):
 
     def test_cancelled_welcome_does_not_launch_a_reader(self):
         with (
-            patch("crow_overlay_app.ui.welcome.before_launch", return_value=False),
+            patch("crow_overlay_app.ui.dialogs.welcome.before_launch", return_value=False),
             patch("crow_overlay_app.config.language.initialize") as initialize,
-            patch("crow_overlay_app.ui.reader.main") as reader,
+            patch("crow_overlay_app.ui.reader.window.main") as reader,
         ):
             self.assertEqual(bootstrap.launch(reader=True), 0)
             initialize.assert_not_called()
@@ -116,11 +116,12 @@ class PeerTests(unittest.TestCase):
         )
 
     def test_stale_ticket_cannot_interrupt_translation_or_wake_the_reader(self):
-        app = Mock()
+        app = build_overlay()
+        app.stop = Mock()
         app.captures.current.return_value = 10
         app.captures.request.return_value = None
-        OverlayActions.open_code(app, True, 9)
-        OverlayActions.open_code(app, True)
+        app.open_code(True, 9)
+        app.open_code(True)
         app.stop.assert_not_called()
         self.notify.assert_not_called()
         self.start.assert_not_called()

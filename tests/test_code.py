@@ -13,10 +13,10 @@ from crow_overlay_app.code_reader.engine import _parse, explain, validate_servic
 from crow_overlay_app.code_reader.quick import preview as local_preview
 from crow_overlay_app.config import providers, settings
 from crow_overlay_app.ocr.code import recognize_layout
-from crow_overlay_app.ui.editor import CodeEditorPane
-from crow_overlay_app.ui.inline import changed, frost_color, moved, render, surroundings
-from crow_overlay_app.ui.menu_art import render as menu_image
-from crow_overlay_app.ui.theme import THEMES
+from crow_overlay_app.ui.reader.editor import CodeEditorPane
+from crow_overlay_app.ui.reader.inline import changed, frost_color, moved, render, surroundings
+from crow_overlay_app.ui.core.menu_art import render as menu_image
+from crow_overlay_app.ui.core.theme import THEMES
 from PIL import Image, ImageDraw, ImageFont
 
 

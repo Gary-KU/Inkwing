@@ -1,14 +1,13 @@
 """Deterministic translation failover checks. No live HTTP, HKCU writes or desktop capture."""
 
 from threading import Event
-from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from crow_overlay_app.config import settings
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate import transport
-from crow_overlay_app.ui.actions import OverlayActions
+from tests.overlay_fixture import build_overlay
 
 
 class RoutingTests(TestCase):
@@ -197,13 +196,14 @@ class RoutingTests(TestCase):
         self.early.return_value = False
         with patch.object(settings, "_read", return_value=None):
             self.assertFalse(settings.read_flag(settings.EARLY_MOZHI))
-        actions = SimpleNamespace(session=SimpleNamespace(engine=tr.GOOGLE))
+        actions = build_overlay()
+        actions.session.engine = tr.GOOGLE
         self.assertFalse(
-            any(row.get("kind") == "check" for row in OverlayActions.engine_rows(actions))
+            any(row.get("kind") == "check" for row in actions.menus.engine_rows())
         )
         actions.session.engine = tr.AUTO
         check = next(
-            r for r in OverlayActions.engine_rows(actions) if r.get("label") == "慢时并行发送"
+            r for r in actions.menus.engine_rows() if r.get("label") == "慢时并行发送"
         )
         self.assertFalse(check["selected"])
         with patch.object(settings, "write_flag") as save:

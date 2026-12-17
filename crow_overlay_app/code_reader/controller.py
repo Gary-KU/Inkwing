@@ -21,8 +21,8 @@ from crow_overlay_app.platform import shortcut, sound, win32
 if TYPE_CHECKING:
     from PIL import Image
 
-    from crow_overlay_app.ui.editor import CodeEditorPane
-    from crow_overlay_app.ui.reader import CodeReaderWindow
+    from crow_overlay_app.ui.reader.editor import CodeEditorPane
+    from crow_overlay_app.ui.reader.window import CodeReaderWindow
 
 
 type Area = tuple[int, int, int, int]

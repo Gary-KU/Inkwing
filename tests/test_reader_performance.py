@@ -8,11 +8,13 @@ from unittest.mock import MagicMock, patch
 
 from crow_overlay_app.code_reader import controller
 from crow_overlay_app.code_reader.controller import CodeReaderController
+from crow_overlay_app.config.providers import CLI_DEFAULT, PRESETS
 from crow_overlay_app.platform import shortcut, sound, win32
-from crow_overlay_app.ui import reader
-from crow_overlay_app.ui.editor import CodeEditorPane
-from crow_overlay_app.ui.reader import CodeReaderWindow
-from crow_overlay_app.ui.theme import THEMES, tokens
+from crow_overlay_app.ui.core.theme import THEMES, tokens
+from crow_overlay_app.ui.reader import actions
+from crow_overlay_app.ui.reader import window as reader
+from crow_overlay_app.ui.reader.editor import CodeEditorPane
+from crow_overlay_app.ui.reader.window import CodeReaderWindow
 
 
 class PollTests(unittest.TestCase):
@@ -21,20 +23,19 @@ class PollTests(unittest.TestCase):
         window.root = window.inline = window.hud = MagicMock()
         window.key_btn, window.status = MagicMock(), MagicMock()
         window.mute, window.ink = "gray", "black"
-        window.shortcut_since = window._next_key_check = 0.0
-        window.last_key, window._key_activity = None, False
         window.controller = self.reader = CodeReaderController(window)
         self.reader.hotkey = MagicMock()
         self.reader.hotkey.active.return_value = True
-        self.clock = self.enterContext(patch.object(reader, "time"))
+        self.clock = self.enterContext(patch.object(actions, "time"))
         self.clock.monotonic.return_value = 0.0
+        window.actions = actions.ReaderActions(window)
         self.enabled = self.enterContext(patch.object(shortcut, "enabled", return_value=True))
 
     def test_idle_enabled_hotkey_does_not_force_fast_polling(self):
         for elapsed in range(0, 1000, 80):
             self.clock.monotonic.return_value = elapsed / 1000
             self.reader.poll()
-        self.assertTrue(self.window.last_key[0])
+        self.assertTrue(self.window.actions.key_active)
         self.assertTrue(
             all(80 <= call.args[0] <= 100 for call in self.window.root.after.call_args_list)
         )
@@ -70,29 +71,104 @@ class PollTests(unittest.TestCase):
         self.assertEqual(self.enabled.call_count, 1)
         self.reader.hotkey.active.return_value = False
         window.sync_key(force=True)
-        self.assertEqual(window.last_key, (True, False, True))
+        self.assertEqual(window.actions.last_key, (True, False, True))
         self.reader.hotkey.active.return_value = True
-        window._activated(SimpleNamespace(widget=window.root))
-        self.assertEqual(window.last_key, (True, True, False))
+        window.actions.activated(SimpleNamespace(widget=window.root))
+        self.assertEqual(window.actions.last_key, (True, True, False))
         with patch.object(
             shortcut,
             "set_enabled",
             side_effect=lambda value: setattr(self.enabled, "return_value", value),
         ):
-            window.toggle_key()
-        self.assertEqual(window.last_key, (False, False, False))
+            window.actions.toggle_key()
+        self.assertEqual(window.actions.last_key, (False, False, False))
         self.assertEqual(self.reader.hotkey.active.call_count, 3)
 
-    @patch.object(reader, "sound_row", return_value={"kind": "toggle"})
-    def test_sound_toggle_is_in_appearance_menu(self, row):
-        self.window.host = MagicMock()
-        self.window.theme = THEMES[0]
-        self.window.theme_button = MagicMock()
-        self.window._menu = MagicMock()
-        self.window.appearance_menu()
-        row.assert_called_once_with(self.window.root)
-        rows = self.window._menu.call_args.args[1]
+
+class ReaderActionTests(unittest.TestCase):
+    def setUp(self):
+        self.window = window = MagicMock(spec=CodeReaderWindow)
+        window.root = MagicMock()
+        window.host = MagicMock()
+        window.controller = MagicMock(job=None, selection=None)
+        window.theme = THEMES[0]
+        window.t, window.scale = tokens(window.theme), 1.75
+        window.size.side_effect = lambda value: CodeReaderWindow.size(window, value)
+        window.theme_menu = MagicMock()
+        window.theme_button, window.model_btn = MagicMock(), MagicMock()
+        window.settings = None
+        self.actions = actions.ReaderActions(window)
+
+    @patch.object(actions, "support_row")
+    @patch.object(actions, "language_row")
+    @patch.object(actions, "sound_row", return_value={"kind": "toggle"})
+    def test_appearance_menu_uses_live_dpi_and_shared_support(self, row, language, support):
+        window = self.window
+        button = window.theme_button
+        button.winfo_rootx.return_value = -380
+        button.winfo_rooty.return_value = 182
+        button.winfo_height.return_value = 47
+        self.actions.appearance_menu()
+        row.assert_called_once_with(window.root)
+        language.assert_called_once_with(window.root)
+        support.assert_called_once_with(window.host)
+        rows, theme, x, y = window.theme_menu.open.call_args.args
+        self.assertEqual((theme, x, y), (window.theme, -380, 229 + window.size(window.t.space.xs)))
+        self.assertEqual(rows[-4:-2], [language.return_value, support.return_value])
         self.assertEqual(rows[-2:], [{"kind": "separator"}, row.return_value])
+        rows[1]["command"]()
+        window.switch_theme.assert_called_once_with(THEMES[1], save=True)
+
+    def test_model_commands_keep_their_ids_and_reuse_open_settings(self):
+        window = self.window
+        window.model_name = "user-model"
+        window.controller.available_models.return_value = (CLI_DEFAULT, "", window.model_name)
+        self.actions.model_menu()
+        rows = window.theme_menu.open.call_args.args[0]
+        self.assertFalse(rows[0]["literal"])
+        self.assertTrue(rows[1]["literal"])
+        self.assertTrue(rows[1]["selected"])
+        rows[0]["command"]()
+        window.controller.select_model.assert_called_once_with(CLI_DEFAULT)
+        providers = rows[-2]["children"]()
+        self.assertEqual([item["label"] for item in providers], list(PRESETS))
+        providers[0]["command"]()
+        window.configure_service.assert_called_once_with(next(iter(PRESETS)))
+        window.settings = MagicMock()
+        self.actions.model_menu()
+        window.show.assert_called_once_with()
+        window.theme_menu.open.assert_called_once()
+
+    def test_toolbar_resolves_editor_after_assembly_and_guards_tabs(self):
+        window = self.window
+        tools = {icon: callback for icon, _, callback in self.actions.tools()}
+        window.editor = MagicMock(result=None)
+        window.tabs, window.viewing = MagicMock(), False
+        tools["paste"]()
+        window.editor.paste.assert_called_once_with()
+        self.actions.switch_view(actions.VIEWS[1])
+        window.tabs.set.assert_called_once_with(actions.VIEWS[0])
+        window.editor.result = {"comments": {}}
+        window.controller.job = object()
+        self.actions.switch_view(actions.VIEWS[1])
+        window.editor.view.assert_not_called()
+        window.controller.job = None
+        self.actions.switch_view(actions.VIEWS[1])
+        window.editor.view.assert_called_once_with(True)
+
+    def test_escape_prioritizes_job_then_selection_then_minimize(self):
+        window = self.window
+        window.controller.job = window.controller.selection = object()
+        self.assertEqual(self.actions.escape(None), "break")
+        window.controller.generate.assert_called_once_with()
+        window.controller.end_selection.assert_not_called()
+        window.controller.job = None
+        self.actions.escape(None)
+        window.controller.end_selection.assert_called_once_with()
+        window.root.iconify.assert_not_called()
+        window.controller.selection = None
+        self.actions.escape(None)
+        window.root.iconify.assert_called_once_with()
 
 
 class GutterTests(unittest.TestCase):

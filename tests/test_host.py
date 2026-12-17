@@ -6,9 +6,10 @@ from unittest import TestCase
 from unittest.mock import Mock, call, patch
 
 from crow_overlay_app.config import language, settings
-from crow_overlay_app.ui import appearance, host, menu_art, theme
-from crow_overlay_app.ui.orb import Orb
-from crow_overlay_app.ui.orb_store import RegistryStore
+from crow_overlay_app.ui.core import appearance, menu_art, theme
+from crow_overlay_app.ui import host
+from crow_overlay_app.ui.companion.orb import Orb
+from crow_overlay_app.ui.companion.orb_store import RegistryStore
 from crow_overlay_app.updates import jobs
 
 

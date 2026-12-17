@@ -1,12 +1,20 @@
 """Compare the native pixel scan to the original rule and test bilingual panels offline."""
 
+from queue import Queue
 from statistics import median
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.ui import inline, projection, windows
-from crow_overlay_app.ui.theme import THEMES, tokens
 from PIL import Image
+
+from crow_overlay_app.config import view_modes
+from crow_overlay_app.platform.wheel import WheelLock
+from crow_overlay_app.translate.engine import AUTO
+from crow_overlay_app.translate.session import TranslationSession
+from crow_overlay_app.ui.core.theme import THEMES, tokens
+from crow_overlay_app.ui.overlay import surface
+from crow_overlay_app.ui.overlay.policy import OverlayPolicy
+from crow_overlay_app.ui.reader import inline
 
 
 def reference_width(
@@ -61,56 +69,85 @@ class WidthTests(TestCase):
 
 
 class BilingualMaterialTests(TestCase):
-    def controller(self, mode: str) -> Mock:
-        view = Mock()
-        view.session.compact = view.session.show = view.allow_shade = True
-        view.session.region = (100, 100, 400, 160)
-        view.session.original = "Source"
-        view.session.answer = "译文"
-        view.session.view_mode = mode
+    """Exercise real layer positioning and artwork without a Tk or Win32 desktop."""
+
+    area = (0, 0, 1280, 720)
+    bar_size = (336, 40)
+
+    def setUp(self) -> None:
+        self.native = self.enterContext(patch.object(surface, "win32"))
+        self.enterContext(patch.object(surface, "tk"))
+        self.enterContext(patch.object(surface, "floating_window", side_effect=lambda _: Mock()))
+        self.enterContext(patch.object(surface, "place"))
+        self.enterContext(patch.object(surface, "workarea", return_value=self.area))
+        self.enterContext(patch.object(surface.settings, "read_flag", return_value=False))
+        self.enterContext(patch.object(view_modes, "capture_enabled", return_value=False))
+        self.enterContext(patch.object(surface.ImageTk, "PhotoImage", side_effect=lambda img: img))
+
+    def make_surface(self) -> surface.OverlaySurface:
+        root = Mock()
+        root.winfo_fpixels.return_value = 96
         image = Image.new("RGB", (300, 60), "white")
-        view.session.cached = (image, [((4, 4, 150, 42), "Source")])
-        view.session.layers = (image, None, None)
-        view.tokens = tokens(THEMES[0])
-        view.tool_scale = 1.0
-        view.tool_layout.return_value.size = (336, 40)
-        view.workarea.return_value = (0, 0, 1280, 720)
-        view.dock.return_value = (100, 220)
-        return view
+        session = TranslationSession(
+            engine=AUTO,
+            view_mode=view_modes.DUAL,
+            phase="run",
+            compact=True,
+            region=(100, 100, 400, 160),
+            original="Source",
+            answer="译文",
+            cached=(image, [((4, 4, 150, 42), "Source")]),
+            layers=(image, None, None),
+        )
+        return surface.OverlaySurface(
+            root,
+            session,
+            tokens(THEMES[0]),
+            OverlayPolicy(persist=False),
+            Mock(spec=surface.SurfaceActions),
+            Queue(),
+            (Mock(), Mock()),
+            Mock(spec=WheelLock),
+        )
 
     def test_bilingual_wait_result_and_fallback_keep_the_selection_clear(self):
         for waiting, fallback in ((True, False), (False, False), (True, True), (False, True)):
-            view = self.controller(projection.DUAL)
+            view = self.make_surface()
             view.session.busy = waiting
             status = "正在翻译…" if waiting else ""
             positions = None if fallback else ((100, 170), (100, 220))
             with (
                 self.subTest(waiting=waiting, fallback=fallback),
-                patch.object(windows.geo, "layout", return_value=positions),
-                patch.object(windows.ImageTk, "PhotoImage", side_effect=lambda image: image),
-                patch.object(windows, "win32"),
+                patch.object(surface.geo, "layout", return_value=positions),
+                patch.object(view, "shade", wraps=view.shade) as shade,
             ):
-                self.assertTrue(windows.OverlayWindows.draw_layer(view, status))
+                anchor = view.draw_layer(self.bar_size, status)
+                self.assertIsNotNone(anchor)
+                if positions:
+                    self.assertEqual(anchor, positions[1])
                 self.assertTrue(view.focus_dark)
-                self.assertEqual(view.pane.progress, waiting and not fallback)
-                self.assertLess(view.pane.image.getpixel((20, 8))[0], 100)
-                view.shade.assert_called_once_with(view.workarea.return_value, view.session.region)
+                self.assertEqual(view.progress, waiting and not fallback)
+                self.assertLess(view.image.getpixel((20, 8))[0], 100)
+                shade.assert_called_once_with(self.area, view.session.region)
+                self.assertEqual(view.opening, view.session.region)
 
     def test_veil_uses_translucent_shadow_and_keeps_cutout(self):
-        view = self.controller(projection.DUAL)
-        area, region = view.workarea.return_value, view.session.region
-        with patch.object(windows, "win32") as native:
-            windows.OverlayWindows.shade(view, area, region)
-            view.veil.configure.assert_called_once_with(bg=tokens(THEMES[1]).shadow)
-            view.veil.attributes.assert_called_once_with("-alpha", 0.43)
-            native.cutout.assert_called_once_with(native.get_hwnd.return_value, area, region)
+        view = self.make_surface()
+        view.shade(self.area, view.session.region)
+        view.veil.configure.assert_called_once_with(bg=tokens(THEMES[1]).shadow)
+        view.veil.attributes.assert_called_with("-alpha", 0.43)
+        self.native.cutout.assert_called_once_with(
+            self.native.get_hwnd.return_value, self.area, view.session.region
+        )
 
     def test_waiting_toolbar_and_original_replacement_remain_independent(self):
-        view = self.controller(projection.DUAL)
-        windows.OverlayWindows.wait_view(view)
+        view = self.make_surface()
+        view.wait()
         self.assertTrue(view.focus_dark)
-        view.session.view_mode = projection.REPLACE
-        with patch.object(windows.ImageTk, "PhotoImage"), patch.object(windows, "win32"):
-            self.assertTrue(windows.OverlayWindows.draw_layer(view))
-            self.assertFalse(view.focus_dark)
-            view.shade.assert_not_called()
+        view.session.view_mode = view_modes.REPLACE
+        self.assertIsNotNone(view.draw_layer(self.bar_size))
+        self.assertFalse(view.focus_dark)
+        self.native.cutout.assert_not_called()
+        view.scroll_lock.watch.assert_called_with(
+            view.session.region, self.native.get_hwnd.return_value, view.keys
+        )

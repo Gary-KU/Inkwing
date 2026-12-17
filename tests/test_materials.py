@@ -4,8 +4,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from crow_overlay_app.platform import win32
-from crow_overlay_app.ui import appearance, hud, inline
-from crow_overlay_app.ui.theme import THEMES, tokens
+from crow_overlay_app.ui.core import appearance
+from crow_overlay_app.ui.reader import hud, inline
+from crow_overlay_app.ui.core.theme import THEMES, tokens
 from PIL import Image, ImageDraw
 
 
