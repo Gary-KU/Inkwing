@@ -1,11 +1,17 @@
 ﻿; Unicode Inno Setup 6. Supply /DDistDir=... /DOutputDir=... [/DChineseFile=...].
 #define AppTitle "Inkwing · 墨翎"
-#define AppVersion "1.3.2"
+#define AppVersion "1.3.3"
 #define AppExe "CrowOverlay.exe"
 
 #ifdef ChineseFile
   #if FileExists(ChineseFile)
     #define UseChinese
+  #endif
+#endif
+
+#ifdef TraditionalFile
+  #if FileExists(TraditionalFile)
+    #define UseTraditional
   #endif
 #endif
 
@@ -50,6 +56,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "zhcn"; MessagesFile: "{#ChineseFile}"
 #endif
 
+#ifdef UseTraditional
+Name: "zhtw"; MessagesFile: "{#TraditionalFile}"
+#endif
+Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
+Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
+
 [CustomMessages]
 english.Translate=Inkwing - Translate
 english.ReadCode=Inkwing - Code Reader
@@ -61,6 +73,21 @@ zhcn.ReadCode=墨翎代码解读
 zhcn.Launch=启动墨翎翻译
 zhcn.Running=检测到墨翎或旧版小乌鸦正在运行。请退出翻译并关闭代码解读窗口后再升级。%n%n安装程序不会自动关闭你的窗口。
 #endif
+
+#ifdef UseTraditional
+zhtw.Translate=墨翎翻譯
+zhtw.ReadCode=墨翎程式碼解讀
+zhtw.Launch=啟動墨翎
+zhtw.Running=墨翎或舊版 Crow Overlay 正在執行。升級前請結束翻譯並關閉程式碼解讀視窗。%n%n安裝程式不會自動關閉視窗。
+#endif
+ja.Translate=Inkwing 翻訳
+ja.ReadCode=Inkwing コード解説
+ja.Launch=Inkwing を起動
+ja.Running=Inkwing または Crow Overlay が実行中です。更新する前に翻訳を終了し、コード解説のウィンドウを閉じてください。%n%nセットアップがウィンドウを自動で閉じることはありません。
+ko.Translate=Inkwing 번역
+ko.ReadCode=Inkwing 코드 해설
+ko.Launch=Inkwing 시작
+ko.Running=Inkwing 또는 Crow Overlay가 실행 중입니다. 업데이트하기 전에 번역을 종료하고 코드 해설 창을 닫아 주세요.%n%n설치 프로그램은 창을 자동으로 닫지 않습니다.
 
 [Files]
 Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

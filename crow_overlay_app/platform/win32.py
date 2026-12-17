@@ -98,6 +98,14 @@ def kernel_api(name: str, result, *args):
 
 
 user_ui_language = kernel_api("GetUserDefaultUILanguage", wt.WORD)
+LOCALE_NAME_MAX_LENGTH = 85
+_user_locale_name = kernel_api("GetUserDefaultLocaleName", ct.c_int, wt.LPWSTR, ct.c_int)
+
+
+def user_locale_name() -> str:
+    """Return the user's Windows regional format, or an empty name on failure."""
+    name = ct.create_unicode_buffer(LOCALE_NAME_MAX_LENGTH)
+    return name.value if _user_locale_name(name, len(name)) else ""
 
 
 def _gdi(name: str, result, *args):

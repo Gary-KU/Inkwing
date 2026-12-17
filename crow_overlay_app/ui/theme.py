@@ -6,7 +6,7 @@ from tkinter import Misc, TclError
 
 from PIL import ImageFont
 
-from crow_overlay_app.config import settings
+from crow_overlay_app.config import language, settings
 
 THEMES = ("白昼玻璃", "暗夜磨砂", "暖调纸感")
 _LEGACY = dict(zip(("冰蓝玻璃", "深色编辑器", "奶油暖色"), THEMES))
@@ -145,7 +145,9 @@ def blend(background: str, foreground: str, opacity: float) -> str:
     """Composite two opaque #rrggbb colors without introducing a Tk color key."""
     back = bytes.fromhex(background.removeprefix("#"))
     front = bytes.fromhex(foreground.removeprefix("#"))
-    return "#" + bytes(round(a * (1 - opacity) + b * opacity) for a, b in zip(back, front)).hex()
+    return (
+        "#" + bytes(round(a * (1 - opacity) + b * opacity) for a, b in zip(back, front)).hex()
+    )
 
 
 _LIGHT_SYNTAX = ("#9234a6", "#9b5015", "#c01c4e", "#154db0", "#5f765b")
@@ -305,21 +307,59 @@ def px(value: float, scale: float = 1.0) -> int:
     return round(value * scale)
 
 
+_FAMILIES = {
+    "zh": UI_FAMILY,
+    "zh-Hant": "Microsoft JhengHei UI",
+    "en": "Segoe UI",
+    "ja": "Yu Gothic UI",
+    "ko": "Malgun Gothic",
+}
+_FACES = {
+    "zh-Hant": ("msjh.ttc", "msjhbd.ttc"),
+    "ja": ("YuGothM.ttc", "YuGothB.ttc"),
+    "ko": ("malgun.ttf", "malgunbd.ttf"),
+}
+
+
+def ui_family(locale: str | None = None) -> str:
+    return _FAMILIES.get(locale or language.current(), "Segoe UI")
+
+
 def tk_font(
-    size: int, bold: bool = False, *, scale: float = 1.0, family: str = UI_FAMILY
+    size: int, bold: bool = False, *, scale: float = 1.0, family: str | None = None
 ) -> tuple[str, int, str]:
     """Negative Tk font sizes are already physical pixels."""
-    return family, -max(1, px(size, scale)), "bold" if bold else "normal"
+    return family or ui_family(), -max(1, px(size, scale)), "bold" if bold else "normal"
 
 
-@lru_cache(maxsize=128)
-def font(size: int, bold: bool = False, *, face: str | None = None) -> ImageFont.FreeTypeFont:
-    """Reuse the physical-size face, including supersampled render sizes."""
-    pixels = max(1, round(size))
+@lru_cache(maxsize=192)
+def _cached_font(
+    pixels: int, bold: bool, face: str | None, locale: str
+) -> ImageFont.FreeTypeFont:
     if face:
         return ImageFont.truetype(face, pixels)
+    if locale in _FACES:
+        try:
+            return ImageFont.truetype(_FACES[locale][bool(bold)], pixels)
+        except OSError:
+            pass
     try:
         return ImageFont.truetype("msyhbd.ttc" if bold else "msyh.ttc", pixels)
     except OSError:
-        # Simplified Chinese fonts are optional on non-Chinese Windows installations.
         return ImageFont.truetype("segoeuib.ttf" if bold else "segoeui.ttf", pixels)
+
+
+def font(
+    size: int, bold: bool = False, *, face: str | None = None, locale: str | None = None
+) -> ImageFont.FreeTypeFont:
+    """Keep the language in the cache key when previewing several scripts at once."""
+    return _cached_font(max(1, round(size)), bool(bold), face, locale or language.current())
+
+
+font.cache_clear = _cached_font.cache_clear
+
+
+def menu_font(label: str, size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    """Language names need their own script even in a different display language."""
+    locale = next((code for code, name in language.NAMES.items() if label == name), None)
+    return font(size, bold, locale=locale)

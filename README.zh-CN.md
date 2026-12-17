@@ -8,9 +8,9 @@
 
 **在原文上看译文，在代码旁读注释。**
 
-Windows 11 x64　·　中英双语界面　·　可选本机翻译
+Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
-[**下载 v1.3.2**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.2/Inkwing-Setup-1.3.2-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.2/SHA256SUMS.txt)
+[**下载 v1.3.3**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.3/Inkwing-Setup-1.3.3-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.3/SHA256SUMS.txt)
 
 [**48 秒中英双语版**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4)　·　[25 秒纯英文版](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4)
 
@@ -20,7 +20,7 @@ Windows 11 x64　·　中英双语界面　·　可选本机翻译
 
 [**MIT 开源**](LICENSE) · [查看源码](crow_overlay_app) · [比较翻译引擎](#翻译引擎)
 
-**翻译方式由你决定。** 界面可选简体中文或英语。既能离线中英互译，也能使用在线服务、接入本机模型或自建 HTTPS 接口。在线服务的可用性因地区和网络而异。
+**翻译方式由你决定。** 既能离线中英互译，也能使用在线服务、接入本机模型或自建 HTTPS 接口。在线服务的可用性因地区和网络而异。
 
 | 想做什么 | 快捷键 | 松开鼠标后 |
 | --- | --- | --- |
@@ -34,14 +34,20 @@ Windows 11 x64　·　中英双语界面　·　可选本机翻译
 
 ## 安装与升级
 
-1. 双击主安装包，最后一步默认勾选「启动墨翎翻译」。安装包已含 Python 和中英文识别组件。
-2. 首次打开时，在欢迎页选择「跟随系统」、简体中文或 English。墨翎默认每天检查更新。登录时启动默认关闭。开启后，你登录当前 Windows 账户时，翻译会在后台就绪。
-3. 点击「开始使用」保存设置。直接关闭欢迎页不会保存，下次打开时可以再选。
+双击主安装包，最后一步保留「启动墨翎翻译」的勾选。安装包已含 Python 和简体中文、英文识别组件。首次打开时，向导会带你完成三步设置。
+
+1. **界面语言**　选「系统默认」跟随 Windows 显示语言，或选择简体中文、繁體中文、English、日本語、한국어。代码解读的摘要和注释也会使用所选语言。
+2. **自动检查更新**　默认每天检查。是否下载和安装由你决定。
+3. **开机自启动**　默认关闭。开启后，每次登录当前 Windows 账户，翻译都会在后台就绪。
+
+可随时返回修改。只有点击「开始使用」才会保存设置。
 
 <details>
 <summary>查看欢迎界面</summary>
 
-![墨翎欢迎页，可选择界面语言、自动检查更新和开机自启动](docs/media/welcome.png)
+![墨翎欢迎向导的问候语和语言选择](docs/media/welcome.png)
+
+选择「系统默认」时，墨翎会根据 Windows 区域格式，从几十种问候语中选一句向你问好。若无法匹配，就参考系统显示语言。整个过程在本机完成，不查询 IP 地址，也不使用定位服务。
 
 </details>
 
@@ -49,11 +55,11 @@ Windows 11 x64　·　中英双语界面　·　可选本机翻译
 
 **安装与校验**　两个安装包均未签名，可用 PowerShell 的 `Get-FileHash` 对照上方 SHA-256 校验值。墨翎不创建桌面快捷方式。主程序和离线包可从「已安装的应用」分别卸载。
 
-**界面语言**　中文 Windows 默认显示简体中文，其他系统默认显示英文。在翻译浮条「···」或解读窗口的外观菜单打开「Language / 界面语言」。设置由两个程序共享，分别在下次启动时生效。解读注释跟随界面语言，翻译方向单独选择。
+**界面语言**　在翻译浮条「···」或解读窗口的「外观」菜单打开「Language / 界面语言」。跟随系统时，若墨翎暂不支持当前显示语言，就会使用英文。修改后，两个程序分别在下次启动时生效。切换界面语言不会改变翻译方向、引擎或 OCR 识别语言。
 
 如果英文版 Windows 上的中文显示为方框，请在系统的「可选功能」里添加简体中文补充字体，然后重启墨翎。
 
-**升级**　v1.3.1 可在「更新与反馈 → 检查更新…」中直接升级。v1.3.0 及更早版本请先保存记录，退出翻译和代码解读，再手动安装新版。升级沿用原有安装位置、快捷键、主题、引擎偏好及凭据，有旧设置时跳过欢迎页。v1.3.0 中英离线包仍可使用。仓库已迁至 [Gary-KU/Inkwing](https://github.com/Gary-KU/Inkwing)。可执行文件仍为 `CrowOverlay.exe`，旧启动脚本可以继续使用。[查看更新日志](CHANGELOG.md)
+**升级**　v1.3.1 及以上版本可在「更新与反馈 → 检查更新…」中直接升级。v1.3.0 及更早版本请先保存记录，退出翻译和代码解读，再手动安装新版。升级沿用原有安装位置、快捷键、主题、引擎偏好及凭据，有旧设置时跳过欢迎页。v1.3.0 中英离线包仍可使用。仓库已迁至 [Gary-KU/Inkwing](https://github.com/Gary-KU/Inkwing)。可执行文件仍为 `CrowOverlay.exe`，旧启动脚本可以继续使用。[查看更新日志](CHANGELOG.md)
 
 ## 更新与反馈
 
@@ -156,7 +162,7 @@ Windows 11 x64　·　中英双语界面　·　可选本机翻译
 
 | 目录 | 职责 |
 | --- | --- |
-| [config](crow_overlay_app/config) | 界面语言、英文文案、兼容旧键的用户偏好和模型预设 |
+| [config](crow_overlay_app/config) | 界面语言、多语言文案、兼容旧键的用户偏好和模型预设 |
 | [platform](crow_overlay_app/platform) | Win32 绑定、快捷键与唤醒事件、跨进程选区互斥、`wheel.py` 滚轮锁定与双击手势、`vault.py` 凭据、`startup.py` 当前用户登录启动 |
 | [ocr](crow_overlay_app/ocr) | 管理 Tesseract，识别普通文字的行框和代码缩进 |
 | [translate](crow_overlay_app/translate) | `engine.py` 选择线路，`transport.py` 调度请求，`custom.py` 适配接口，`deployment.py` 管理 Ollama 下载，`saved.py` 管理配置，`offline.py` 连接独立模型进程 |

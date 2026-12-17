@@ -20,12 +20,23 @@ class TestLanguage(TestCase):
         self.write = self.enterContext(patch.object(settings, "write_text"))
 
     def test_startup_follows_windows_ui_primary_language(self):
-        for code, expected in ((0x0804, "zh"), (0x0404, "zh"), (0x0409, "en"), (0x0411, "en")):
+        for code, expected in (
+            (0x0804, "zh"),
+            (0x1004, "zh"),
+            (0x0404, "zh-Hant"),
+            (0x0C04, "zh-Hant"),
+            (0x1404, "zh-Hant"),
+            (0x0409, "en"),
+            (0x0411, "ja"),
+            (0x0412, "ko"),
+            (0x040C, "en"),
+        ):
             with (
                 self.subTest(code=code),
                 patch.object(win32, "user_ui_language", return_value=code),
             ):
                 language.initialize([])
+                self.assertEqual(language.current(), expected)
                 self.assertEqual(language.english(), expected == "en")
         self.write.assert_not_called()
 
@@ -40,7 +51,7 @@ class TestLanguage(TestCase):
     def test_picking_language_does_not_restart_an_active_window(self):
         with patch.object(preferences.messagebox, "showinfo") as notify:
             choices = preferences.language_row(None)["children"]()
-            choices[-1]["command"]()
+            next(row for row in choices if row["label"] == "English")["command"]()
         self.write.assert_called_once_with(language.PREFERENCE, "en")
         notify.assert_called_once()
         self.assertFalse(language.english())
@@ -94,7 +105,24 @@ class TestLanguage(TestCase):
         self.assertEqual(layout[0].detail, "Automatic")
         self.assertEqual(layout[1].label, theme.THEMES[1])
         self.assertEqual(layout[2].label, "原位替换")
-        self.assertEqual(language.status_label("服务限流 · 连接超时"), "Rate limited · Timed out")
+        self.assertEqual(
+            language.status_label("服务限流 · 连接超时"), "Rate limited · Timed out"
+        )
+
+    def test_all_ui_languages_keep_saved_translation_engine_and_direction(self):
+        for code in language.NAMES:
+            language.initialize(["--lang=" + code])
+            self.assertEqual(language.current(), code)
+            self.assertEqual(language.ui("翻译引擎"), language.localized(code, "翻译引擎"))
+            self.assertEqual(
+                language.status_label("服务限流 · 连接超时"),
+                language.ui("服务限流") + " · " + language.ui("连接超时"),
+            )
+            rows = preferences.language_row(None)["children"]()
+            self.assertEqual([r["label"] for r in rows[1:]], list(language.NAMES.values()))
+            image, hits = menu_art.render(rows, theme.THEMES[1], scale=1.25)
+            self.assertTrue(image.width > 0 and len(hits) == 6)
+        self.write.assert_not_called()
 
     def test_catalog_placeholders_and_literal_coverage(self):
         def fields(text):
@@ -102,8 +130,13 @@ class TestLanguage(TestCase):
                 (name, spec) for _, name, spec, _ in Formatter().parse(text) if name is not None
             )
 
-        for key, text in MESSAGES.items():
-            self.assertEqual(fields(key), fields(text), key)
+        for code in language.NAMES:
+            if code == "zh":
+                continue
+            messages = language.catalog(code)
+            self.assertEqual(set(messages), set(MESSAGES), code)
+            for key, text in messages.items():
+                self.assertEqual(fields(key), fields(text), (code, key))
         root = Path(__file__).resolve().parents[1] / "crow_overlay_app"
         for path in root.rglob("*.py"):
             mod = ast.parse(path.read_bytes())
@@ -115,4 +148,6 @@ class TestLanguage(TestCase):
                     and node.args
                     and isinstance(node.args[0], ast.Constant)
                 ):
-                    self.assertIn(node.args[0].value, MESSAGES, f"{path.name} line {node.lineno}")
+                    self.assertIn(
+                        node.args[0].value, MESSAGES, f"{path.name} line {node.lineno}"
+                    )

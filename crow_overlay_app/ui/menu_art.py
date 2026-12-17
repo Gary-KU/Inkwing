@@ -7,7 +7,15 @@ from PIL import Image, ImageDraw, ImageFont
 
 from crow_overlay_app.config.language import ui
 from crow_overlay_app.ui.drawing import AA, Box, draw_icon, draw_toggle, rounded
-from crow_overlay_app.ui.theme import THEMES, ThemeTokens, blend, font, px, tokens
+from crow_overlay_app.ui.theme import (
+    THEMES,
+    ThemeTokens,
+    blend,
+    font,
+    menu_font,
+    px,
+    tokens,
+)
 
 _ICONS = {
     "单次翻译": "single",
@@ -65,7 +73,7 @@ def _layout(
         icon = "" if row.get("literal") else _symbol_name(row, label, kind)
         detail = ui(detail)
         display_label = label if row.get("literal") else ui(label)
-        face = font(px(style_tokens.type.body, unit), kind == "back")
+        face = menu_font(display_label, px(style_tokens.type.body, unit), kind == "back")
         keys = tuple(
             (key, max(20, ceil(caption.getlength(key) / unit) + style_tokens.space.md))
             for key in map(str.strip, (row.get("shortcut") or "").split("+"))
@@ -80,7 +88,8 @@ def _layout(
         else:
             right = 0
         if detail:
-            right += ceil(caption.getlength(detail) / unit) + style_tokens.space.sm
+            detail_font = menu_font(detail, px(style_tokens.type.caption, unit))
+            right += ceil(detail_font.getlength(detail) / unit) + style_tokens.space.sm
         left = style_tokens.size.icon + style_tokens.space.md if icon else 0
         width = max(
             width,
@@ -144,7 +153,12 @@ def render(
         return tuple(px(value, unit) for value in values)
 
     def draw_text(
-        x: float, y: float, label: str, face: ImageFont.FreeTypeFont, color: str, align: str = "l"
+        x: float,
+        y: float,
+        label: str,
+        face: ImageFont.FreeTypeFont,
+        color: str,
+        align: str = "l",
     ) -> None:
         left, top, right, bottom = face.getbbox(label)
         offset = {"l": left, "r": right, "c": (left + right) / 2}[align]
@@ -219,7 +233,7 @@ def render(
                     size=icon_size * unit,
                 )
             x += icon_size + style_tokens.space.md
-        face = font(px(style_tokens.type.body, unit), row.kind == "back")
+        face = menu_font(row.label, px(style_tokens.type.body, unit), row.kind == "back")
         draw_text(x, center_y, ui(row.label) if row.icon == "swatch" else row.label, face, ink)
         end = width - margin
         if row.keys:
@@ -264,7 +278,7 @@ def render(
                 end - style_tokens.space.sm,
                 center_y,
                 row.detail,
-                caption,
+                menu_font(row.detail, px(style_tokens.type.caption, unit)),
                 style_tokens.disabled if row.disabled else style_tokens.mute,
                 "r",
             )

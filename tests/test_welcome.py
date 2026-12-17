@@ -15,6 +15,9 @@ from crow_overlay_app.updates import jobs
 class WelcomeTests(unittest.TestCase):
     def setUp(self):
         self.values = {}
+        self.enterContext(
+            patch.object(welcome.greetings, "local_greeting", return_value="Bonjour")
+        )
         registry = self.enterContext(patch.object(settings, "winreg"))
         registry.REG_SZ = 1
         registry.REG_DWORD = 4
@@ -64,11 +67,11 @@ class WelcomeTests(unittest.TestCase):
         page = self.page()
         self.assertFalse(settings.has_preferences())
         self.assertEqual(page.choice, welcome.Choices("system", True, False))
-        self.assertEqual(page.heading["text"], "欢迎使用墨翎")
-        page.lang._select(2)
-        self.assertEqual(page.heading["text"], "Welcome to Inkwing")
-        page.lang._select(1)
-        self.assertEqual(page.lang.values[0], "系统默认")
+        self.assertEqual(page.heading["text"], "Bonjour")
+        page.choose("en")
+        self.assertEqual(page.heading["text"], "Hello")
+        page.choose("zh")
+        self.assertEqual(page.options["system"][1]["text"], "系统默认")
         self.assertTrue(language.english())
         page.switches["daily"].invoke()
         page.switches["logon"].invoke()
@@ -90,8 +93,13 @@ class WelcomeTests(unittest.TestCase):
 
     def test_opt_out_and_explicit_sign_in(self):
         page = self.page()
-        page.lang._select(2)
+        page.choose("en")
+        page.action.invoke()
+        self.assertEqual(page.step, 1)
         page.switches["daily"].invoke()
+        page.action.invoke()
+        self.assertEqual(page.step, 2)
+        self.assertFalse(self.values)
         page.switches["logon"].invoke()
         page.action.invoke()
         self.register.assert_called_once_with(True)
@@ -152,13 +160,34 @@ class WelcomeTests(unittest.TestCase):
         for scale in (1, 1.25, 1.5, 2):
             with self.subTest(scale=scale):
                 page = self.page(scale)
-                for index in (1, 2, 0):
-                    page.lang._select(index)
+                for code in language.CHOICES:
+                    page.choose(code)
                     page.win.update_idletasks()
                     self.assertLessEqual(page.win.winfo_reqheight() + round(36 * scale), 1040)
                     self.assertLessEqual(page.win.winfo_reqwidth(), round(581 * scale))
-                    self.assertLess(page.captions[0].winfo_reqwidth(), round(360 * scale))
+                    self.assertLess(page.captions[0].winfo_reqwidth(), round(450 * scale))
                 page.close()
+
+    def test_each_language_drives_every_step_and_back_preserves_draft(self):
+        page = self.page()
+        for locale in language.NAMES:
+            page.choose(locale)
+            self.assertEqual(page.heading["text"], welcome.greetings.greeting(locale))
+            page.action.invoke()
+            self.assertEqual(page.heading["text"], language.localized(locale, "自动检查更新"))
+            page.switches["daily"].invoke()
+            previous = page.choice.daily
+            page.action.invoke()
+            self.assertEqual(page.action.title, language.localized(locale, "开始使用"))
+            self.assertEqual(page.heading["text"], language.localized(locale, "开机自启动"))
+            page.back.invoke()
+            self.assertEqual(page.switches["daily"].switch, previous)
+            page.back.invoke()
+            self.assertEqual(page.step, 0)
+            self.assertEqual(page.choice.locale, locale)
+            self.assertFalse(self.values)
+            self.register.assert_not_called()
+        page.close()
 
     def test_reopen_settings_is_single_instance_and_preserves_other_process_changes(self):
         settings.write_text(language.PREFERENCE, "en")

@@ -28,7 +28,7 @@ def sound_row(parent: tk.Misc) -> dict:
 
 def language_row(parent: tk.Misc) -> dict:
     """Keep both language choices readable regardless of the current UI."""
-    names = {"system": ui("跟随系统"), "zh": "简体中文", "en": "English"}
+    names = {"system": ui("跟随系统"), **language.NAMES}
 
     def select(name: str) -> None:
         try:
@@ -37,8 +37,11 @@ def language_row(parent: tk.Misc) -> dict:
             messagebox.showwarning(ui("墨翎"), ui("无法保存语言设置。"), parent=parent)
             return
         messagebox.showinfo(
-            "Inkwing · 墨翎",
-            "翻译和代码解读窗口下次启动时生效。\nApplies the next time each app starts.",
+            "Inkwing",
+            language.localized(
+                language.system_language() if name == "system" else name,
+                "语言更改将在下次打开墨翎时生效。",
+            ),
             parent=parent,
         )
 
@@ -48,6 +51,7 @@ def language_row(parent: tk.Misc) -> dict:
             dict(
                 kind="radio",
                 label=label,
+                literal=True,
                 selected=name == selected,
                 command=lambda name=name: select(name),
             )
@@ -55,7 +59,7 @@ def language_row(parent: tk.Misc) -> dict:
         ]
 
     return dict(
-        label="Language / 界面语言",
+        label=ui("界面语言") if language.english() else "Language / " + ui("界面语言"),
         kind="cascade",
         detail=names[language.preference()],
         children=rows,

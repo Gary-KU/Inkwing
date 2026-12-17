@@ -121,7 +121,7 @@ class TranslatorSettings(InsetForm):
             justify="right",
         )
         self.combo.pack(side="left", fill="x", expand=True)
-        self.key_row = self.entry("API Key", self.key, masked=True)
+        self.key_row = self.entry(ui("API 密钥"), self.key, masked=True)
         self.deploy_row, area = self.row(ui("部署"))
         self.install = self.button(
             area, ui("安装 Ollama ↗"), lambda: self.open_link(deployment.DOWNLOAD_URL), accent=True

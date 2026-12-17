@@ -4,9 +4,9 @@
 
 ## 从源码运行 · Run from source
 
-Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.2)。
+Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.3)。
 
-Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.2) already includes the runtime.
+Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.3) already includes the runtime.
 
 1. `Setup.cmd` 通过网络安装或复用 OCR 依赖，在 `%LOCALAPPDATA%\Programs\Crow Translate` 准备环境并启动翻译程序。该路径为兼容早期版本保留。调试本地代码前，请先退出已经运行的版本以释放快捷键。
 2. 在源码树里启动时，可直接使用上一步生成的 Python 环境。也可使用包含 [requirements.txt](../requirements.txt) 依赖的独立 Python 3.12 环境。源码模式会在项目根目录或上述兼容目录的 `bin` 中查找 OCR 运行库。
@@ -20,9 +20,17 @@ $Python = "$env:LOCALAPPDATA\Programs\Crow Translate\overlay-env\Scripts\python.
 & $Python -B crow_code.pyw --lang=en
 ```
 
-两个命令分别示范中文翻译窗口与英文代码解读窗口。语言参数仅影响新进程。也可用 `crow_overlay.pyw --code` 或 `Crow Code.cmd` 启动代码解读。添加 `--capture` 后立即进入代码框选。若启用原位提示，松手时会按当前授权提交代码文字。
+`--lang` 仅覆盖新进程的界面语言，不修改已保存的偏好。也可用 `crow_overlay.pyw --code` 或 `Crow Code.cmd` 启动代码解读。添加 `--capture` 后立即进入代码框选。若启用原位提示，松手时会按当前授权提交代码文字。
 
-Run either example to start a new process with a temporary language override. `crow_overlay.pyw --code` and `Crow Code.cmd` also launch Code Reader. Adding `--capture` opens code selection immediately. With inline consent enabled, releasing the selection submits recognized code to the authorized model.
+The `--lang` override applies only to the new process and leaves saved preferences unchanged. `crow_overlay.pyw --code` and `Crow Code.cmd` also launch Code Reader. Adding `--capture` opens code selection immediately. With inline consent enabled, releasing the selection submits recognized code to the authorized model.
+
+| 参数 · Flag | 界面与代码解读 · Interface and code explanations |
+| --- | --- |
+| `--lang=zh` | 简体中文 · Simplified Chinese |
+| `--lang=zh-Hant` | 繁體中文 · Traditional Chinese |
+| `--lang=en` | English |
+| `--lang=ja` | 日本語 · Japanese |
+| `--lang=ko` | 한국어 · Korean |
 
 ## 离线验证 · Verify offline
 
@@ -43,21 +51,28 @@ py -3.12 -B crow_overlay.pyw --test --offline
 
 ## 主程序安装包 · Main installer
 
-准备带 PyInstaller 和项目依赖的 Python 环境、带 `runtime` 与 `notices` 的可信运行库目录，以及 Inno Setup 6.7 和简体中文语言文件。修改路径以匹配本机环境。构建脚本要求全新的输出目录，目录版会验证单次与实时模式。
+准备带 PyInstaller 和项目依赖的 Python 环境、带 `runtime` 与 `notices` 的可信运行库目录，以及 Inno Setup 6.7.3。调整下方路径，使用全新的输出目录。构建脚本会验证打包后的单次和实时翻译。
 
-Prepare a Python environment with PyInstaller and the project dependencies, a trusted distribution containing `runtime` and `notices`, and Inno Setup 6.7 with the Simplified Chinese language file. Adjust paths to match your setup. Use a fresh output directory. The [build script](../packaging/build.ps1) verifies both single and live translation in the frozen app.
+Prepare a Python environment with PyInstaller and the project dependencies, a trusted distribution containing `runtime` and `notices`, and Inno Setup 6.7.3. Adjust the paths and use a fresh output directory. The [build script](../packaging/build.ps1) verifies both single and live translation in the frozen app.
+
+**五语安装向导 · Installer languages**
+
+英文、日文和韩文随编译器提供。简体中文使用 `/DChineseFile`，繁体中文使用可选的 `/DTraditionalFile`。下例同时传入两份语言文件，路径可自行指定。
+
+The compiler includes English, Japanese and Korean. To build the five-language installer, supply [ChineseSimplified.isl](https://github.com/jrsoftware/issrc/blob/is-6_7_3/Files/Languages/Unofficial/ChineseSimplified.isl) and [ChineseTraditional.isl](https://github.com/jrsoftware/issrc/blob/is-6_7_3/Files/Languages/Unofficial/ChineseTraditional.isl) from the matching Inno Setup source tree. Omit `/DTraditionalFile` to leave Traditional Chinese out of the installer.
 
 ```powershell
 $MainPython = "$PWD\.venv\Scripts\python.exe"
 $Runtime = "$env:LOCALAPPDATA\Programs\Crow Overlay"
 $Chinese = "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseSimplified.isl"
+$Traditional = "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseTraditional.isl"
 .\packaging\build.ps1 -Python $MainPython -RuntimeSource $Runtime -Output "$PWD\build-main"
-ISCC "/DDistDir=$PWD\build-main\dist\CrowOverlay" "/DOutputDir=$PWD\release" "/DChineseFile=$Chinese" .\packaging\installer.iss
+ISCC "/DDistDir=$PWD\build-main\dist\CrowOverlay" "/DOutputDir=$PWD\release" "/DChineseFile=$Chinese" "/DTraditionalFile=$Traditional" .\packaging\installer.iss
 ```
 
-**首次启动验证**　用没有墨翎偏好的测试账户安装，保留最后一步的启动勾选。在欢迎页确认每天检查更新默认开启、登录时启动默认关闭。直接关闭后重开，再保存选择并确认下次启动跳过欢迎页。用已有偏好的账户验证升级保留原设置。
+**首次启动验证**　用没有墨翎偏好的测试账户安装，保留最后一步的启动勾选。逐步检查五种语言、每天检查更新（默认开启）和登录时启动（默认关闭）。返回上一步修改，直接关闭后重开，确认点击「开始使用」前不保存。保存后验证下次启动跳过向导。用已有偏好的账户验证升级保留原设置。
 
-**First launch check** — Install under a test account with no Inkwing preferences and leave the launch option checked. Verify that daily checks are on and sign-in launch is off. Close without saving and reopen. Save your choices and confirm the next launch skips setup. Test upgrades separately with existing preferences.
+**First launch check** — Install under a test account with no Inkwing preferences and leave the launch option checked. Check the five language choices, daily checks (on) and sign-in launch (off). Go back to change a choice, then close and reopen to confirm that nothing was saved. Select **Get Started** and verify that the next launch skips setup. Test upgrades separately with existing preferences.
 
 ## 中英离线包 · Offline EN ↔ ZH pack
 
@@ -90,7 +105,7 @@ The staging step needs the same Python and PyInstaller environment as the worker
 Keep the application version, Windows version resource and main installer version in sync. Save the release notes as UTF-8 text and generate the fallback manifest from the final installer.
 
 ```powershell
-py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.2-x64.exe .\release\notes.md
+py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.3-x64.exe .\release\notes.md
 ```
 
 将主安装包、`SHA256SUMS.txt` 和 `Inkwing-update.json` 附加到同一正式版。仅在 GitHub API 限流、连接失败或超时时使用该清单。发布后测试从上一版本检查并下载，核对摘要，无需执行安装程序。

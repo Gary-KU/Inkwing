@@ -77,12 +77,15 @@ def currents(t: ThemeTokens, scale: float) -> Image.Image:
     return backdrop.resize((w // 2, h // 2), Image.Resampling.LANCZOS)
 
 
-def mark(scale: float) -> Image.Image:
+def mark(scale: float, kind: str = "language") -> Image.Image:
     """Use the shipped Inkwing icon with a soft contact shadow and light on the rim."""
     unit = scale * 2
     side = round(BADGE * unit)
-    with Image.open(ICON) as icon:
-        face = icon.convert("RGBA").resize((side, side), Image.Resampling.LANCZOS)
+    if kind == "language":
+        with Image.open(ICON) as icon:
+            face = icon.convert("RGBA").resize((side, side), Image.Resampling.LANCZOS)
+    else:
+        face = tile(kind, side)
     pad = round(21 * unit)
     size = side + pad * 2
     badge = Image.new("RGBA", (size, size))
@@ -101,17 +104,15 @@ def mark(scale: float) -> Image.Image:
     return badge
 
 
-def tile(kind: str, t: ThemeTokens, scale: float) -> Image.Image:
+def tile(kind: str, side: int) -> Image.Image:
     """Small settings symbols with rounded line caps and a two-stop enamel fill."""
-    side = px(30, scale)
     n = side * AA
     shades = {
-        "language": ("#50b2ff", "#0c73ec"),
         "refresh": ("#46dbae", "#0bb082"),
         "startup": ("#b18afa", "#7850e7"),
     }
     tint = _wash((n, n), shades[kind]).transpose(Image.Transpose.ROTATE_270)
-    image = Image.new("RGB", (n, n), t.paper)
+    image = Image.new("RGBA", (n, n))
     cut = Image.new("L", image.size)
     ImageDraw.Draw(cut).rounded_rectangle((0, 0, n - 1, n - 1), radius=0.255 * n, fill=255)
     image.paste(tint, mask=cut)
@@ -121,11 +122,7 @@ def tile(kind: str, t: ThemeTokens, scale: float) -> Image.Image:
     def box(left, top, right, bottom):
         return tuple(round(n * a) for a in (left, top, right, bottom))
 
-    if kind == "language":
-        draw.ellipse(box(0.2, 0.2, 0.8, 0.8), outline=WHITE, width=thickness)
-        draw.ellipse(box(0.365, 0.2, 0.635, 0.8), outline=WHITE, width=thickness)
-        draw.line(box(0.21, 0.5, 0.79, 0.5), fill=WHITE, width=thickness)
-    elif kind == "startup":
+    if kind == "startup":
         draw.arc(box(0.215, 0.245, 0.785, 0.815), -51, 231, fill=WHITE, width=thickness)
         draw.rounded_rectangle(box(0.47, 0.15, 0.53, 0.54), radius=thickness, fill=WHITE)
     else:

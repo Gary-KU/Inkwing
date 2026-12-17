@@ -125,7 +125,7 @@ def fit(text: str, width: int, height: int, maximum: int) -> TextLayout | None:
     if len(text) > 2000 or width < 9 or height < 8:
         return None
     for size in range(maximum, 9, -1):
-        font = theme.font(size)
+        font = theme.font(size, locale="zh")
         lines = []
         for line in _wrap(text, font, width):
             lines.append(line)
@@ -222,7 +222,7 @@ def _translation_panel(
     thumb: Image.Image, palette: ThemeTokens, text: str, width: int, room: int, scale: float
 ) -> tuple[Image.Image, bool] | None:
     """Show up to six readable lines and point to the full, scrollable card."""
-    font = theme.font(px(palette.type.summary, scale))
+    font = theme.font(px(palette.type.summary, scale),locale="zh")
     caption = theme.font(px(palette.type.caption, scale))
     step = px(palette.type.summary + 7, scale)
     padding = px(34, scale)
@@ -468,7 +468,7 @@ def _identifier_prefix(
         return False
     gap = max(2, round(height * 0.22))
     size = min(32, max(12, round(height * 1.25)))
-    font = theme.font(size)
+    font = theme.font(size, locale="zh")
     ink_left, ink_top, ink_right, ink_bottom = font.getbbox(label)
     glyph_height = ink_bottom - ink_top
     if ink_right - ink_left > x - gap or glyph_height > sample.height:
@@ -523,7 +523,7 @@ def _replacement(
     maximum = min(42, max(12, round(target) - 3))
     # Borrow a short, verified run of empty pixels. A faint border or an
     # OCR-missed icon must stop expansion even on a similar background.
-    if theme.font(maximum, bold).getlength(text) > width - 3 and right < im.width:
+    if theme.font(maximum,bold,locale="zh").getlength(text) > width - 3 and right < im.width:
         end = min(
             [im.width, right + min(96, width // 2)]
             + [x - 2 for x, y, _, base in rects if x >= right and y < bottom and base > top]
@@ -537,7 +537,7 @@ def _replacement(
     # Keep the same baseline for short and tall glyphs and a stable em size
     # across neighbouring lines. Prefer a readable fallback to miniature type.
     for size in range(maximum, max(12, round(maximum * 0.85)) - 1, -1):
-        font = theme.font(size, bold)
+        font = theme.font(size, bold,locale="zh")
         ink_left, ink_top, ink_right, ink_bottom = font.getbbox(text)
         if ink_right - ink_left <= right - left - 3 and ink_bottom - ink_top <= height:
             break
@@ -595,7 +595,7 @@ def _layout_prose(
     minimum = min(12, max(9, min(height, width) - 1))
     maximum = max(minimum, min(20, round(typical * 1.35), height - 1, width - 1))
     for size in range(maximum, minimum - 1, -1):
-        font = theme.font(size)
+        font = theme.font(size, locale="zh")
         step = size + max(2, round(size * 0.19))
         lines = list(_prose_lines(text, font, width))
         rows = max(1, (height + step - size) // step)

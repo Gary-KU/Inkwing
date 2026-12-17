@@ -97,7 +97,7 @@ class ReaderSettings(InsetForm):
             exportselection=False,
         )
         self.combo.pack(fill="x", expand=True, side="left")
-        self.key_row = self.entry("API Key", self.key, masked=True)
+        self.key_row = self.entry(ui("API 密钥"), self.key, masked=True)
         self.effort_row, content = self.row(ui("思考强度"))
         self.strength = Segmented(
             content,

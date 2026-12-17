@@ -6,7 +6,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageTk
 
-from crow_overlay_app.config.language import english, ui
+from crow_overlay_app.config.language import current, ui
 from crow_overlay_app.ui.drawing import (
     AA,
     draw_icon,
@@ -31,7 +31,9 @@ def _theme(value: ThemeTokens | str) -> ThemeTokens:
 
 def _paint_label(label: tk.Label, artwork: Image.Image) -> None:
     size = artwork.width // AA, artwork.height // AA
-    label.photo = ImageTk.PhotoImage(artwork.resize(size, Image.Resampling.LANCZOS), master=label)
+    label.photo = ImageTk.PhotoImage(
+        artwork.resize(size, Image.Resampling.LANCZOS), master=label
+    )
     tk.Label.configure(label, image=label.photo)
 
 
@@ -90,7 +92,9 @@ class _Surface(tk.Frame):
         if specular:
             draw.arc((0, 0, unit * 2 - 1, unit * 2 - 1), 230, 310, fill=specular, width=AA)
         for label, x, y in self.corners:
-            _paint_label(label, image.crop((x * unit, y * unit, (x + 1) * unit, (y + 1) * unit)))
+            _paint_label(
+                label, image.crop((x * unit, y * unit, (x + 1) * unit, (y + 1) * unit))
+            )
         for strip, line, top in self.edges:
             strip.configure(bg=color)
             line.configure(bg=specular if top and specular else border or color)
@@ -167,7 +171,9 @@ class Button(tk.Label):
             ("<FocusIn>", "focused", True),
             ("<FocusOut>", "focused", False),
         ):
-            self.bind(sequence, lambda _, attribute=key, flag=value: self.change(attribute, flag))
+            self.bind(
+                sequence, lambda _, attribute=key, flag=value: self.change(attribute, flag)
+            )
         self.bind("<ButtonRelease-1>", self.release)
         self.bind("<Return>", self.invoke)
         self.bind("<space>", self.invoke)
@@ -258,9 +264,12 @@ class Button(tk.Label):
         if self.icon:
             width += icon_size + (gap if caption else 0)
         if self.switch is not None:
-            width += unit * style_tokens.size.toggle_width + (gap if caption or self.icon else 0)
+            width += unit * style_tokens.size.toggle_width + (
+                gap if caption or self.icon else 0
+            )
         image_width = (
-            max(1, round((width + self.pad * 2 * unit) / AA), px(self.min_width, self.scale)) * AA
+            max(1, round((width + self.pad * 2 * unit) / AA), px(self.min_width, self.scale))
+            * AA
         )
         image_height = px(self.height, self.scale) * AA
         image = Image.new("RGB", (image_width, image_height), background)
@@ -307,7 +316,6 @@ class Segmented(tk.Label):
         *,
         width: int = 320,
         height: int = 32,
-        literal: bool = False,
     ) -> None:
         super().__init__(
             parent,
@@ -322,7 +330,6 @@ class Segmented(tk.Label):
         self.scale = dpi_scale(parent)
         self.width, self.height = px(width, self.scale), px(height, self.scale)
         self.command, self.theme = command, _theme(theme)
-        self.literal = literal
         self.focused = self.disabled = False
         self.hover = -1
         self.set_values(values, selected)
@@ -365,7 +372,9 @@ class Segmented(tk.Label):
         """Apply style or state changes without replacing the widget."""
         if "state" in kwargs:
             self.disabled = kwargs.pop("state") == "disabled"
-            kwargs.update(cursor="arrow" if self.disabled else "hand2", takefocus=not self.disabled)
+            kwargs.update(
+                cursor="arrow" if self.disabled else "hand2", takefocus=not self.disabled
+            )
         if kwargs:
             super().configure(**kwargs)
         self.paint()
@@ -419,8 +428,7 @@ class Segmented(tk.Label):
             scale=unit,
         )
         for index, (label, box) in enumerate(zip(self.values, self.boxes)):
-            if not self.literal:
-                label = ui("关闭推理") if label == "关闭" and english() else ui(label)
+            label = ui("关闭推理") if label == "关闭" and current() != "zh" else ui(label)
             left, top, right, bottom = box
             active = index == self.index
             ink = (
@@ -456,7 +464,12 @@ class Opacity(tk.Canvas):
     """A bounded integer percentage slider with a single drag and paint scale."""
 
     def __init__(
-        self, master: tk.Misc, value: tk.IntVar, update: Callable[[int], None], fg: str, track: str
+        self,
+        master: tk.Misc,
+        value: tk.IntVar,
+        update: Callable[[int], None],
+        fg: str,
+        track: str,
     ) -> None:
         self.scale = dpi_scale(master)
         super().__init__(

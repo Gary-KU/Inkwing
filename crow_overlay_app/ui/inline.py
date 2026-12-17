@@ -9,8 +9,15 @@ from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.drawing import AA, rounded
 from crow_overlay_app.ui.theme import THEMES, ThemeTokens, font, tokens
 
-draw_rgba = win32.draw_rgba
 grab_region = win32.grab_region
+
+
+def draw_rgba(hwnd: int, image: Image.Image, left: int, top: int) -> None:
+    """Keep platform diagnostics out of the reader's localized status text."""
+    try:
+        win32.draw_rgba(hwnd, image, left, top)
+    except RuntimeError as exc:
+        raise RuntimeError(ui("无法安全显示原位提示。")) from exc
 
 
 def surroundings(area: win32.Rect, work: win32.Rect) -> list[win32.Rect]:
