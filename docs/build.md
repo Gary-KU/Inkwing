@@ -4,9 +4,9 @@
 
 ## 从源码运行 · Run from source
 
-Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.5)。
+Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.6)。
 
-Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.5) already includes the runtime.
+Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.6) already includes the runtime.
 
 1. `Setup.cmd` 通过网络安装或复用 OCR 依赖，在 `%LOCALAPPDATA%\Programs\Crow Translate` 准备环境并启动翻译程序。该路径为兼容早期版本保留。调试本地代码前，请先退出已经运行的版本以释放快捷键。
 2. 在源码树里启动时，可直接使用上一步生成的 Python 环境。也可使用包含 [requirements.txt](../requirements.txt) 依赖的独立 Python 3.12 环境。源码模式会在项目根目录或上述兼容目录的 `bin` 中查找 OCR 运行库。
@@ -67,12 +67,33 @@ $Runtime = "$env:LOCALAPPDATA\Programs\Crow Overlay"
 $Chinese = "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseSimplified.isl"
 $Traditional = "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseTraditional.isl"
 .\packaging\build.ps1 -Python $MainPython -RuntimeSource $Runtime -Output "$PWD\build-main"
-ISCC "/DDistDir=$PWD\build-main\dist\CrowOverlay" "/DOutputDir=$PWD\release" "/DChineseFile=$Chinese" "/DTraditionalFile=$Traditional" .\packaging\installer.iss
+$Tools = New-Item -ItemType Directory -Path "$PWD\build-main\pack-tools"
+ISCC /DRelocatePack "/DChineseFile=$Chinese" "/DOutputDir=$($Tools.FullName)" .\packaging\offline.iss
+if ($LASTEXITCODE) { throw "Offline pack helper build failed" }
+$Restore = (Resolve-Path -LiteralPath "$($Tools.FullName)\Inkwing-Restore-Pack.exe").Path
+ISCC "/DDistDir=$PWD\build-main\dist\CrowOverlay" "/DOutputDir=$PWD\release" "/DChineseFile=$Chinese" "/DTraditionalFile=$Traditional" "/DRestoreExe=$Restore" .\packaging\installer.iss
+if ($LASTEXITCODE) { throw "Main installer build failed" }
 ```
 
-**安装路径与伙伴素材**　正式安装包始终显示目录选择页。新装或换目录需使用可写的空文件夹。静默更新不能切换目录。安装了离线包的用户应先卸载该包，迁移后再装回。主程序使用 `packaging/companions` 中的三份素材和声明，保留原始 WAV 音量。测试升级时使用独立的 AppId、启动项和快捷方式，避免覆盖日常安装。
+先用 `/DRelocatePack` 编译[离线包脚本](../packaging/offline.iss)，再用 `/DRestoreExe` 将生成的 `Inkwing-Restore-Pack.exe` 的绝对路径传给[主安装脚本](../packaging/installer.iss)。迁移助手内嵌在主安装包中，不单独发布。构建主安装包时无需重新打包模型。主程序同时包含 `packaging/companions` 中的角色图、透明动画、原始音量的 WAV 和素材声明。
 
-The interactive installer always shows the destination page. An in-place upgrade keeps the current path, and a move requires confirmation. Remove the separate offline pack before moving and reinstall it afterwards. The build includes the character sheet, transparent animation, original WAV and media notice from `packaging/companions`. Use an isolated AppId, startup key and shortcut directory for installer tests.
+Compile [offline.iss](../packaging/offline.iss) with `/DRelocatePack` first. Pass the absolute path to `Inkwing-Restore-Pack.exe` to [installer.iss](../packaging/installer.iss) via `/DRestoreExe`. The main installer embeds this helper. Building it requires no model rebuild or separate helper download. The app also includes the character sheet, transparent animation, original WAV and media notice from `packaging/companions`.
+
+<a id="relocation"></a>
+
+### 安装与迁移 · Installation and relocation
+
+- **目标目录**　交互式向导始终显示目录选择页。新装或换目录时，选本机可写的新目录、空目录或仅含 `Inkwing-Setup-*-x64.exe` 的目录。原地升级保留原路径。
+- **中英离线包**　确认迁移后，向导在本机暂存已注册的官方 v1.3.0 离线包，并逐一校验 141 个文件的 SHA-256。新主程序安装成功后，向导卸载旧包并从暂存文件装回新位置，无需下载。离线包保留独立的卸载入口。损坏或未知的离线包会阻止迁移，仍可原地升级。
+- **静默迁移**　先退出翻译和代码解读。`/DIR` 指定目标目录。更换已有安装的位置时，还必须用 `/MOVEFROM` 指定与当前账户安装记录严格匹配的旧绝对路径。仅传 `/DIR` 无法迁移。测试时请隔离主程序与离线包的 AppId、启动项和快捷方式。
+
+- **Destination** — Interactive setup always shows the folder page. For a fresh install or a move, choose a writable local folder that is new, empty or contains only `Inkwing-Setup-*-x64.exe` installers. Keep the current folder for an in-place upgrade.
+- **Offline pack** — After confirmation, setup stages the registered official v1.3.0 English ↔ Chinese pack locally and verifies the SHA-256 of each of its 141 files. Once the new app is installed, setup uninstalls the old pack and restores it from the staged files. No download is required. Windows keeps a separate uninstall entry for the pack. A damaged or unknown pack blocks relocation. In-place upgrades still work.
+- **Silent move** — Close Translate and Code Reader. Use `/DIR` for the destination. Moving an existing installation also requires `/MOVEFROM` with the exact absolute path registered for the current user. Setup refuses a move with `/DIR` alone. For testing, isolate both AppIds, the startup entry and shortcuts.
+
+```powershell
+.\release\Inkwing-Setup-1.3.6-x64.exe /VERYSILENT /NORESTART /DIR="D:\Apps\Inkwing" /MOVEFROM="C:\Apps\Inkwing"
+```
 
 **首次启动验证**　用没有墨翎偏好的测试账户安装，保留最后一步的启动勾选。逐步检查五种语言、三套外观、桌面伙伴（默认关闭）、每天检查更新（默认开启）和登录时启动（默认关闭）。返回上一步修改，直接关闭后重开，确认点击「开始使用」前不保存。保存后验证下次启动跳过向导。用已有偏好的账户验证升级保留原设置。
 
@@ -109,7 +130,7 @@ The staging step needs the same Python and PyInstaller environment as the worker
 Keep the application version, Windows version resource and main installer version in sync. Save the release notes as UTF-8 text and generate the fallback manifest from the final installer.
 
 ```powershell
-py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.5-x64.exe .\release\notes.md
+py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.6-x64.exe .\release\notes.md
 ```
 
 将主安装包、`SHA256SUMS.txt` 和 `Inkwing-update.json` 附加到同一正式版。仅在 GitHub API 限流、连接失败或超时时使用该清单。发布后测试从上一版本检查并下载，核对摘要，无需执行安装程序。

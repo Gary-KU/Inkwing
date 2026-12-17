@@ -22,7 +22,7 @@
 
 ## Get started
 
-Run the [Inkwing v1.3.5 installer][setup]. Choose **Browse** to pick a new or empty local folder, for example `D:\Apps\Inkwing`. During an upgrade the installer suggests the current folder. Leave it unchanged to update in place. Select **Start Inkwing** on the last page. The installer includes Python and OCR for English and Simplified Chinese.
+Run the [Inkwing v1.3.6 installer][setup]. Choose **Browse** to select a writable local folder such as `D:\Apps\Inkwing`. For a new installation or a move, choose a new or empty folder. A folder containing only `Inkwing-Setup-*-x64.exe` installers also works. To update in place, keep the suggested installation folder. Select **Start Inkwing** on the last page. The installer includes Python and OCR for English and Simplified Chinese.
 
 The first launch walks you through five choices.
 
@@ -63,8 +63,9 @@ You should see “Keep this window open during the update.” Choose **Dual** to
 <summary>Upgrading, checking your download, or changing the interface language</summary>
 
 - **Upgrading** — In v1.3.1 or later, choose **Updates & feedback → Check for updates…**. On v1.3.0 or earlier, save your work, exit both apps and run the [installer][setup]. Inkwing keeps your preferences, credentials and `CrowOverlay.exe` filename. If you already have settings, Inkwing skips the welcome screen. The v1.3.0 language pack still works.
-- **Moving to a new folder** — Close Translate and Code Reader. If you installed the optional offline pack, uninstall just the pack in Windows Settings first. Select **Browse** in the main installer, pick an empty folder and confirm the move. Setup removes the old application before installing the new copy. Run setup again if interrupted. Reinstall the offline pack afterwards. Silent updates cannot move the app.
-- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.5-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
+- **Moving to a new folder** — Close Translate and Code Reader. Run the [installer][setup], choose **Browse**, select the new location and confirm the move. If the official v1.3.0 English ↔ Chinese pack is registered on your PC, setup verifies and moves it locally. No second download is needed.
+- **If setup cannot verify the pack** — A damaged or unrecognized pack blocks the move. Keep the current folder to update in place. To move later, repair the pack using the [official installer][pack] and try again.
+- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.6-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
 - **Installation** — Installation and optional sign-in launch apply only to your Windows account. The installer creates Start menu shortcuts only. You can uninstall the app and the language pack separately in **Installed apps**.
 - **Language** — Choose **Language** under **···** in Translate or **Appearance** in Code Reader. **System** uses English when your Windows display language is unsupported. Restart each app for changes to take effect. Translation direction, engine and OCR languages are independent of the interface language.
 - **Missing characters** — If Chinese text appears as boxes, add **Chinese (Simplified) Supplemental Fonts** in Windows Optional features and restart Inkwing.
@@ -204,9 +205,9 @@ Inkwing’s own code is open source under the [MIT License](LICENSE). You can us
 
 The [companion media](packaging/companions/NOTICE.txt) are distributed separately from the MIT license. Third-party components and models retain their own licenses. See the [build and attribution notes](docs/build.md) and the notices bundled with the app and offline pack.
 
-[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.5/Inkwing-Setup-1.3.5-x64.exe
+[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.6/Inkwing-Setup-1.3.6-x64.exe
 [pack]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe
 [demo]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4
 [bilingual]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4
-[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.5/SHA256SUMS.txt
-[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.5
+[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.6/SHA256SUMS.txt
+[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.6

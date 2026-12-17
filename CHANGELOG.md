@@ -1,5 +1,13 @@
 # 更新日志
 
+## v1.3.6 · 更换安装位置时一并迁移中英离线包
+
+[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.6) · [对比 v1.3.5](https://github.com/Gary-KU/Inkwing/compare/v1.3.5...v1.3.6)
+
+- **离线包随主程序迁移**　确认换盘或更换目录后，向导会在本机暂存已注册的官方 v1.3.0 中英离线包，逐一核对 141 个文件的 SHA-256。新主程序安装完成后，向导卸载旧离线包并在新位置装回，免去重新下载。仍可在 Windows 中单独卸载离线包。
+- **迁移检查**　损坏或无法识别的离线包会阻止迁移，原地升级不受影响。首次安装和更换位置可选择空目录，也可选择仅含 `Inkwing-Setup-*-x64.exe` 安装包的目录。
+- **静默迁移**　更换目录时必须同时提供 `/DIR` 和 `/MOVEFROM`，后者须与已登记的原安装目录严格匹配。详见[构建与部署指南](docs/build.md#relocation)。
+
 ## v1.3.5 · 自定义安装位置与桌面伙伴
 
 [下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.5) · [对比 v1.3.4](https://github.com/Gary-KU/Inkwing/compare/v1.3.4...v1.3.5)

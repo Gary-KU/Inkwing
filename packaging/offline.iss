@@ -35,7 +35,11 @@ SetupIconFile=crow.ico
 Compression=lzma2/fast
 SolidCompression=yes
 OutputDir={#OutputDir}
+#ifdef RelocatePack
+OutputBaseFilename=Inkwing-Restore-Pack
+#else
 OutputBaseFilename=Inkwing-Offline-{#PackVersion}-x64
+#endif
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -51,9 +55,40 @@ zhcn.NeedApp=请先为当前用户安装墨翎主程序，再运行离线翻译�
 
 [Files]
 ; Only staged payload files are registered for removal. Never recursively delete a directory.
+#ifdef RelocatePack
+Source: "{src}\payload\*"; DestDir: "{app}"; Flags: external ignoreversion recursesubdirs
+#else
 Source: "{#OfflineDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+#endif
 
 [Code]
+#ifdef RelocatePack
+#include "pack_payload.iss"
+
+{ The external file wildcard must match only the verified manifest and its members. }
+function CountPayload(Folder: String): Integer;
+var
+  Entry: TFindRec;
+begin
+  Result := 0;
+  if FindFirst(AddBackslash(Folder) + '*', Entry) then
+  try
+    repeat
+      if (Entry.Name <> '.') and (Entry.Name <> '..') then
+      begin
+        if (Entry.Attributes and $400) <> 0 then RaiseException('Unexpected link');
+        if (Entry.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+          Result := Result + CountPayload(AddBackslash(Folder) + Entry.Name)
+        else
+          Result := Result + 1;
+      end;
+    until not FindNext(Entry);
+  finally
+    FindClose(Entry);
+  end;
+end;
+#endif
+
 function OfflinePath(Param: String): String;
 var
   Base: String;
@@ -70,6 +105,11 @@ var
   Target: String;
 begin
   Target := OfflinePath('');
+#ifdef RelocatePack
+  Result := CustomMessage('NeedApp');
+  if CountPayload(ExpandConstant('{src}\payload')) <> PackFiles + 1 then Exit;
+  if not CheckedPayload(ExpandConstant('{src}\payload'), ExpandConstant('{src}\payload')) then Exit;
+#endif
   if (CompareText(RemoveBackslashUnlessRoot(ExpandConstant('{app}')), Target) <> 0)
      or not FileExists(AddBackslash(ExtractFileDir(Target)) + 'CrowOverlay.exe') then
     Result := CustomMessage('NeedApp')

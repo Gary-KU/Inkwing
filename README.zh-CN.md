@@ -10,7 +10,7 @@
 
 Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
-[**下载 v1.3.5**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.5/Inkwing-Setup-1.3.5-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.5/SHA256SUMS.txt)
+[**下载 v1.3.6**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.6/Inkwing-Setup-1.3.6-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.6/SHA256SUMS.txt)
 
 [**48 秒中英双语版**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4)　·　[25 秒纯英文版](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4)
 
@@ -34,7 +34,7 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 ## 安装与升级
 
-双击主安装包，在「选择安装位置」页点击「浏览」，选择本机上新建或空的可写文件夹，例如 `D:\Apps\Inkwing`。升级时默认显示原目录，直接继续即可原地升级。最后一步保留「启动墨翎翻译」的勾选。安装包已含 Python 和简体中文、英文识别组件。首次打开时，向导会带你完成五步设置。
+双击主安装包，在「选择安装位置」页点击「浏览」，选择本机可写的文件夹，例如 `D:\Apps\Inkwing`。首次安装或更换位置时，可新建目录、选择空目录，或选择只存放 `Inkwing-Setup-*-x64.exe` 安装包的目录。升级时默认显示原目录，直接继续即可原地升级。最后一步保留「启动墨翎翻译」的勾选。安装包已含 Python 和简体中文、英文识别组件。首次打开时，向导会带你完成五步设置。
 
 1. **界面语言**　选「系统默认」跟随 Windows 显示语言，或选择简体中文、繁體中文、English、日本語、한국어。代码解读的摘要和注释也会使用所选语言。
 2. **选择外观**　点选「白昼玻璃」「暗夜磨砂」或「暖调纸感」，在向导里直接预览。
@@ -61,7 +61,9 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 **只在本机翻译**　退出墨翎，安装中英离线包。安装程序会自动找到主程序所在目录。重新打开「墨翎翻译」，框选前选择「··· → 翻译引擎 → 仅本机翻译」。
 
-**换盘或更换目录**　退出翻译和代码解读。如装有中英离线包，请先在 Windows「已安装的应用」里单独卸载离线包。运行主安装包，点击「浏览」，选择新目录并确认迁移。安装向导会先卸载旧版主程序，再装到新目录。安装如有中断，可重新运行安装包。迁移完成后重新安装离线包。静默升级不会更改安装位置。
+**换盘或更换目录**　退出翻译和代码解读，运行主安装包，点击「浏览」，选择新目录并确认迁移。若已通过官方安装包安装 v1.3.0 中英离线包，向导会在本机校验并迁移离线包，无需重新下载。
+
+**如果离线包校验失败**　离线包损坏或无法识别时，向导会停止迁移。仍可选择原目录直接升级。需要换盘时，可先用上方的中英离线包修复，再重新迁移。
 
 **安装与校验**　两个安装包均未签名，可用 PowerShell 的 `Get-FileHash` 对照上方 SHA-256 校验值。墨翎不创建桌面快捷方式。主程序和离线包可从「已安装的应用」分别卸载。
 
