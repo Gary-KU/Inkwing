@@ -42,7 +42,8 @@ def near(box: Rect, x: int, y: int, margin: int = 20) -> bool:
 class AutoHide:
     """A still pointer left at the end of a selection shouldn't pin the bar."""
 
-    def __init__(self):
+    def __init__(self, bar_margin: int = 10) -> None:
+        self.bar_margin = bar_margin
         self.reset()
 
     def reset(self) -> None:
@@ -51,7 +52,7 @@ class AutoHide:
 
     def visible(self, region: Rect, bar: Rect, x: int, y: int, hold: bool = False) -> bool:
         now = time.monotonic()
-        if hold or near(bar, x, y, 10):
+        if hold or near(bar, x, y, self.bar_margin):
             self.until = now + 0.7
         elif near(region, x, y) and self.point != (x, y):
             self.until = max(self.until, now + 1.0)

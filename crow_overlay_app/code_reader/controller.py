@@ -347,10 +347,10 @@ class CodeReaderController:
             self.job.set()
         self.clear_hud()
 
-    def hud_message(self, title: str, detail: str = "") -> None:
+    def hud_message(self, title: str, detail: str = "", *, transient: bool = False) -> None:
         if self.hud_area:
             try:
-                self.hud.display(self.hud_area, title, detail)
+                self.hud.display(self.hud_area, title, detail, transient=transient)
             except (OSError, TclError):
                 self.window.show()
 
@@ -413,7 +413,10 @@ class CodeReaderController:
         if count and result.get("local"):
             self.hud_message(ui("本地提示 · AI 未完成") if final else ui("本地提示 · AI 解读中"))
         elif count:
-            self.hud_message(ui("{0} 条行尾注释", count) if final else ui("已显示 {0} 条…", count))
+            self.hud_message(
+                ui("{0} 条行尾注释", count) if final else ui("已显示 {0} 条…", count),
+                transient=final,
+            )
         else:
             if final:
                 self.inline.hide()

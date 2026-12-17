@@ -1,20 +1,77 @@
-"""Shared native inset rows, secure entries and scaled controls for both service dialogs."""
+"""Shared dialog headers, inset groups, scaled form controls and protected key entries."""
 
 import tkinter as tk
 from collections.abc import Callable
 from io import BytesIO
 from tkinter import ttk
+from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageTk
 
 from crow_overlay_app.platform import win32
-from crow_overlay_app.ui.core.controls import Button
-from crow_overlay_app.ui.core.drawing import AA, draw_icon
-from crow_overlay_app.ui.core.theme import px, tk_font
+from crow_overlay_app.ui.core.controls import Button, surface
+from crow_overlay_app.ui.core.drawing import AA, draw_icon, rounded
+from crow_overlay_app.ui.core.theme import ThemeTokens, blend, px, tk_font
+
+
+def header_icon(
+    parent: tk.Misc, t: ThemeTokens, scale: float, icon: str
+) -> ImageTk.PhotoImage:
+    """Use the same tinted line icon in a form or a live reader toolbar."""
+    bg = parent["bg"]
+    size = px(36, scale)
+    edge = size * AA
+    tile = Image.new("RGB", (edge, edge), bg)
+    pen = ImageDraw.Draw(tile)
+    rounded(
+        pen, (0, 0, edge - 1, edge - 1), px(11, scale) * AA,
+        blend(t.paper, t.accent, 0.15 if t.dark else 0.10),
+        blend(bg, t.accent, 0.18), AA,
+    )
+    glyph = px(21, scale) * AA
+    offset = (edge - glyph) / 2
+    draw_icon(pen, icon, offset, offset, t.accent, size=glyph)
+    return ImageTk.PhotoImage(tile.resize((size, size), Image.Resampling.LANCZOS), master=parent)
 
 
 class InsetForm:
     """Hosts provide a themed Toplevel, the row container and the display scale."""
+
+    win: tk.Toplevel
+    theme: ThemeTokens
+    scale: float
+
+    def header(self, parent: tk.Misc, icon: str, title: str, subtitle: str = "") -> tk.Frame:
+        """Draw a shared title lockup with an optical 36 px icon and optional subtitle."""
+        t = self.theme
+        bg = parent["bg"]
+        header = tk.Frame(parent, bg=bg)
+        image = header_icon(header, t, self.scale, icon)
+        mark = tk.Label(header, image=image, bg=bg, bd=0, padx=0, pady=0)
+        mark.image = image
+        mark.pack(side="left", padx=(0, self.px(t.space.md)))
+        copy = tk.Frame(header, bg=bg)
+        copy.pack(side="left", expand=True, fill="x")
+        heading = self.label(copy, title, t.type.title, t.ink)
+        heading.configure(font=tk_font(20, True, scale=self.scale))
+        heading.pack(anchor="w")
+        if subtitle:
+            caption = self.label(copy, subtitle, t.type.small, t.mute)
+            caption.configure(wraplength=self.px(t.size.form_width - 50))
+            caption.pack(anchor="w", pady=(self.px(2), 0))
+        return header
+
+    def group(self, parent: tk.Misc, *, padding: int = 16, **pack: Any) -> tk.Frame:
+        """Pack one inset surface. Padding is measured from the outside of its border."""
+        t = self.theme
+        pack.setdefault("fill", "x")
+        group = surface(
+            parent, t.paper, t.radius.card, border=blend(t.bg, t.line, 0.62),
+            specular=t.specular, **pack,
+        )
+        inside = max(0, self.px(padding) - group.master.inset)
+        group.configure(padx=inside, pady=inside)
+        return group
 
     def px(self, value: float) -> int:
         """Convert a logical dimension at the dialog’s current DPI."""
@@ -197,9 +254,10 @@ class InsetForm:
                 theme=style_tokens,
             )
             eye.pack(side="right")
-            # Override Button's space binding so the key is visible only while held.
-            eye.bind("<ButtonPress-1>", lambda _: editor.configure(show=""), add="+")
-            eye.bind("<KeyPress-space>", lambda _: editor.configure(show=""))
+            self._revealing = False
+            self.win.bind("<Deactivate>", self.mask_key, add="+")
+            eye.bind("<ButtonPress-1>", self.reveal_key, add="+")
+            eye.bind("<KeyPress-space>", self.reveal_key)
             for event in (
                 "<ButtonRelease-1>",
                 "<KeyRelease-space>",
@@ -207,11 +265,26 @@ class InsetForm:
                 "<Leave>",
                 "<Unmap>",
             ):
-                eye.bind(event, lambda _: editor.configure(show="•"), add="+")
+                eye.bind(event, self.mask_key, add="+")
         editor.pack(side="left", fill="x", expand=True, padx=self.px(style_tokens.space.xs))
         return row
 
-    def protect(self, event: tk.Event) -> None:
-        """Exclude the dialog from screen captures when it becomes visible."""
-        if event.widget is self.win:
-            win32.set_capture(win32.get_hwnd(self.win))
+    def reveal_key(self, event: tk.Event | None = None) -> None:
+        """Only reveal a key once Windows has excluded the native window."""
+        if self._revealing or not self.key_entry.get():
+            return
+        hwnd = win32.get_hwnd(self.win)
+        if win32.set_capture(hwnd, include=False):
+            self._revealing = True
+            self.key_entry.configure(show="")
+
+    def mask_key(self, event: tk.Event | None = None) -> None:
+        """Commit the masked frame before allowing this window in screenshots again."""
+        if not self._revealing:
+            return
+        self._revealing = False
+        self.key_entry.configure(show="•")
+        self.win.update_idletasks()
+        if not self._revealing and self.win.winfo_exists():
+            if win32.flush() >= 0:
+                win32.set_capture(win32.get_hwnd(self.win), include=True)

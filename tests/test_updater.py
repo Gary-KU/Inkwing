@@ -125,6 +125,66 @@ class UpdateDialogTests(unittest.TestCase):
         self.launch.assert_not_called()
         self.assertIsNone(self.manager.timer)
 
+    def test_notice_is_capturable_and_dismisses_without_checking_or_downloading(self):
+        with (
+            patch.object(win32, "set_capture") as affinity,
+            patch.object(win32, "place"),
+            patch.object(win32, "make_tool_window"),
+            patch.object(win32, "round_region"),
+        ):
+            updater.Updates._notify(self.manager, _NEW)
+            self.assertIsNotNone(self.manager.notice_timer)
+            self.assertTrue(self.manager.notice.bind("<Button-1>"))
+            self.assertTrue(self.manager.notice.bind("<Button-3>"))
+            self.manager.dismiss_notice()
+            self.assertIsNone(self.manager.notice)
+            self.assertIsNone(self.manager.notice_timer)
+            affinity.assert_not_called()
+        self.check.assert_not_called()
+        self.download.assert_not_called()
+
+    def test_progress_stays_bounded_and_disappears_on_failure(self):
+        self.manager.open(_NEW)
+        dialog = self.manager.dialog
+        dialog.downloading(_NEW)
+        self.assertTrue(dialog.progress.winfo_manager())
+        self.assertEqual(dialog.action.winfo_manager(), "")
+        for received, expected in ((0, "0%"), (15, "75%"), (23, "100%")):
+            dialog.show_progress(received, 20)
+            self.assertEqual(dialog.percent["text"], expected)
+        dialog.failed("integrity")
+        self.assertEqual(dialog.progress.winfo_manager(), "")
+        self.assertTrue(dialog.action.winfo_manager())
+        self.assertIn("SHA-256", dialog.detail.get("1.0", "end"))
+        self.check.assert_not_called()
+        self.download.assert_not_called()
+
+    def test_update_commands_align_in_full_and_compact_menus(self):
+        for compact in (False, True):
+            rows = updater.support_row(self.host, compact=compact)["children"]()
+            self.assertEqual([row["icon"] for row in rows[:2]], ["refresh", "clock"])
+            self.assertEqual(rows[1]["kind"], "check")
+            self.assertTrue(rows[1]["selected"])
+        self.check.assert_not_called()
+
+    def test_download_track_repaints_only_for_a_visible_change(self):
+        self.manager.open(_NEW)
+        dialog = self.manager.dialog
+        dialog.downloading(_NEW)
+        with patch.object(dialog.track, "winfo_width", return_value=200):
+            dialog.show_progress(500, 1000)
+            first = dialog.track.image
+            dialog.show_progress(500, 1000)
+            dialog.show_progress(501, 1000)
+            self.assertIs(dialog.track.image, first)
+            dialog.show_progress(750, 1000)
+            self.assertIsNot(dialog.track.image, first)
+            dialog._paint_progress(300)
+            resized = dialog.track.image
+            self.assertEqual(resized.width(), 300)
+            dialog._paint_progress(300)
+            self.assertIs(dialog.track.image, resized)
+
     def test_disable_while_in_flight_suppresses_stale_callbacks(self):
         self.manager._daily()
         job = self.manager.job

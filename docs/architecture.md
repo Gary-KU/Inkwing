@@ -87,7 +87,9 @@
 
 命名事件只负责通知。已有解读进程从 `CaptureSwitch` 的共享映射 `Local\CrowCaptureSwitch2` 读取请求，冷启动则携带 `--capture --ticket=…`。[`open_code()`](../crow_overlay_app/ui/overlay/controller.py) 在结束当前翻译前核对请求，启动器沿用原编号，避免旧请求抢走新选区。
 
-[翻译选区](../crow_overlay_app/ui/overlay/selection.py)和[解读选区](../crow_overlay_app/ui/reader/selection.py)通过 `win32.activate_picker()` 给框选窗口的 HWND 设置 `Inkwing.SelectionPicker` 属性，结束时调用 `clear_picker()`。[orb_host.py](../crow_overlay_app/platform/orb_host.py) 通过 `win32.is_picker()` 识别前台框选窗口，普通半透明 Tk 窗口不会被误判。系统 `Win+Shift+S` 仍按 Windows 截图进程识别。
+[翻译选区](../crow_overlay_app/ui/overlay/selection.py)和[解读选区](../crow_overlay_app/ui/reader/selection.py)通过 `win32.activate_picker()` 给框选窗口的 HWND 设置 `Inkwing.SelectionPicker` 属性，结束时调用 `clear_picker()`。[orb_host.py](../crow_overlay_app/platform/orb_host.py) 通过 `win32.is_picker()` 识别前台框选窗口，普通半透明 Tk 窗口不会被误判。系统 `Win+Shift+S` 仍按 Windows 截图进程识别。框选的置顶守卫会让出系统截图窗口，Alt+C 的输入层、遮罩和可穿透提示层在内部 OCR 前一并移除。
+
+普通菜单、解读主窗、设置和反馈允许外部截图。InsetForm 在 Windows 确认排除窗口后才显示密钥，恢复遮挡并刷新桌面合成后才重新开放截图。实时翻译在每次取图前后检查标有 Inkwing.ApplicationPanel 的可见窗口，若遮住选区就跳过该帧，650 毫秒后重试。手动翻译和待机不执行这项检查。
 
 ### 进程内的服务生命周期
 
@@ -108,6 +110,8 @@
 ### 桌面伙伴与独立预览
 
 [characters.py](../crow_overlay_app/config/characters.py) 集中定义 `off`、`crow`、`naiwa`。`CHARACTERS` 保存两个可见角色的未翻译名称、强调色、动画与声音参数、贴图及录音标识，供[角色选择器](../crow_overlay_app/ui/dialogs/companion_picker.py)、[绘制](../crow_overlay_app/ui/companion/orb_art.py)和[播放](../crow_overlay_app/platform/orb_sound.py)共用。
+
+单击悬浮球控制菜单开关。已展开时第一次点击只收起菜单，第二次按下必须在系统双击时限和缩放后的距离阈值内，松手且未拖动才触发角色反应。打开菜单的延时回调会检查前台窗口，避免焦点切走后弹出。
 
 启用后，只有创建伙伴事件的进程绘制悬浮球，每 240 毫秒检查桌面状态。另一进程立即关闭重复句柄，每 1.5 秒检查一次所有者是否仍在，原进程退出后可接手。关闭伙伴会取消它的定时器、释放窗口与句柄。
 
@@ -256,7 +260,7 @@ sequenceDiagram
 
 - [ThemeTokens](../crow_overlay_app/ui/core/theme.py)统一白昼玻璃、暗夜磨砂和暖调纸感的颜色、字号与布局尺寸。切换主题时更新现有控件，保留编辑内容、光标和滚动位置。Windows 11 的圆角、标题栏颜色和背景材料按系统支持情况启用。
 - [浮条布局](../crow_overlay_app/ui/core/tool_layout.py)提供同一套缩放后的按钮矩形给[绘制](../crow_overlay_app/ui/core/toolbar_art.py)和命中测试。[公共控件](../crow_overlay_app/ui/core/controls.py)使用 Pillow 4 倍超采样。相同绘制参数跳过按钮重绘，行号槽按可见行及标记变化刷新。
-- [行尾提示](../crow_overlay_app/ui/reader/inline.py)用 Pillow 灰度差分、阈值和包围盒查找最左侧遮挡，代替 Python 逐像素循环。仍以灰度差大于 27 为遮挡，预留 5 像素间隙。提示按截图时的位置排列，底层编辑器滚动后需要重新框选。
+- [行尾提示](../crow_overlay_app/ui/reader/inline.py)用 Pillow 灰度差分、阈值和包围盒查找最左侧遮挡，代替 Python 逐像素循环。仍以灰度差大于 27 为遮挡，预留 5 像素间隙。提示按截图时的位置排列，底层编辑器滚动后需要重新框选。自动原位解读尽量共用行尾空白列，在明暗背景上直接显示文字。完整结果复用 AutoHide 与 Fade，浮条淡出后点击穿透，移回代码或注释再显示。显式「贴回行尾」保留选区周边磨砂。
 
 ## 空闲轮询前后对比
 

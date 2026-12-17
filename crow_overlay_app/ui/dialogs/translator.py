@@ -13,7 +13,7 @@ from crow_overlay_app.platform import win32
 from crow_overlay_app.translate import custom, deployment, saved
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate.transport import Unavailable
-from crow_overlay_app.ui.core.controls import Segmented, surface
+from crow_overlay_app.ui.core.controls import Segmented
 from crow_overlay_app.ui.core.forms import InsetForm
 from crow_overlay_app.ui.core.theme import dpi_scale, tokens
 
@@ -96,10 +96,12 @@ class TranslatorSettings(InsetForm):
         win.title(ui("墨翎  ·  接入翻译器"))
         win.attributes("-topmost", True)
         win.resizable(False, False)
-        win.configure(bg=t.bg, padx=self.px(t.space.xl), pady=self.px(t.space.lg))
-        win.bind("<Map>", self.protect)
+        win.configure(bg=t.bg, padx=self.px(24), pady=self.px(t.space.lg))
         win.protocol("WM_DELETE_WINDOW", self.close)
         win.bind("<Escape>", self.close)
+        self.header(win, "engine", ui("接入翻译器…").removesuffix("…")).pack(
+            fill="x", pady=(self.px(4), self.px(18))
+        )
         self.provider = Segmented(
             win,
             custom.KINDS,
@@ -111,15 +113,7 @@ class TranslatorSettings(InsetForm):
         )
         self.provider.pack()
         self.setup_style()
-        self.form = surface(
-            win,
-            t.paper,
-            t.radius.card,
-            border=t.line,
-            specular=t.specular,
-            fill="x",
-            pady=(self.px(t.space.lg), self.px(t.space.sm)),
-        )
+        self.form = self.group(win, padding=6, pady=(self.px(14), self.px(4)))
         self.url_row = self.entry(ui("接口地址"), self.url)
         self.model_row, area = self.row(ui("模型"))
         self.refresh = self.button(
@@ -221,7 +215,7 @@ class TranslatorSettings(InsetForm):
         self.url.set(existing.url if existing else _DEFAULT_URL[name])
         self.model.set(existing.model if existing else custom.GEMMA_MODELS[0] if local else "")
         self.key.set(existing.key if existing else "")
-        self.key_entry.configure(show="•")
+        self.mask_key()
         self.remember.set(bool(existing and existing == self.remembered))
         self.memory_hint()
         self.refresh.pack_forget()

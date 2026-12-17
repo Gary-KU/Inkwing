@@ -14,9 +14,11 @@ from crow_overlay_app.paths import ICON
 from crow_overlay_app.platform import shortcut as crow_shortcut
 from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.core.controls import Button, Opacity, Segmented, retint, surface
+from crow_overlay_app.ui.core.forms import header_icon
 from crow_overlay_app.ui.core.menu import Menu
 from crow_overlay_app.ui.core.theme import (
     SYMBOL_FAMILY,
+    blend,
     dpi_scale,
     font,
     palette,
@@ -71,8 +73,8 @@ class CodeReaderWindow:
                 self.controller.job or self.controller.selection or self.theme_menu.visible()
             ),
         )
-        self.inline = Inline(root)
         self.hud = InlineHUD(self)
+        self.inline = Inline(root, self.hud)
         self.controller = CodeReaderController(self, event, capture_event)
         self.inline.on_change = self.controller.detach_hud
         self.service, self.model_name, self.effort = self.controller.load_profile()
@@ -91,7 +93,7 @@ class CodeReaderWindow:
         root.minsize(min(self.size(864), width), min(self.size(480), height))
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<Escape>", self.actions.escape)
-        root.bind("<Map>", self.exclude)
+        root.bind("<Map>", self.reader_mapped)
         self.build_reader()
         root.bind("<Activate>", self.actions.activated, add="+")
         self.editor.replace(SAMPLE)
@@ -151,7 +153,8 @@ class CodeReaderWindow:
         for widget in (self.root, self.shell, self.header, self.left, self.right, self.footer):
             widget.configure(bg=t.bg)
         self.title.configure(bg=t.bg, fg=t.ink)
-        self.logo.configure(bg=t.bg)
+        self._paint_logo()
+        self.divider.configure(bg=t.line)
         self.tabs.set_theme(self.theme)
         for widget in self.tool_buttons:
             widget.configure(theme=self.theme, bg=t.bg, fg=t.ink, hover=t.hover, dim=t.mute)
@@ -183,10 +186,13 @@ class CodeReaderWindow:
         self.status.configure(bg=t.bg, fg=t.mute)
         self.opacity_label.configure(bg=t.bg, fg=t.mute)
         self.opacity_scale.set_theme(t.primary, t.line)
-        retint(self.notice, t.hint, specular=t.specular)
-        self.summary_icon.configure(bg=t.hint, fg=t.summary_icon)
-        self.summary.configure(bg=t.hint, fg=t.ink)
-        self.meta.configure(bg=t.hint, fg=t.mute)
+        retint(self.document, t.paper, blend(t.bg, t.line, 0.62), t.specular)
+        self.notice.configure(bg=t.paper)
+        self.rule.configure(bg=t.line)
+        self.summary_icon.configure(bg=t.paper, fg=t.accent)
+        self.summary.configure(bg=t.paper, fg=t.ink)
+        retint(self.metadata, t.hint)
+        self.meta.configure(bg=t.hint, fg=t.accent)
         self.editor.retint()
         win32.titlebar(self.root, t.dark, t.bg)
 
@@ -209,23 +215,25 @@ class CodeReaderWindow:
             name = name[:-1]
         return (name + "…" if name != display else name) + "  ∨"
 
+    def _paint_logo(self) -> None:
+        self.logo.image = header_icon(self.left, self.t, self.scale, "code")
+        self.logo.configure(bg=self.t.bg, image=self.logo.image)
+
     def _toolbar(self) -> None:
         t, space = self.t, self.t.space
         self.header = tk.Frame(self.shell, bg=t.bg)
-        self.header.pack(fill="x", padx=self.size(space.lg), pady=self.size(space.md))
-        for column in (0, 2):
-            self.header.columnconfigure(column, weight=1, uniform="wing")
+        self.header.pack(fill="x", padx=self.size(space.xl), pady=self.size(space.lg))
         self.left = tk.Frame(self.header, bg=t.bg)
-        self.left.grid(row=0, column=0, sticky="w")
+        self.left.pack(side="left")
         self.logo = tk.Label(self.left, bg=t.bg, bd=0)
         if ICON.exists():
             side = self.size(t.size.segment_height)
             with Image.open(ICON) as icon:
                 self.mark = ImageTk.PhotoImage(icon.resize((side, side), Image.Resampling.LANCZOS))
-            self.logo.configure(image=self.mark)
-            self.logo.pack(side="left", padx=(0, self.size(space.sm)))
-        self.title = self.label(self.left, ui("代码解读"), t.ink, t.type.code, True)
-        self.title.pack(side="left", padx=(0, self.size(space.sm)))
+        self._paint_logo()
+        self.logo.pack(side="left", padx=(0, self.size(space.md)))
+        self.title = self.label(self.left, ui("代码解读"), t.ink, 20, True)
+        self.title.pack(side="left", padx=(0, self.size(space.md)))
         self.model_btn = self.button(
             self.left,
             self._model_label(),
@@ -244,9 +252,8 @@ class CodeReaderWindow:
             width=174,
             height=t.size.segment_height,
         )
-        self.tabs.grid(row=0, column=1, padx=self.size(space.md))
         self.right = tk.Frame(self.header, bg=t.bg)
-        self.right.grid(row=0, column=2, sticky="e")
+        self.right.pack(side="right")
         self.tool_buttons = []
         for icon, caption, command in self.actions.tools():
             button = self.button(
@@ -262,16 +269,32 @@ class CodeReaderWindow:
             self.actions.bind_hint(button, caption)
             self.tool_buttons.append(button)
         self.capture_button, self.paste_button, self.copy, self.clear_button = self.tool_buttons
+        self.divider = tk.Frame(self.right, width=1, height=self.size(18), bg=t.line)
+        self.divider.pack(side="left", padx=self.size(space.xs))
         self.hud_button = self.button(
             self.right, ui("原位提示"), self.controller.toggle_hud, plain=True, pad=space.sm
         )
         self.sync_hud()
+        for part in (self.header, self.left, self.right):
+            part.bind("<Configure>", self._position_tabs)
+
+    def _position_tabs(self, _event: tk.Event) -> None:
+        """Center the tabs until a long localized title or model needs the space."""
+        width = self.header.winfo_width()
+        gap = self.size(self.t.space.sm)
+        left = self.left.winfo_reqwidth() + gap
+        right = width - self.right.winfo_reqwidth() - gap
+        if right <= left:
+            return
+        tabs = min(self.tabs.winfo_reqwidth(), right - left)
+        x = max(left, min((width - tabs) // 2, right - tabs))
+        self.tabs.place(x=x, rely=0.5, anchor="w", width=tabs)
 
     def _footer(self) -> None:
         t, space = self.t, self.t.space
         self.footer = tk.Frame(self.shell, bg=t.bg)
         self.footer.pack(
-            side="bottom", fill="x", padx=self.size(space.lg), pady=self.size(space.md)
+            side="bottom", fill="x", padx=self.size(space.xl), pady=self.size(space.lg)
         )
         self.action = self.button(
             self.footer,
@@ -329,22 +352,22 @@ class CodeReaderWindow:
         self.shell.pack(fill="both", expand=True)
         self._toolbar()
         self._footer()
-        self.notice = surface(
-            self.shell,
-            t.hint,
-            radius=t.radius.notice,
-            specular=t.specular,
-            fill="x",
-            padx=self.size(space.lg),
-            pady=(0, self.size(space.md)),
+        self.document = surface(
+            self.shell, t.paper, radius=t.radius.card, specular=t.specular,
+            border=blend(t.bg, t.line, 0.62), fill="both", expand=True, padx=self.size(space.xl),
         )
-        self.summary_icon = self.label(self.notice, "✦", t.summary_icon, t.type.title)
+        self.notice = tk.Frame(self.document, bg=t.paper)
+        self.notice.pack(fill="x", padx=self.size(space.xs), pady=self.size(space.xs))
+        self.summary_icon = self.label(self.notice, "✦", t.accent, t.type.title)
         self.summary_icon.configure(
             font=tk_font(t.type.title, scale=self.scale, family=SYMBOL_FAMILY)
         )
         self.summary_icon.pack(side="left", padx=(self.size(space.md), self.size(space.sm)))
-        self.meta = self.label(self.notice, "", t.mute, t.type.caption)
-        self.meta.pack(side="right", padx=self.size(space.md))
+        self.metadata = surface(
+            self.notice, t.hint, radius=t.radius.notice, side="right", padx=self.size(space.sm)
+        )
+        self.meta = self.label(self.metadata, "", t.accent, t.type.caption)
+        self.meta.pack(padx=self.size(space.sm))
         self.summary = self.label(self.notice, "", t.ink, t.type.input)
         self.summary.configure(
             justify="left", anchor="w", wraplength=self.size(630), pady=self.size(space.sm)
@@ -356,6 +379,8 @@ class CodeReaderWindow:
                 wraplength=max(self.size(160), e.width - self.size(space.xs))
             ),
         )
+        self.rule = tk.Frame(self.document, height=1, bg=t.line)
+        self.rule.pack(fill="x", padx=self.size(space.md))
         self.editor = CodeEditorPane(self)
         win32.titlebar(self.root, t.dark, t.bg)
 
@@ -367,11 +392,10 @@ class CodeReaderWindow:
             if provider:
                 dialog.choose(provider)
 
-    def exclude(self, event: tk.Event) -> None:
-        # Do not let a live translation region re-OCR the code window.
+    def reader_mapped(self, event: tk.Event) -> None:
+        """Retire notes when returning to the editor, leaving the reader capturable."""
         if event.widget is self.root and self.root.state() != "iconic":
             self.controller.clear_hud()
-            win32.set_capture(win32.get_hwnd(self.root))
 
     def button(
         self,

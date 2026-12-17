@@ -7,13 +7,16 @@ from collections.abc import Callable
 from tkinter import messagebox, ttk
 from typing import TYPE_CHECKING
 
+from PIL import Image, ImageDraw, ImageTk
+
 from crow_overlay_app import __version__
 from crow_overlay_app.config import settings
-from crow_overlay_app.config.language import ui
+from crow_overlay_app.config.language import current, ui
 from crow_overlay_app.platform import hotkeys, shortcut, win32
-from crow_overlay_app.ui.core.controls import surface
+from crow_overlay_app.ui.core.drawing import AA, rounded
 from crow_overlay_app.ui.core.forms import InsetForm
 from crow_overlay_app.ui.core.theme import dpi_scale, px, theme_name, tk_font, tokens
+from crow_overlay_app.ui.core.toolbar_art import card_icon, mascot
 from crow_overlay_app.updates import jobs, release
 
 
@@ -32,7 +35,7 @@ def support_row(host: "AppHost", *, compact: bool = False) -> dict:
                 detail_literal=True, command=host.updates.open,
             ),
             dict(
-                label="每天自动检查", kind="check", selected=jobs.enabled(),
+                label="每天自动检查", icon="clock", kind="check", selected=jobs.enabled(),
                 command=host.updates.toggle,
             ),
         ]
@@ -157,7 +160,7 @@ class Updates:
             return
         if not job.done.is_set():
             if self.dialog and job.item:
-                self.dialog.progress["value"] = job.progress
+                self.dialog.show_progress(job.progress, job.item.size)
             self.timer = self.root.after(250 if self.automatic else 100, self._poll)
             return
         auto, self.automatic = self.automatic, False
@@ -186,23 +189,23 @@ class Updates:
         self.dismiss_notice()
         t = tokens(theme_name())
         scale = dpi_scale(self.root)
-        win = self.notice = tk.Toplevel(self.root, bg=t.paper)
+        win = self.notice = tk.Toplevel(self.root, bg=t.paper, cursor="hand2")
         win.withdraw()
         win.overrideredirect(True)
+        bird = ImageTk.PhotoImage(mascot(t.name, False, "", scale * 0.68), master=win)
         label = tk.Label(
-            win,
-            text=ui("墨翎 v{0} 可用   ·   查看更新", offer.version),
-            font=tk_font(t.type.body, scale=scale),
-            bg=t.paper,
-            fg=t.accent,
-            padx=px(t.space.lg, scale),
-            pady=px(t.space.md, scale),
-            cursor="hand2",
-            bd=0,
+            win, image=bird, compound="left", text=ui("墨翎 v{0} 可用   ·   查看更新", offer.version),
+            font=tk_font(t.type.body, True, scale=scale), bg=t.paper, fg=t.ink,
+            padx=px(t.space.sm, scale), pady=px(t.space.sm, scale), bd=0,
         )
-        label.pack()
-        label.bind("<Button-1>", lambda _: self.open(offer))
-        label.bind("<Button-3>", lambda _: self.dismiss_notice())
+        label.image = bird
+        label.pack(side="left", padx=(px(t.space.xs, scale), 0))
+        arrow = card_icon("chevron-right", t.accent, t.paper, scale)
+        link = tk.Label(win, image=arrow, bg=t.paper, bd=0)
+        link.image = arrow
+        link.pack(side="left", padx=(0, px(t.space.sm, scale)))
+        win.bind("<Button-1>", lambda _: self.open(offer))
+        win.bind("<Button-3>", lambda _: self.dismiss_notice())
         win.update_idletasks()
         width, height = win.winfo_reqwidth(), win.winfo_reqheight()
         _, _, right, bottom = win32.work_area(*self.root.winfo_pointerxy())
@@ -211,7 +214,6 @@ class Updates:
         win.geometry(f"{width}x{height}+{x}+{y}")
         hwnd = win32.get_hwnd(win)
         win32.make_tool_window(hwnd)
-        win32.set_capture(hwnd)
         win32.round_region(hwnd, width, height, height)
         win.deiconify()
         win32.place(hwnd, x, y, width, height)
@@ -287,51 +289,64 @@ class UpdateDialog(InsetForm):
         self.page = release.LATEST_PAGE
         win.title(ui("墨翎  ·  软件更新"))
         win.resizable(False, False)
-        win.configure(bg=t.bg, padx=self.px(t.space.xl), pady=self.px(t.space.lg))
+        gap, margin = self.px(t.space.lg), self.px(24)
+        win.configure(bg=t.bg, padx=margin, pady=margin)
         win.attributes("-topmost", True)
-        win.bind("<Map>", self.protect)
         win.bind("<Escape>", owner.dismiss)
         win.protocol("WM_DELETE_WINDOW", owner.dismiss)
-        pad = self.px(t.space.sm)
-        width = self.px(t.size.form_width)
-        head = tk.Frame(win, bg=t.bg, width=width, height=self.px(t.size.button_height))
-        head.pack(fill="x")
-        head.pack_propagate(False)
-        self.label(head, f"Inkwing   /   v{__version__}", t.type.body, t.mute).pack(side="left")
-        self.switch = self.button(head, ui("每天自动检查"), owner.toggle)
-        self.switch.configure(switch=jobs.enabled())
-        self.switch.pack(side="right")
-        card = surface(win, t.paper, t.radius.card, specular=t.specular, fill="x", pady=pad)
-        self.title = self.label(card, "", t.type.summary, t.ink)
-        self.title.pack(fill="x", padx=pad, pady=(pad, 0))
-        self.detail = tk.Text(
-            card,
-            wrap="word",
-            height=5,
-            width=1,
-            bg=t.paper,
-            fg=t.mute,
-            bd=0,
-            highlightthickness=0,
-            font=self.text_font(t.type.body),
-            cursor="arrow",
+        self.header(win, "refresh", ui("软件更新"), f"Inkwing  v{__version__}").pack(
+            fill="x", pady=(0, gap)
         )
-        self.detail.pack(fill="x", padx=pad, pady=pad)
-        self.progress = ttk.Progressbar(card, length=width // 2, mode="determinate")
+        card = self.group(win)
+        width = self.px(t.size.form_width - 32)
+        self.title = self.label(card, "", t.type.summary, t.ink)
+        self.title.configure(font=tk_font(t.type.summary, True, scale=self.scale), wraplength=width)
+        self.title.pack(fill="x")
+        text_area = tk.Frame(card, bg=t.paper)
+        text_area.pack(fill="x", pady=(self.px(t.space.sm), 0))
+        self.detail = tk.Text(
+            text_area, wrap="word", height=4, width=1, bg=t.paper, fg=t.mute,
+            selectbackground=t.primary, selectforeground=t.on_primary,
+            bd=0, highlightthickness=0, padx=0, pady=0, spacing3=self.px(2),
+            font=self.text_font(t.type.body), cursor="arrow",
+        )
+        self.scroll = ttk.Scrollbar(text_area, orient="vertical", command=self.detail.yview)
+        self.detail.configure(yscrollcommand=self._scroll)
+        self.detail.pack(side="left", fill="x", expand=True)
+        self.progress = tk.Frame(card, bg=t.paper)
+        self.percent = self.label(self.progress, "0%", t.type.small, t.accent)
+        self.percent.configure(width=5, anchor="e")
+        self.percent.pack(side="right", padx=(self.px(t.space.sm), 0))
+        self._fraction = 0.0
+        self._painted: tuple[int, int] | None = None
+        self.track = tk.Label(self.progress, bg=t.paper, width=1, bd=0, padx=0, pady=0)
+        self.track.pack(fill="x", expand=True)
+        self.track.bind("<Configure>", lambda event: self._paint_progress(event.width))
+        self.rule = tk.Frame(card, bg=t.line, height=1, width=width)
+        self.rule.pack(fill="x", pady=(gap, self.px(t.space.md)))
+        daily = tk.Frame(card, bg=t.paper)
+        daily.pack(fill="x")
+        self.switch = self.button(daily, "", owner.toggle)
+        self.switch.configure(switch=jobs.enabled())
+        self.switch.pack(side="right", padx=(self.px(t.space.md), 0))
+        label = self.label(daily, ui("每天自动检查"), t.type.body, t.ink)
+        label.configure(cursor="hand2")
+        label.bind("<Button-1>", lambda _: self.switch.invoke())
+        label.pack(anchor="w")
         self.hint = self.label(
-            win,
+            daily,
             ui("仅查询 GitHub 正式版。离线、仅识别和自定义引擎暂停自动检查。"),
             t.type.small,
             t.mute,
         )
-        self.hint.configure(wraplength=width)
-        self.hint.pack(fill="x")
+        self.hint.configure(wraplength=width - self.px(60))
+        self.hint.pack(anchor="w", pady=(self.px(t.space.xs), 0))
         bar = tk.Frame(win, bg=t.bg)
-        bar.pack(fill="x", pady=(self.px(t.space.md), 0))
+        bar.pack(fill="x", pady=(gap, 0))
         self.button(bar, ui("发布页"), self.browse, accent=True).pack(side="left")
-        self.action = self.button(bar, "", lambda: None, primary=True)
-        self.cancel = self.button(bar, ui("取消"), owner.dismiss)
-        self.cancel.pack(side="right", padx=pad)
+        self.action = self.button(bar, ui("重新检查"), lambda: None, primary=True, width=112)
+        self.cancel = self.button(bar, ui("取消"), owner.dismiss, width=64)
+        self.cancel.pack(side="right", padx=(0, self.px(t.space.sm)))
         win32.titlebar(win, t.dark, t.bg, transient=True)
         win.update_idletasks()
         left, top, right, bottom = win32.work_area(*owner.root.winfo_pointerxy())
@@ -339,25 +354,42 @@ class UpdateDialog(InsetForm):
         y = top + max(0, (bottom - top - win.winfo_reqheight()) // 2)
         win.geometry(f"+{x}+{y}")
 
+    def _scroll(self, start: str, end: str) -> None:
+        """Only expose a scroll control when the release notes overflow."""
+        if float(start) > 0 or float(end) < 1:
+            if not self.scroll.winfo_manager():
+                self.scroll.pack(side="right", fill="y", padx=(self.px(8), 0))
+            self.scroll.set(start, end)
+        elif self.scroll.winfo_manager():
+            self.scroll.pack_forget()
+
     def browse(self) -> None:
         try:
             os.startfile(self.page)
         except OSError:
             messagebox.showwarning(ui("墨翎"), self.page, parent=self.win)
 
-    def display(self, title, body, button="", callback=None) -> None:
-        self.title.configure(text=title)
-        self.detail.configure(state="normal")
+    def display(
+        self, title: str, body: str, button: str = "", callback: Callable[[], None] | None = None,
+        *, lines: int = 2, color: str | None = None,
+    ) -> None:
+        self.title.configure(text=title, fg=color or self.theme.ink)
+        self.detail.configure(
+            state="normal", height=lines,
+            wrap="char" if current() in ("zh", "zh-Hant", "ja") and lines < 6 else "word",
+        )
         self.detail.delete("1.0", "end")
         self.detail.insert("1.0", body)
+        self.detail.yview_moveto(0)
         self.detail.configure(state="disabled")
         self.progress.pack_forget()
         self.action.pack_forget()
-        if button:
+        if button and callback:
             self.action.command = callback
             self.action.configure(text=button)
             self.action.pack(side="right", before=self.cancel)
         self.cancel.configure(text=ui("取消") if not button else ui("关闭"))
+        self.cancel.pack_configure(padx=(0, self.px(8) if button else 0))
 
     def checking(self) -> None:
         self.page = release.LATEST_PAGE
@@ -365,7 +397,9 @@ class UpdateDialog(InsetForm):
 
     def checked(self, item: release.Release | None) -> None:
         if item is None:
-            self.display(ui("已是最新版本"), ui("当前没有更新的正式版。"))
+            self.display(
+                ui("已是最新版本"), ui("当前没有更新的正式版。"), lines=1, color=self.theme.note
+            )
             self.cancel.configure(text=ui("关闭"))
             return
         self.page = item.page
@@ -374,6 +408,7 @@ class UpdateDialog(InsetForm):
             item.notes[:4000] or ui("请在发布页查看详情。"),
             ui("下载 {0:.1f} MB", item.size / 1_000_000),
             lambda: self.owner._begin(item),
+            lines=6,
         )
         self.cancel.configure(text=ui("稍后"))
 
@@ -382,8 +417,35 @@ class UpdateDialog(InsetForm):
             ui("正在下载 v{0}", item.version),
             ui("完成后将核对文件大小和 SHA-256。可随时取消。"),
         )
-        self.progress.configure(maximum=item.size, value=0)
-        self.progress.pack(fill="x", padx=self.px(8), pady=self.px(8))
+        self.show_progress(0, item.size)
+        self.progress.pack(fill="x", before=self.rule, pady=(self.px(8), 0))
+
+    def show_progress(self, received: int, size: int) -> None:
+        """Render a bounded download percentage from the existing Tk poll."""
+        fraction = min(1.0, max(0.0, received / size))
+        if self._fraction == fraction:
+            return
+        self._fraction = fraction
+        self.percent.configure(text=f"{max(0, min(100, received * 100 // size))}%")
+        self._paint_progress(self.track.winfo_width())
+
+    def _paint_progress(self, width: int) -> None:
+        """Rebuild the rounded track only when its width or visible fill changes."""
+        filled = round(width * self._fraction)
+        if width < 2 or self._painted == (width, filled):
+            return
+        t = self.theme
+        height = self.px(4)
+        image = Image.new("RGB", (width * AA, height * AA), t.paper)
+        pen = ImageDraw.Draw(image)
+        for length, color in ((width, t.well_on(t.paper)), (filled, t.accent)):
+            if length:
+                rounded(pen, (0, 0, length * AA - 1, image.height - 1), image.height / 2, color)
+        self.track.image = ImageTk.PhotoImage(
+            image.resize((width, height), Image.Resampling.LANCZOS), master=self.track
+        )
+        self.track.configure(image=self.track.image)
+        self._painted = (width, filled)
 
     def ready(self, item: release.Release) -> None:
         self.display(
@@ -393,6 +455,8 @@ class UpdateDialog(InsetForm):
             ),
             ui("退出并打开安装包"),
             self.owner.install,
+            lines=3,
+            color=self.theme.note,
         )
         self.cancel.configure(text=ui("取消"))
 
@@ -404,4 +468,6 @@ class UpdateDialog(InsetForm):
             "disk": ui("无法安全保存安装包，请检查磁盘和权限。"),
             "integrity": ui("安装包大小或 SHA-256 不符，已停止更新。"),
         }.get(code, ui("暂时无法连接 GitHub。"))
-        self.display(ui("更新未完成"), reason, ui("重新检查"), self.owner._begin)
+        self.display(
+            ui("更新未完成"), reason, ui("重新检查"), self.owner._begin, color=self.theme.danger
+        )

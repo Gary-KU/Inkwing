@@ -84,23 +84,64 @@ class OrbTests(unittest.TestCase):
         self.assertIsNone(self.ball.pending)
         self.ball.menu.close.assert_not_called()
 
-    def test_open_card_click_closes_before_reaction_and_ignores_burst(self):
+    def test_open_card_single_click_closes_silently_without_reopening(self):
+        b = self.ball
+        b.menu.visible.return_value = True
+        self.click()
+        b.menu.close.assert_called_once()
+        b.react.assert_not_called()
+        b.root.after.assert_called_once_with(400, b.cancel_click)
+        b.root.after.call_args.args[1]()
+        self.assertIsNone(b.pending)
+        b.menu.open.assert_not_called()
+        b.react.assert_not_called()
+
+    def test_open_card_double_click_closes_then_plays_only_on_second_release(self):
         b = self.ball
         b.menu.visible.return_value = True
         b.menu.close.side_effect = lambda: setattr(b.menu.visible, "return_value", False)
         b.react.side_effect = lambda: self.assertFalse(b.menu.visible())
-        with patch.object(orb, "monotonic", return_value=10) as clock:
-            self.click()
-            b.menu.close.assert_called_once()
-            b.react.assert_called_once()
-            self.click()
-            self.click()
-            b.react.assert_called_once()
-            b.root.after.assert_not_called()
-            self.assertIsNone(b.pending)
-            clock.return_value = 11
-            self.click()
-            b.root.after.assert_called_once_with(400, b.show_menu)
+        self.point.time = 2050
+        self.click()
+        b.react.assert_not_called()
+        self.point.time += 157
+        self.click()
+        b.menu.close.assert_called_once()
+        b.react.assert_called_once()
+        self.assertIsNone(b.pending)
+        self.click()
+        b.root.after.call_args.args[1]()
+        b.react.assert_called_once()
+        b.menu.open.assert_not_called()
+
+    def test_slow_click_is_not_a_pair_even_when_the_tk_timer_runs_late(self):
+        b = self.ball
+        b.menu.visible.return_value = True
+        self.point.time = 400
+        self.click()
+        b.menu.visible.return_value = False
+        self.point.time += 401
+        self.click()
+        b.react.assert_not_called()
+        b.root.after.assert_called_with(400, b.show_menu)
+
+    def test_distant_clicks_inside_the_badge_do_not_form_a_pair(self):
+        self.click()
+        self.point.x_root += 18
+        self.click()
+        self.ball.react.assert_not_called()
+
+    def test_open_and_close_then_reopen_after_separate_clicks(self):
+        b = self.ball
+        b.hidden = False
+        b.menu.open.side_effect = lambda *_: setattr(b.menu.visible, "return_value", True)
+        b.menu.close.side_effect = lambda: setattr(b.menu.visible, "return_value", False)
+        with patch.object(orb, "theme_name", return_value="day"):
+            for expected in (True, False, True):
+                self.click()
+                b.root.after.call_args.args[1]()
+                self.assertEqual(b.menu.visible(), expected)
+        b.react.assert_not_called()
 
     def test_drag_from_open_card_only_moves_and_dismisses(self):
         b = self.ball
@@ -116,9 +157,9 @@ class OrbTests(unittest.TestCase):
         b.react.assert_not_called()
         b.save.assert_called_once()
 
-    def test_capture_includes_orb_menu_and_reaction_only(self):
+    def test_capture_includes_standard_menus_orb_and_reaction(self):
         b = self.ball
-        self.assertFalse(orb.Menu.include_in_capture)
+        self.assertTrue(orb.Menu.include_in_capture)
         self.assertTrue(orb.OrbMenu(b).include_in_capture)
         b.window, b.motion = Mock(), Mock()
         b.skin, b.laugh, b.custom = "naiwa", None, None

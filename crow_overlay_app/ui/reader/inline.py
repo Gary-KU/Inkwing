@@ -1,13 +1,22 @@
-"""A click-through, per-pixel alpha layer for annotations next to captured code."""
+"""Click-through code notes. Only the reader's own local probes exclude the layers."""
 
+from __future__ import annotations
+
+import tkinter as tk
+from collections.abc import Callable
+from math import ceil
 from statistics import median
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageChops, ImageColor, ImageDraw
 
 from crow_overlay_app.config.language import ui
-from crow_overlay_app.platform import win32
+from crow_overlay_app.platform import orb_host, win32
 from crow_overlay_app.ui.core.drawing import AA, rounded
-from crow_overlay_app.ui.core.theme import THEMES, ThemeTokens, font, tokens
+from crow_overlay_app.ui.core.theme import THEMES, ThemeTokens, blend, font, tokens
+
+if TYPE_CHECKING:
+    from crow_overlay_app.ui.reader.hud import InlineHUD
 
 grab_region = win32.grab_region
 
@@ -41,20 +50,29 @@ def surroundings(area: win32.Rect, work: win32.Rect) -> list[win32.Rect]:
     return [rect for rect in bands if rect[0] < rect[2] and rect[1] < rect[3]]
 
 
-def frost_color(snapshot: Image.Image) -> tuple[int, int, int, int]:
+def _material(dark: bool, preferred: ThemeTokens | None) -> ThemeTokens:
+    """Use the chosen material when it matches the editor's local luminance."""
+    if preferred is not None and preferred.dark == dark:
+        return preferred
+    return tokens(THEMES[int(dark)])
+
+
+def frost_color(
+    snapshot: Image.Image, theme: ThemeTokens | None = None
+) -> tuple[int, int, int, int]:
     sample = snapshot.convert("L")
     sample.thumbnail((96, 96))
     dark = median(sample.tobytes()) < 112
-    palette = tokens(THEMES[int(dark)])
+    palette = _material(dark, theme)
     tint = palette.shadow if dark else palette.frost
-    return (*ImageColor.getrgb(tint), 105 if dark else 125)
+    return (*ImageColor.getrgb(tint), 105 if dark else 96)
 
 
 class Focus:
     """DWM blurs the background locally. No extra desktop capture is needed."""
 
-    def __init__(self):
-        self.windows = []
+    def __init__(self) -> None:
+        self.windows: dict[int, win32.Rect] = {}
 
     def hide(self) -> None:
         for hwnd in self.windows:
@@ -73,8 +91,8 @@ class Focus:
                 hwnd = win32.layered_window(x, y, width, height, topmost=True)
                 if not hwnd:
                     raise OSError()
-                self.windows.append(hwnd)
-                if not win32.set_capture(hwnd):
+                self.windows[hwnd] = x, y, r, b
+                if not win32.set_capture(hwnd, include=True):
                     raise OSError()
                 draw_rgba(hwnd, Image.new("RGBA", (width, height), color), x, y)
                 win32.blur(hwnd)
@@ -111,7 +129,7 @@ _OBSTRUCTION = bytes(255 if delta > 27 else 0 for delta in range(256))
 def _available_width(
     gray: Image.Image, left: int, y: int, height: int, size: int
 ) -> tuple[int, bool]:
-    """Find the first obstruction across the entire pill, including its padding."""
+    """Find the first obstruction across the note, including its padding."""
     band = gray.crop(
         (left, y - height // 2, min(left + size * 40, gray.width), y - height // 2 + height)
     )
@@ -130,12 +148,13 @@ def _available_width(
     return max(0, end - 5), base < 135
 
 
-def _capsule(
-    text: str, width: int, height: int, size: int, t: ThemeTokens, opacity: float
+def _note_tile(
+    text: str, width: int, height: int, size: int, t: ThemeTokens, opacity: float,
+    *, plain: bool = False,
 ) -> Image.Image:
-    """Draw a translucent local material, without blurring the code underneath."""
+    """Draw just the comment ink on an even editor background, or a contrast capsule."""
     face = font(size * AA)
-    pad = max(4, round(size * 0.52))
+    pad = 1 if plain else max(5, round(size * 0.58))
     limit = (width - 2 * pad) * AA
     if face.getlength(text) > limit:
         low, high = 0, len(text)
@@ -146,19 +165,26 @@ def _capsule(
             else:
                 high = mid - 1
         text = text[:low].rstrip() + "…"
-    width = min(width, round(face.getlength(text) / AA) + 2 * pad)
+    left, top, end, base = face.getbbox(text)
+    width = min(width, ceil((end - left) / AA) + 2 * pad)
     tile = Image.new("RGBA", (width * AA, height * AA))
     draw = ImageDraw.Draw(tile)
-    right, bottom = tile.width - 1, tile.height - 1
-    radius = tile.height // 2
-    rounded(draw, (0, 0, right, bottom), radius, (*ImageColor.getrgb(t.note_bg), 205))
-    draw.line(
-        (radius, AA // 2, right - radius, AA // 2),
-        fill=(*ImageColor.getrgb(t.specular), 230),
-        width=AA,
-    )
-    left, top, _, base = face.getbbox(text)
-    draw.text((pad * AA - left, (tile.height - base - top) // 2), text, fill=t.note, font=face)
+    if plain:
+        ink = blend(t.note, t.paper, 0.17 if t.dark else 0.0)
+    else:
+        right, bottom = tile.width - 1, tile.height - 1
+        radius = tile.height // 2
+        edge = blend(t.note_bg, t.note, 0.14)
+        rounded(
+            draw, (0, 0, right, bottom), radius, (*ImageColor.getrgb(t.note_bg), 202),
+            (*ImageColor.getrgb(edge), 162), AA,
+        )
+        draw.line(
+            (radius, AA // 2, right - radius, AA // 2),
+            fill=(*ImageColor.getrgb(t.specular), 196), width=AA,
+        )
+        ink = blend(t.note, t.ink, 0.12)
+    draw.text((pad * AA - left, (tile.height - base - top) // 2), text, fill=ink, font=face)
     tile = tile.resize((width, height), Image.Resampling.LANCZOS)
     # Cap after resampling, including overshoot at an antialiased edge.
     alpha = min(1.0, max(0.0, opacity))
@@ -167,7 +193,14 @@ def _capsule(
 
 
 def render(
-    background: Image.Image, boxes: dict, comments: dict, prefix: str, opacity: float
+    background: Image.Image,
+    boxes: dict,
+    comments: dict,
+    prefix: str,
+    opacity: float,
+    *,
+    theme: ThemeTokens | None = None,
+    plain: bool = False,
 ) -> tuple[Image.Image, int]:
     """Fit native-size notes into empty space, aligned with physical OCR rows."""
     layer = Image.new("RGBA", background.size)
@@ -181,6 +214,8 @@ def render(
     )
     size = max(10, min(40, round(min(pitch * 0.67, median(heights) * 0.94))))
     height = max(size + 2, min(round(pitch) - 1, round(size * 1.38)))
+    # Short lines share a comment column only when the entire gap is clear.
+    column = max((boxes[n][2] for n in comments if n in boxes), default=0) + size
     previous_bottom = -1
     count = 0
     for line in sorted(comments):
@@ -200,8 +235,18 @@ def render(
         width, dark = _available_width(gray, left, y, height, size)
         if width < size * 5:
             continue
-        tile = _capsule(
-            prefix + comments[line], width, height, size, tokens(THEMES[int(dark)]), opacity
+        text = prefix + comments[line]
+        if plain and 0 < column - left <= size * 9:
+            if width - (column - left) >= max(size * 5, font(size).getlength(text) + 3):
+                width -= column - left
+                left = column
+        # Mid-tones need a backing to keep the note legible.
+        low, high = (0, 255)
+        if plain:
+            low, high = gray.crop((left, y0, left + width, y0 + height)).getextrema()
+        tile = _note_tile(
+            text, width, height, size, _material(dark, theme), opacity,
+            plain=plain and (high <= 69 or low >= 221),
         )
         layer.paste(tile, (left, y0))
         previous_bottom = y0 + height - 1
@@ -210,12 +255,55 @@ def render(
 
 
 class Inline:
-    def __init__(self, root):
+    """Capture and validate only the active code region on the reader's Tk thread."""
+
+    def __init__(self, root: tk.Tk, hud: InlineHUD | None = None) -> None:
         self.root = root
+        self.hud = hud
         self.focus = Focus()
-        self.window = None
-        self.timer = None
-        self.on_change = None
+        self.window: int | None = None
+        self.timer: str | None = None
+        self.on_change: Callable[[], None] | None = None
+
+    @property
+    def theme(self) -> ThemeTokens | None:
+        return self.hud.theme if self.hud else None
+
+    def _source(self) -> Image.Image:
+        """Exclude intersecting layers for one local read, restoring every changed handle."""
+        x, y, right, bottom = self.region
+
+        def overlaps(bounds: win32.Rect) -> bool:
+            left, top, r, b = bounds
+            return x < r and left < right and y < b and top < bottom
+
+        handles = [self.window] if self.window else []
+        handles.extend(hwnd for hwnd, box in self.focus.windows.items() if overlaps(box))
+        if self.hud and self.hud.bounds and overlaps(self.hud.bounds):
+            handles.append(self.hud.handle)
+        excluded = []
+        try:
+            for hwnd in handles:
+                if not win32.set_capture(hwnd, include=False):
+                    raise OSError("Cannot isolate code")
+                excluded.append(hwnd)
+            if excluded and win32.flush() < 0:
+                raise OSError("Cannot synchronize the desktop")
+            return grab_region(self.region)
+        finally:
+            failed = []
+            for hwnd in reversed(excluded):
+                try:
+                    if win32.set_capture(hwnd, include=True):
+                        continue
+                except OSError:
+                    pass
+                failed.append(hwnd)
+            if failed:
+                # Never leave a visible HUD silently excluded after a failed read.
+                if self.hud and self.hud.bounds and self.hud.handle in failed:
+                    self.hud.hide()
+                raise OSError("Cannot restore capture visibility")
 
     def hide(self) -> None:
         self.focus.hide()
@@ -239,18 +327,23 @@ class Inline:
         pending: bool = False,
     ) -> int:
         self.hide()
-        self.area, self.tint = area, frost_color(snapshot)
+        # Automatic Alt+C stays in the editor. Explicit projection keeps focus mode.
+        self.plain = pending
+        self.area, self.tint = area, frost_color(snapshot, self.theme)
+        self.hover_area = area
         x, y, right, bottom = area
         origin, _, width, _ = win32.virtual_screen()
         screen_right = origin + width
         self.region = (x, y, min(screen_right, right + 540), bottom)
-        view = grab_region(self.region)
+        view = self._source()
         self.original = view.convert("L")
         if moved(snapshot, self.original.crop((0, 0, right - x, bottom - y)), boxes):
             raise RegionChanged(ui("原代码位置或内容已变化，请重新框选。"))
         self.boxes = boxes
         self.misses = 0
-        image, count = render(view, boxes, comments, prefix, opacity)
+        image, count = render(
+            view, boxes, comments, prefix, opacity, theme=self.theme, plain=self.plain
+        )
         self.footprint = image.getchannel("A").point(lambda a: 255 if a else 0)
         if not count and not pending:
             raise RuntimeError(ui("行尾空间不足，请缩短选段或留出右侧空白。"))
@@ -258,13 +351,17 @@ class Inline:
         if not hwnd:
             raise RuntimeError(ui("无法创建行尾注释。"))
         self.window = hwnd
-        if not win32.set_capture(hwnd):
-            raise RuntimeError(ui("系统无法排除透明图层，请在解读窗口中查看。"))
-        draw_rgba(hwnd, image, x, y)
-        win32.show_inactive(hwnd)
-        if not win32.place(hwnd, x, y, image.width, image.height):
-            raise RuntimeError(ui("无法定位行尾注释。"))
-        if count:
+        try:
+            if not win32.set_capture(hwnd, include=True):
+                raise RuntimeError(ui("无法安全显示原位提示。"))
+            draw_rgba(hwnd, image, x, y)
+            win32.show_inactive(hwnd)
+            if not win32.place(hwnd, x, y, image.width, image.height):
+                raise RuntimeError(ui("无法定位行尾注释。"))
+        except (OSError, RuntimeError):
+            self.hide()
+            raise
+        if count and not self.plain:
             self.focus.show(self.area, self.tint, self.window)
         self.timer = self.root.after(220, self.check)
         return count
@@ -272,17 +369,32 @@ class Inline:
     def refresh(self, boxes: dict, comments: dict, prefix: str, opacity: float) -> int:
         if not self.window:
             return 0
-        image, count = render(self.original, boxes, comments, prefix, opacity)
+        image, count = render(
+            self.original, boxes, comments, prefix, opacity, theme=self.theme, plain=self.plain
+        )
         if count:
             draw_rgba(self.window, image, *self.region[:2])
             self.footprint = image.getchannel("A").point(lambda a: 255 if a else 0)
-            self.focus.show(self.area, self.tint, self.window)
+            if self.plain and (extent := self.footprint.getbbox()):
+                x, y, right, bottom = self.area
+                self.hover_area = x, y, max(right, x + extent[2]), bottom
+            if not self.plain:
+                self.focus.show(self.area, self.tint, self.window)
         return count
 
     def check(self) -> None:
         self.timer = None
+        if not self.window:
+            return
         try:
-            current = grab_region(self.region).convert("L")
+            # A screenshot selector can dim or freeze the whole screen for seconds.
+            # It is neither an editor scroll nor a reason to interrupt the capture.
+            if orb_host.capture_active():
+                self.timer = self.root.after(220, self.check)
+                return
+            if self.hud:
+                self.hud.follow_pointer(self.hover_area)
+            current = self._source().convert("L")
             # Only a sustained change under the code or drawn hints detaches
             # them. A blinking caret, minimap or animated sidebar is harmless.
             obstruction = ImageChops.difference(self.original, current)
@@ -294,7 +406,7 @@ class Inline:
             if self.misses < 2:
                 self.timer = self.root.after(220, self.check)
                 return
-        except OSError:
+        except (OSError, ValueError):
             pass
         self.hide()
         if self.on_change:

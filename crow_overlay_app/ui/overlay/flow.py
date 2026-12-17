@@ -8,6 +8,7 @@ from PIL import ImageChops
 
 from crow_overlay_app.config import view_modes
 from crow_overlay_app.config.language import status_label, ui
+from crow_overlay_app.platform import win32
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool
@@ -100,6 +101,12 @@ class TranslationFlow:
         if self.session.view_mode == view_modes.DUAL and self.pending_note():
             self.actions.display()
 
+    def _panel_blocks_scan(self, token: int, region: win32.Rect) -> bool:
+        if self.session.live and win32.panel_overlaps(region):
+            self.root.after(650, self.scan, token)
+            return True
+        return False
+
     def scan(self, token: int) -> None:
         """Capture the current selection unless a newer request has replaced it."""
         if (
@@ -116,7 +123,13 @@ class TranslationFlow:
             self.root.after(150, self.scan, token)
             return
         try:
-            image = self.surface.grab_source(self.session.region)
+            region = self.session.region
+            if self._panel_blocks_scan(token, region):
+                return
+            image = self.surface.grab_source(region)
+            # Code Reader can open or move a window in the other process during the grab.
+            if self._panel_blocks_scan(token, region):
+                return
             thumbnail = image.convert("L")
             thumbnail.thumbnail((640, 400))
             unchanged = (

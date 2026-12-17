@@ -4,7 +4,7 @@ import tkinter as tk
 
 from PIL import ImageTk
 
-from crow_overlay_app.platform import win32
+from crow_overlay_app.platform import orb_host, win32
 from crow_overlay_app.ui.core.menu_art import render
 from crow_overlay_app.ui.core.theme import TRANSPARENT_KEY, dpi_scale, px, tokens
 
@@ -14,7 +14,7 @@ work_area = win32.work_area
 class Menu:
     """Coordinate one popup, its submenus, and cached hover states."""
 
-    include_in_capture = False
+    include_in_capture = True
     compact = False
 
     def __init__(self, root: tk.Misc) -> None:
@@ -64,8 +64,13 @@ class Menu:
 
     def check_focus(self, win: tk.Toplevel) -> None:
         """Ignore queued focus events belonging to an earlier popup."""
-        if self.win is win and win.focus_displayof() != win:
-            self.close()
+        if self.win is not win or win.focus_displayof() == win:
+            return
+        if orb_host.capture_active():
+            # Snipping Tool takes focus before it freezes the screen.
+            self.root.after(320, self.check_focus, win)
+            return
+        self.close()
 
     def page(self, rows: list[dict], title: str = "", hover: int = -1) -> None:
         """Scale the current page to its work area before showing the window."""

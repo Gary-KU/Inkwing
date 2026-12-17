@@ -10,7 +10,7 @@ from collections.abc import Callable
 from ctypes import wintypes as wt
 
 from crow_overlay_app.config import settings
-from crow_overlay_app.platform import win32
+from crow_overlay_app.platform import orb_host, win32
 
 READER_SHOW_EVENT = r"Local\CrowCodeReaderShow"
 READER_CAPTURE_EVENT = r"Local\CrowCodeReaderCapture"
@@ -134,7 +134,8 @@ def picker_obscured(hwnd: int, hint: int | None = None) -> bool:
             and not _minimized(hwnd)
             and not win32.is_click_through(hwnd)
         ):
-            return True
+            # Let Windows capture a selection without racing its own topmost surface.
+            return not orb_host.is_snipping_window(hwnd)
     return False
 
 

@@ -29,6 +29,7 @@ SWP_SHOWWINDOW = 0x0040
 HWND_TOPMOST = -1
 WDA_NONE = 0
 WDA_EXCLUDEFROMCAPTURE = 0x11
+DWMWA_CLOAKED = 14
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
 DWMWA_CAPTION_COLOR = 35
@@ -125,9 +126,14 @@ _set_pos = user_api("SetWindowPos", wt.BOOL, wt.HWND, wt.HWND, *([ct.c_int] * 4)
 _set_capture = user_api("SetWindowDisplayAffinity", wt.BOOL, wt.HWND, wt.DWORD)
 _get_capture = user_api("GetWindowDisplayAffinity", wt.BOOL, wt.HWND, ct.POINTER(wt.DWORD))
 _PICKER_PROPERTY = "Inkwing.SelectionPicker"
+_PANEL_PROPERTY = "Inkwing.ApplicationPanel"
 _set_prop = user_api("SetPropW", wt.BOOL, wt.HWND, wt.LPCWSTR, wt.HANDLE)
 _get_prop = user_api("GetPropW", wt.HANDLE, wt.HWND, wt.LPCWSTR)
 _remove_prop = user_api("RemovePropW", wt.HANDLE, wt.HWND, wt.LPCWSTR)
+_WINDOW_PROC = ct.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+_enum_windows = user_api("EnumWindows", wt.BOOL, _WINDOW_PROC, wt.LPARAM)
+_visible = user_api("IsWindowVisible", wt.BOOL, wt.HWND)
+_minimized = user_api("IsIconic", wt.BOOL, wt.HWND)
 _set_region = user_api("SetWindowRgn", ct.c_int, wt.HWND, wt.HRGN, wt.BOOL)
 _create_rect = _gdi("CreateRectRgn", wt.HRGN, *([ct.c_int] * 4))
 _create_round = _gdi("CreateRoundRectRgn", wt.HRGN, *([ct.c_int] * 6))
@@ -135,6 +141,9 @@ _combine = _gdi("CombineRgn", ct.c_int, wt.HRGN, wt.HRGN, wt.HRGN, ct.c_int)
 _delete = _gdi("DeleteObject", wt.BOOL, wt.HANDLE)
 _set_attr = bind(
     "dwmapi", "DwmSetWindowAttribute", ct.c_long, wt.HWND, wt.DWORD, ct.c_void_p, wt.DWORD
+)
+_get_attr = bind(
+    "dwmapi", "DwmGetWindowAttribute", ct.c_long, wt.HWND, wt.DWORD, ct.c_void_p, wt.DWORD
 )
 _composition = user_api("SetWindowCompositionAttribute", wt.BOOL, wt.HWND, ct.POINTER(_Composition))
 flush = bind("dwmapi", "DwmFlush", ct.c_long)
@@ -331,6 +340,28 @@ def clear_picker(hwnd: int) -> None:
     _remove_prop(hwnd, _PICKER_PROPERTY)
 
 
+def panel_overlaps(region: Rect) -> bool:
+    """Guard live OCR against visible Inkwing panels in either process on this desktop."""
+    left, top, right, bottom = region
+
+    @_WINDOW_PROC
+    def visit(hwnd: int, _: int) -> bool:
+        if not _visible(hwnd) or not _get_prop(hwnd, _PANEL_PROPERTY) or _minimized(hwnd):
+            return True
+        rect = wt.RECT()
+        if not _get_rect(hwnd, ct.byref(rect)):
+            return False
+        if rect.left >= right or rect.right <= left or rect.top >= bottom or rect.bottom <= top:
+            return True
+        # Windows on another virtual desktop can still have WS_VISIBLE.
+        cloaked = wt.DWORD()
+        status = _get_attr(hwnd, DWMWA_CLOAKED, ct.byref(cloaked), ct.sizeof(cloaked))
+        return status == 0 and bool(cloaked.value)
+
+    # Both a deliberate early stop and incomplete enumeration suppress this frame.
+    return not _enum_windows(visit, 0)
+
+
 def button_down() -> bool:
     return bool(_key_state(VK_LBUTTON) & KEY_PRESSED)
 
@@ -381,9 +412,19 @@ def rounded_corners(hwnd: int) -> None:
 
 
 def titlebar(window: tk.Misc, dark: bool, color: str, *, transient: bool = False) -> None:
-    """Request Win11 Mica or Acrylic. Unsupported attributes leave the Tk fill intact."""
+    """Mark an application panel for live OCR and request Win11 Mica or Acrylic."""
     window.update_idletasks()
     hwnd = get_hwnd(window)
+    if not _get_prop(hwnd, _PANEL_PROPERTY):
+        if _set_prop(hwnd, _PANEL_PROPERTY, 1):
+            def clear(event: tk.Event) -> None:
+                if event.widget is window:
+                    _remove_prop(hwnd, _PANEL_PROPERTY)
+
+            window.bind("<Destroy>", clear, add="+")
+        else:
+            # Never expose an unmarked panel to background capture.
+            set_capture(hwnd)
     _attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, int(dark))
     rounded_corners(hwnd)
     backdrop = DWMSBT_TRANSIENTWINDOW if transient else DWMSBT_MAINWINDOW

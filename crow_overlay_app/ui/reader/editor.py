@@ -14,8 +14,7 @@ from crow_overlay_app.code_reader.annotations import (
     comment_format,
 )
 from crow_overlay_app.config.language import effort_title, model_title, ui
-from crow_overlay_app.ui.core.controls import retint, surface
-from crow_overlay_app.ui.core.theme import CODE_FAMILY, SYMBOL_FAMILY, tk_font
+from crow_overlay_app.ui.core.theme import CODE_FAMILY, SYMBOL_FAMILY, blend, tk_font
 
 if TYPE_CHECKING:
     from crow_overlay_app.code_reader.controller import CaptureInfo
@@ -91,21 +90,14 @@ class CodeEditorPane:
                     )
                 ],
             )
-        self.panel = surface(
-            root,
-            t.paper,
-            radius=t.radius.panel,
-            specular=t.specular,
-            fill="both",
-            expand=True,
-            padx=size(space.lg),
-        )
-        self.frame = tk.Frame(self.panel, bg=t.paper)
+        self.frame = tk.Frame(window.document, bg=t.paper)
         self.frame.pack(fill="both", expand=True, padx=size(space.sm), pady=size(space.sm))
         self.frame.columnconfigure(1, weight=1)
         self.frame.rowconfigure(0, weight=1)
         self.gutter = tk.Canvas(self.frame, width=size(46), bg=t.paper, highlightthickness=0)
         self.gutter.grid(row=0, column=0, sticky="ns")
+        self.rule = tk.Frame(self.frame, width=1, bg=t.line)
+        self.rule.grid(row=0, column=0, sticky="nse")
         self.ybar = ttk.Scrollbar(self.frame, orient="vertical")
         self.ybar.grid(row=0, column=2, sticky="ns")
         self.xbar = ttk.Scrollbar(self.frame, orient="horizontal")
@@ -144,9 +136,9 @@ class CodeEditorPane:
     def retint(self) -> None:
         """Repaint existing documents and syntax tags without changing the text."""
         t, size = self.window.t, self.window.size
-        retint(self.panel, t.paper, specular=t.specular)
         self.frame.configure(bg=t.paper)
         self.gutter.configure(bg=t.paper)
+        self.rule.configure(bg=blend(t.paper, t.line, 0.72))
         for direction in ("Vertical", "Horizontal"):
             name = direction + ".TScrollbar"
             self._style.configure(
@@ -173,7 +165,7 @@ class CodeEditorPane:
             box.tag_configure(
                 "note",
                 foreground=t.note,
-                background=t.note_bg,
+                background=blend(t.paper, t.note_bg, 0.40),
                 wrap="char",
                 lmargin1=size(t.space.sm),
                 lmargin2=size(t.space.lg),

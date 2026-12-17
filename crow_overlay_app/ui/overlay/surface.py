@@ -145,7 +145,7 @@ class OverlaySurface:
             self.show_page(material.progress_panel(self.focus_dark, frame, scale=self.tool_scale))
 
     def apply_capture(self, window: tk.Toplevel) -> bool:
-        include = self.capture_enabled and self.session.phase == "run"
+        include = self.session.phase != "run" or self.capture_enabled
         return win32.set_capture(win32.get_hwnd(window), include)
 
     def capture_windows(self) -> list[tk.Toplevel]:

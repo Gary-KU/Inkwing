@@ -234,7 +234,16 @@ def draw_icon(
     elif kind in ("close", "x"):
         line(4, 4, 14, 14)
         line(4, 14, 14, 4)
-    elif kind in ("history", "retry", "refresh"):
+    elif kind == "refresh":
+        ring = (*point(1.5, 1.5), *point(16.5, 16.5))
+        draw.arc(ring, 200, 340, fill=color, width=stroke)
+        draw.arc(ring, 20, 160, fill=color, width=stroke)
+        line(11.6, 6.8, 15.6, 6.8, 15.6, 2.8)
+        line(6.4, 11.2, 2.4, 11.2, 2.4, 15.2)
+    elif kind == "clock":
+        dot(9, 9, 7.5, solid=False)
+        line(9, 5, 9, 9, 12, 11)
+    elif kind in ("history", "retry"):
         draw.arc((*point(1.5, 1.5), *point(16.5, 16.5)), 182, 505, fill=color, width=stroke)
         line(1.5, 4, 1.5, 9, 6, 9)
         if kind == "history":

@@ -1,93 +1,118 @@
-"""Render the inline notes HUD on the Tk thread without activating it or capturing it."""
+"""Nonactivating, screenshot-visible status and fallback notes on the Tk thread."""
 
 import tkinter as tk
+from math import ceil
 
 from PIL import Image, ImageDraw, ImageTk
 
 from crow_overlay_app.config.language import ui
 from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.core.drawing import AA, draw_icon, rounded
-from crow_overlay_app.ui.core.theme import ThemeTokens, dpi_scale, font, px, tk_font, tokens
+from crow_overlay_app.ui.core.immersive import AutoHide, Fade
+from crow_overlay_app.ui.core.theme import ThemeTokens, blend, dpi_scale, font, px, tk_font, tokens
 from crow_overlay_app.ui.core.tool_layout import Tool, ToolbarLayout, arrange
 from crow_overlay_app.ui.core.toolbar_art import mascot
 
 
-def position(area: tuple, width: int, height: int) -> tuple[int, int]:
+def position(
+    area: win32.Rect, width: int, height: int, scale: float = 1.0
+) -> tuple[int, int]:
+    """Prefer a short vertical gap so the status leaves room at line ends."""
     x, y, right, bottom = area
     work = win32.monitor_work_area(area)
+    gap = px(8, scale)
     if work is None:
-        return x, bottom + 8
+        return x, bottom + gap
     work_left, work_top, work_right, work_bottom = work
-    left = max(work_left + 8, min(x, work_right - width - 8))
-    if bottom + height + 16 <= work_bottom:
-        return left, bottom + 8
-    if y - height - 16 >= work_top:
-        return left, y - height - 8
-    top = max(work_top + 8, min(y, work_bottom - height - 8))
-    if right + width + 16 <= work_right:
-        return right + 8, top
-    if x - width - 16 >= work_left:
-        return x - width - 8, top
-    return work_right - width - 8, work_bottom - height - 8
+    left = max(work_left + gap, min(x, work_right - width - gap))
+    if bottom + height + 2 * gap <= work_bottom:
+        return left, bottom + gap
+    if y - height - 2 * gap >= work_top:
+        return left, y - height - gap
+    top = max(work_top + gap, min(y, work_bottom - height - gap))
+    if x - width - 2 * gap >= work_left:
+        return x - width - gap, top
+    if right + width + 2 * gap <= work_right:
+        return right + gap, top
+    return work_right - width - gap, work_bottom - height - gap
 
 
-def hud_layout(title: str, theme: ThemeTokens, scale: float) -> ToolbarLayout:
-    """The status doubles as an open button. Extra space is reserved for longer messages."""
-    title_width = max(144, round(font(px(theme.type.small, AA), True).getlength(title) / AA) + 54)
+def hud_layout(
+    title: str, theme: ThemeTokens, scale: float, *, expanded: bool = False
+) -> ToolbarLayout:
+    """Measure localized labels at the same physical scale as the visible controls."""
+    unit = AA * scale
+    face = font(px(theme.type.small, unit), True)
+    label = ui("展开")
+    open_width = max(56, ceil(face.getlength(label) / unit) + 28)
+    title_width = max(108, ceil(face.getlength(title) / unit) + 48)
+    close_width = 34
+    if expanded:
+        title_width = max(title_width, 332 - open_width - close_width)
     tools = (
         Tool("status", title_width, title),
-        Tool("open", 60, ui("展开")),
-        Tool("close", 42, hint=ui("关闭")),
+        Tool("open", open_width, label),
+        Tool("close", close_width, hint=ui("关闭")),
     )
-    return arrange(tools, height=px(44, scale), scale=scale)
+    return arrange(tools, height=px(38, scale), scale=scale)
 
 
-def hud_image(row: ToolbarLayout, t: ThemeTokens, hover: str = "") -> Image.Image:
-    """Rasterize the controls at four times physical resolution."""
+def hud_image(
+    row: ToolbarLayout, t: ThemeTokens, hover: str = "", *, expanded: bool = False
+) -> Image.Image:
+    """Keep the rounded silhouette and one-pixel highlight at every DPI."""
     width, height = row.width * AA, row.height * AA
-    image = Image.new("RGB", (width, height), t.bg)
+    image = Image.new("RGBA", (width, height))
     draw = ImageDraw.Draw(image)
     scale = row.scale * AA
-    radius = height // 2
-    draw.line((radius, 0, width - radius, 0), fill=t.specular, width=AA)
+    mid = height // 2
+    radius = px(t.radius.panel, scale) if expanded else mid
+    surface = blend(t.paper, t.frost, 0.36)
+    border = blend(surface, t.ink, 0.11)
+    rounded(draw, (0, 0, width - 1, height - 1), radius, surface, border, AA)
+    if expanded:
+        draw.rectangle((0, mid, width, height), fill=surface)
+        inset = px(t.space.lg, scale)
+        draw.line((inset, height - AA, width - inset, height - AA), fill=border, width=AA)
+    draw.line((radius, AA, width - radius, AA), fill=t.specular, width=AA)
+    face = font(px(t.type.small, scale), True)
+
+    def text(label: str, x: int, color: str, *, center: bool = False) -> None:
+        left, top, right, base = face.getbbox(label)
+        offset = (left + right) // 2 if center else left
+        draw.text((x - offset, mid - (top + base) // 2), label, color, face)
+
     for tool in row.tools:
-        left, top, right, bottom = (i * AA for i in tool.rect)
-        inset = px(6, scale)
+        left, _, right, _ = (i * AA for i in tool.rect)
+        inset = px(5, scale)
         center = (left + right) // 2
-        if hover == tool.name:
-            fill = t.danger_bg if hover == "close" else t.well
-            rounded(
-                draw,
-                (left + inset, top + inset, right - inset, bottom - inset),
-                radius - inset,
-                fill,
-            )
+        over = hover == tool.name
         if tool.name == "status":
-            crow = mascot(t.name, False, "", scale * 0.61)
-            image.paste(crow, (px(9, scale), (height - crow.height) // 2), crow)
-            draw.text(
-                (px(45, scale), radius),
-                tool.item.label,
-                t.ink,
-                font(px(t.type.small, scale), True),
-                anchor="lm",
-            )
+            if over:
+                rounded(draw, (inset, inset, right - inset, height - inset), mid - inset, t.well)
+            crow = mascot(t.name, False, "", scale * 0.54)
+            image.alpha_composite(crow, (px(7, scale), mid - crow.height // 2))
+            text(tool.item.label, px(38, scale), t.ink)
         elif tool.name == "open":
-            draw.text(
-                (center, radius),
-                tool.item.label,
-                t.accent,
-                font(px(t.type.small, scale), True),
-                anchor="mm",
+            fill = blend(surface, t.accent, 0.17 if over else 0.09)
+            rounded(draw, (left, inset, right, height - inset), mid - inset, fill)
+            text(tool.item.label, center - px(5, scale), t.accent, center=True)
+            size = px(12, scale)
+            draw_icon(
+                draw, "next", right - px(17, scale), mid - size // 2, t.accent, size=size
             )
         else:
-            size = px(t.size.icon, scale)
+            size = px(15, scale)
+            center -= px(2, scale)
+            if over:
+                half = mid - inset
+                draw.ellipse((center - half, inset, center + half, height - inset), t.danger_bg)
             draw_icon(
                 draw,
                 "close",
                 center - size // 2,
-                radius - size // 2,
-                t.danger if hover == "close" else t.mute,
+                mid - size // 2,
+                t.danger if over else t.mute,
                 size=size,
             )
     return image.resize(row.size, Image.Resampling.LANCZOS)
@@ -101,8 +126,22 @@ class InlineHUD:
         self.win = None
         self.last = None
         self.hover = ""
+        self.bounds: win32.Rect | None = None
+        self.expanded = False
+        self.auto_hide = AutoHide(bar_margin=0)
+        self.fade: Fade | None = None
+        self.transient = False
+
+    @property
+    def theme(self) -> ThemeTokens:
+        return tokens(self.reader.theme)
 
     def hide(self) -> None:
+        self.bounds = None
+        self.transient = False
+        if self.fade and self.fade.job is not None:
+            self.win.after_cancel(self.fade.job)
+        self.fade = None
         if self.win:
             self.win.destroy()
         self.win = self.last = None
@@ -110,12 +149,11 @@ class InlineHUD:
 
     def _create(self) -> None:
         reader = self.reader
-        win = self.win = tk.Toplevel(reader.root, bg=self.theme.bg)
+        win = self.win = tk.Toplevel(reader.root, bg=self.theme.paper)
         win.withdraw()
         win.overrideredirect(True)
         win.attributes("-topmost", True)
-        win.attributes("-alpha", self.theme.overlay_alpha)
-        self.bar = tk.Label(win, borderwidth=0, padx=0, pady=0, bg=self.theme.bg, cursor="hand2")
+        self.bar = tk.Label(win, borderwidth=0, padx=0, pady=0, cursor="hand2")
         self.bar.pack(fill="x")
         self.bar.bind("<Motion>", self._over)
         self.bar.bind("<Leave>", lambda _: self._paint(""))
@@ -127,13 +165,11 @@ class InlineHUD:
         win.update_idletasks()
         self.handle = win32.get_hwnd(win)
         win32.make_tool_window(self.handle)
-        if not win32.set_capture(self.handle):
-            self.hide()
-            raise OSError(ui("无法排除原位提示窗口。"))
 
     def _paint(self, hover: str) -> None:
         self.hover = hover
-        self.photo = ImageTk.PhotoImage(hud_image(self.row, self.theme, hover), master=self.bar)
+        image = hud_image(self.row, self.theme, hover, expanded=self.expanded)
+        self.photo = ImageTk.PhotoImage(image, master=self.bar)
         self.bar.configure(image=self.photo)
 
     def _over(self, event) -> None:
@@ -148,40 +184,71 @@ class InlineHUD:
         elif action:
             self.reader.show()
 
-    def display(self, area: tuple, title: str, detail: str = "") -> None:
+    def _input(self, visible: bool) -> None:
+        """Restore pointer interaction without activating the floating window."""
+        win32.click_through(self.handle, not visible)
+        if visible:
+            win32.make_tool_window(self.handle)
+
+    def follow_pointer(self, region: win32.Rect) -> None:
+        """Reuse the active source check. No pointer timer runs while idle."""
+        if not self.transient or not self.bounds or not self.fade:
+            return
+        x, y = self.reader.root.winfo_pointerxy()
+        visible = self.auto_hide.visible(region, self.bounds, x, y)
+        target = self.theme.reader_alpha / 100 if visible else 0.0
+        if self.fade.target != target:
+            self._input(visible)
+            self.fade.set(target, 0.15)
+
+    def display(
+        self, area: win32.Rect, title: str, detail: str = "", *, transient: bool = False
+    ) -> None:
         scale = dpi_scale(self.reader.root)
-        t = self.theme = tokens(self.reader.theme)
-        state = (area, title, detail, t.name, scale)
+        t = self.theme
+        state = (area, title, detail, t.name, scale, transient)
         if self.last == state:
             return
         if not self.win:
             self._create()
-        self.row = hud_layout(title, t, scale)
+        self.expanded = bool(detail)
+        self.row = hud_layout(title, t, scale, expanded=self.expanded)
         width, height = self.row.size
         self._paint("")
         win = self.win
-        win.configure(bg=t.bg)
+        surface = blend(t.paper, t.frost, 0.36)
+        win.configure(bg=surface)
+        self.transient = transient and not detail
+        self.auto_hide.reset()
+        if self.fade is None:
+            self.fade = Fade(win)
+        self.fade.set(t.reader_alpha / 100)
+        self._input(True)
+        self.bar.configure(bg=surface)
         if detail:
             pad = px(t.space.lg, scale)
             self.detail.configure(
                 text=detail,
                 wraplength=width - 2 * pad,
                 fg=t.ink,
-                bg=t.bg,
+                bg=surface,
                 font=tk_font(t.type.small, scale=scale),
             )
-            self.detail.pack(fill="x", padx=pad, pady=(0, pad))
+            self.detail.pack(fill="x", padx=pad, pady=(px(t.space.sm, scale), pad))
         else:
             self.detail.pack_forget()
         win.update_idletasks()
         height = win.winfo_reqheight()
-        x, y = position(area, width, height)
+        x, y = position(area, width, height, scale)
         win.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
         win.update_idletasks()
         win.deiconify()
-        # Preserve the full pill ends even when a readable detail area is expanded.
-        win32.round_region(self.handle, width, height, self.row.height)
-        if not win32.place(self.handle, x, y, width, height) or not win32.set_capture(self.handle):
+        diameter = px(2 * t.radius.panel, scale) if detail else self.row.height
+        win32.round_region(self.handle, width, height, diameter)
+        if not win32.place(self.handle, x, y, width, height) or not win32.set_capture(
+            self.handle, include=True
+        ):
             self.hide()
             raise OSError(ui("无法安全显示原位提示。"))
+        self.bounds = x, y, x + width, y + height
         self.last = state

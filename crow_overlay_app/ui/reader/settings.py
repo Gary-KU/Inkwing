@@ -24,7 +24,7 @@ from crow_overlay_app.config.providers import (
     levels,
 )
 from crow_overlay_app.platform import win32
-from crow_overlay_app.ui.core.controls import Segmented, surface
+from crow_overlay_app.ui.core.controls import Segmented
 from crow_overlay_app.ui.core.forms import InsetForm
 from crow_overlay_app.ui.core.theme import dpi_scale, tokens
 
@@ -55,14 +55,16 @@ class ReaderSettings(InsetForm):
         win.resizable(False, False)
         win.configure(
             bg=style_tokens.bg,
-            padx=self.px(style_tokens.space.xl),
+            padx=self.px(24),
             pady=self.px(style_tokens.space.lg),
         )
-        win.bind("<Map>", self.protect)
         win.bind("<Escape>", self.close)
         win.protocol("WM_DELETE_WINDOW", self.close)
         if getattr(reader, "mark", None):
             win.iconphoto(False, reader.mark)
+        self.header(win, "model", ui("模型设置…").removesuffix("…")).pack(
+            fill="x", pady=(self.px(4), self.px(18))
+        )
         self.provider = Segmented(
             win,
             tuple(PRESETS),
@@ -74,15 +76,7 @@ class ReaderSettings(InsetForm):
         )
         self.provider.pack()
         self.setup_style()
-        self.form = surface(
-            win,
-            style_tokens.paper,
-            style_tokens.radius.card,
-            border=style_tokens.line,
-            specular=style_tokens.specular,
-            fill="x",
-            pady=(self.px(style_tokens.space.lg), self.px(style_tokens.space.sm)),
-        )
+        self.form = self.group(win, padding=6, pady=(self.px(14), self.px(4)))
         self.url_row = self.entry(ui("接口地址"), self.url)
         self.model_row, content = self.row(ui("模型"))
         self.test = self.button(content, ui("获取模型"), self.check, accent=True)
@@ -134,12 +128,13 @@ class ReaderSettings(InsetForm):
         footer = tk.Frame(self.win, bg=style_tokens.bg)
         footer.pack(fill="x", padx=self.px(style_tokens.space.sm))
         self.info = self.label(footer, "", style_tokens.type.caption, style_tokens.mute)
-        self.info.pack(anchor="w")
+        self.info.configure(wraplength=self.px(style_tokens.size.form_width - 16))
+        self.info.pack(anchor="w", pady=(self.px(8), 0))
         self.message = self.label(footer, "", style_tokens.type.caption, style_tokens.mute)
         self.message.configure(
             wraplength=self.px(style_tokens.size.form_width - 2 * style_tokens.space.sm)
         )
-        self.message.pack(anchor="w", pady=(self.px(style_tokens.space.xs), 0))
+        self.message.pack(anchor="w", pady=(self.px(4), 0))
         actions = tk.Frame(self.win, bg=style_tokens.bg)
         actions.pack(fill="x", pady=(self.px(style_tokens.space.lg), 0))
         self.apply = self.button(actions, ui("应用设置"), self.accept, primary=True, width=108)
@@ -217,7 +212,7 @@ class ReaderSettings(InsetForm):
             return
         self.name = name
         self.provider.set(name)
-        self.key_entry.configure(show="•")
+        self.mask_key()
         self.key_link.pack_forget()
         self.test.pack_forget()
         preset = PRESETS[name]

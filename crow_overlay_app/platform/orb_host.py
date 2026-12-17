@@ -46,8 +46,13 @@ def capture_active(active: int | None = None) -> bool:
         return True
     if win32.is_picker(active):
         return True
+    return is_snipping_window(active)
+
+
+def is_snipping_window(hwnd: int) -> bool:
+    """Recognize a Windows clipping overlay without confusing it with our picker."""
     pid = wt.DWORD()
-    return bool(_owner(active, ct.byref(pid))) and _snipper(pid.value)
+    return bool(_owner(hwnd, ct.byref(pid))) and _snipper(pid.value)
 
 
 def fullscreen(hwnd: int) -> bool:

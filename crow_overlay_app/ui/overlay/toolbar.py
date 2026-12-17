@@ -301,7 +301,7 @@ class ToolbarView:
         hwnd = win32.get_hwnd(self.tip)
         win32.click_through(hwnd)
         place(self.tip, x, y, *image.size)
-        win32.set_capture(win32.get_hwnd(self.tip))
+        win32.set_capture(win32.get_hwnd(self.tip), include=state.capture)
 
     def animate_progress(self, state: ToolbarState) -> None:
         """Animate either the toolbar or the progress panel while a request runs."""

@@ -65,11 +65,6 @@ class OrbMenu(Menu):
             return
         if win.focus_displayof() in (self.owner.window, self.owner.view):
             return
-        if orb_host.capture_active():
-            # A snipper takes keyboard focus. Recheck after the selection has
-            # settled, keeping even a nested page visible for the screen grab.
-            self.root.after(320, self.check_focus, win)
-            return
         super().check_focus(win)
 
     def close(self) -> None:
@@ -175,10 +170,16 @@ class Orb:
 
     def down(self, event: tk.Event) -> None:
         self.card_pressed = self.menu.visible()
-        double = self.pending is not None and (
-            max(abs(event.x_root - self.last_x), abs(event.y_root - self.last_y))
+        # A delayed Tk callback must not turn two slow clicks into a double-click.
+        stamp = getattr(event, "time", None)
+        now = stamp if isinstance(stamp, int) else int(monotonic() * 1000)
+        double = (
+            self.pending is not None
+            and (now - self.press_ms) % (1 << 32) <= orb_host.double_click_ms()
+            and max(abs(event.x_root - self.last_x), abs(event.y_root - self.last_y))
             <= px(6, self.scale)
         )
+        self.press_ms = now
         self.cancel_click()
         self.press = event.x_root, event.y_root, self.x, self.y, double
         self.dragging = False
@@ -209,25 +210,20 @@ class Orb:
         self.paint()
         if self.dragging:
             self.save()
-        elif self.card_pressed:
-            self.menu.close()
-            # One click already consumed this gesture. Suppress trailing
-            # clicks in the same burst before they can start another pair.
-            self.card_until = monotonic() + orb_host.double_click_ms() / 1000
-            self.react()
-        elif monotonic() < getattr(self, "card_until", 0):
-            return
         elif double:
+            if self.menu.visible():
+                self.menu.close()
             self.paired_until = monotonic() + orb_host.double_click_ms() / 1000
             self.react()
         else:
+            # Close an open menu immediately. Only a matching second press
+            # can turn this toggle into a reaction, even on a nested page.
+            if self.card_pressed:
+                self.menu.close()
             self.last_x, self.last_y = event.x_root, event.y_root
             self.click_window = orb_host.foreground()
-            # An odd trailing click in a burst must not open or dismiss a card.
-            # It can still start a second pair if a fourth click follows.
-            action = self.show_menu
-            if monotonic() < getattr(self, "paired_until", 0):
-                action = self.cancel_click
+            trailing = monotonic() < getattr(self, "paired_until", 0)
+            action = self.cancel_click if self.card_pressed or trailing else self.show_menu
             self.pending = self.root.after(orb_host.double_click_ms(), action)
 
     def choose(self, skin: str) -> None:

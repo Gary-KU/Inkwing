@@ -6,6 +6,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from crow_overlay_app.config import language
 from crow_overlay_app.ui.dialogs import feedback
 from crow_overlay_app.ui.host import AppHost
 
@@ -41,6 +42,23 @@ class FeedbackTests(TestCase):
         self.assertEqual(dialog.text(), "Keep my draft")
         dialog.close()
         self.assertEqual(self.dialog().body.get("1.0", "end-1c"), "")
+        self.launch.assert_not_called()
+        self.copy.assert_not_called()
+
+    @patch.object(language, "_current", "ja")
+    def test_switching_destination_keeps_the_draft_and_reserves_the_long_warning(self):
+        dialog = self.dialog()
+        dialog.body.insert("1.0", "Keep my selection")
+        dialog.body.tag_add("sel", "1.5", "1.7")
+        self.root.update_idletasks()
+        height = dialog.win.winfo_reqheight()
+        original = dialog.notice["text"]
+        dialog.mode._select(1)
+        self.root.update_idletasks()
+        self.assertNotEqual(dialog.notice["text"], original)
+        self.assertEqual(dialog.win.winfo_reqheight(), height)
+        self.assertEqual(dialog.body.get("sel.first", "sel.last"), "my")
+        self.assertEqual(dialog.text(), "Keep my selection")
         self.launch.assert_not_called()
         self.copy.assert_not_called()
 
