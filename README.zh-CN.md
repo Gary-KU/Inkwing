@@ -10,7 +10,7 @@
 
 Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
-[**下载 v1.3.3**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.3/Inkwing-Setup-1.3.3-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.3/SHA256SUMS.txt)
+[**下载 v1.3.4**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.4/Inkwing-Setup-1.3.4-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.4/SHA256SUMS.txt)
 
 [**48 秒中英双语版**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4)　·　[25 秒纯英文版](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4)
 
@@ -34,11 +34,12 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 ## 安装与升级
 
-双击主安装包，最后一步保留「启动墨翎翻译」的勾选。安装包已含 Python 和简体中文、英文识别组件。首次打开时，向导会带你完成三步设置。
+双击主安装包。首次安装时，可点「浏览」选择当前账户可写的安装目录，也可以保留默认位置。后续升级会自动沿用这个目录。最后一步保留「启动墨翎翻译」的勾选。安装包已含 Python 和简体中文、英文识别组件。首次打开时，向导会带你完成四步设置。
 
 1. **界面语言**　选「系统默认」跟随 Windows 显示语言，或选择简体中文、繁體中文、English、日本語、한국어。代码解读的摘要和注释也会使用所选语言。
-2. **自动检查更新**　默认每天检查。是否下载和安装由你决定。
-3. **开机自启动**　默认关闭。开启后，每次登录当前 Windows 账户，翻译都会在后台就绪。
+2. **选择外观**　点选「白昼玻璃」「暗夜磨砂」或「暖调纸感」，在向导里直接预览。
+3. **自动检查更新**　默认每天检查。是否下载和安装由你决定。
+4. **开机自启动**　默认关闭。开启后，每次登录当前 Windows 账户，翻译都会在后台就绪。
 
 可随时返回修改。只有点击「开始使用」才会保存设置。
 
@@ -47,11 +48,13 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 ![墨翎欢迎向导的问候语和语言选择](docs/media/welcome.png)
 
+![外观选择与暗夜磨砂预览](docs/media/appearance.png)
+
 选择「系统默认」时，墨翎会根据 Windows 区域格式，从几十种问候语中选一句向你问好。若无法匹配，就参考系统显示语言。整个过程在本机完成，不查询 IP 地址，也不使用定位服务。
 
 </details>
 
-**只在本机翻译**　退出墨翎，安装中英离线包。重新打开「墨翎翻译」，框选前选择「··· → 翻译引擎 → 仅本机翻译」。
+**只在本机翻译**　退出墨翎，安装中英离线包。安装程序会自动找到主程序所在目录。重新打开「墨翎翻译」，框选前选择「··· → 翻译引擎 → 仅本机翻译」。
 
 **安装与校验**　两个安装包均未签名，可用 PowerShell 的 `Get-FileHash` 对照上方 SHA-256 校验值。墨翎不创建桌面快捷方式。主程序和离线包可从「已安装的应用」分别卸载。
 

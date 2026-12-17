@@ -117,17 +117,28 @@ def has_preferences() -> bool:
         return False
 
 
-def save_welcome(language_key: str, choice: str | None, daily: bool | None, finish: Callable[[], None]) -> None:
+def save_welcome(
+    language_key: str,
+    choice: str | None,
+    daily: bool | None,
+    finish: Callable[[], None],
+    *,
+    appearance: str | None = None,
+) -> None:
     """Write only edited preferences. Undo those writes if sign-in registration fails."""
     changes = {}
     if choice is not None:
         changes[language_key] = (winreg.REG_SZ, choice)
     if daily is not None:
         changes[AUTO_UPDATES] = (winreg.REG_DWORD, int(daily))
+    if appearance is not None:
+        changes[APPEARANCE] = (winreg.REG_SZ, appearance)
     before = {}
     try:
         for name, (kind, value) in changes.items():
             old = _read(name)
+            if old == (value, kind):
+                continue
             _write(name, kind, value)
             before[name] = old
         finish()

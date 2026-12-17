@@ -22,11 +22,12 @@
 
 ## Get started
 
-Run the [Inkwing v1.3.3 installer][setup] and leave **Start Inkwing** checked. The installer includes Python and OCR for English and Simplified Chinese. On first launch, Inkwing walks you through three choices.
+Run the [Inkwing v1.3.4 installer][setup]. On a new installation, select **Browse** to choose a folder you can write to, or keep the default. Updates reuse that folder. Leave **Start Inkwing** checked on the last page. The installer includes Python and OCR for English and Simplified Chinese. On first launch, Inkwing walks you through four choices.
 
 1. **Language** — Select **System** to match your Windows display language, or choose **English**, **简体中文**, **繁體中文**, **日本語** or **한국어**. Code summaries and comments follow this choice.
-2. **Updates** — Daily checks are on by default. You decide when to download and install a release.
-3. **Windows sign-in** — Turn this on to start Translate quietly in the background when you sign in. It’s off by default.
+2. **Appearance** — Preview **Daylight**, **Midnight** or **Parchment**. The setup window changes color as you choose.
+3. **Updates** — Daily checks are on by default. You decide when to download and install a release.
+4. **Windows sign-in** — Turn this on to start Translate quietly in the background when you sign in. It’s off by default.
 
 Go back to change any choice. Inkwing saves your settings only when you select **Get Started**.
 
@@ -35,11 +36,13 @@ Go back to change any choice. Inkwing saves your settings only when you select *
 
 ![Inkwing’s welcome screen and language selector](docs/media/welcome-en.png)
 
+![Daylight, Midnight and Parchment previews](docs/media/appearance-en.png)
+
 With **System** selected, Inkwing chooses a greeting from dozens of languages using your Windows regional format, falling back to your display language. It does this locally, without checking your IP address or using location services.
 
 </details>
 
-**For offline translation**, close Inkwing, install the [English ↔ Chinese pack][pack], then reopen Translate and choose **··· → Translation engine → Offline only** before selecting text.
+**For offline translation**, the pack automatically follows the main installation folder. Close Inkwing, install the [English ↔ Chinese pack][pack], then reopen Translate and choose **··· → Translation engine → Offline only** before selecting text.
 
 **Try it here.** Press <kbd>Alt</kbd> + <kbd>X</kbd> and drag over the line below.
 
@@ -53,7 +56,7 @@ You should see “Keep this window open during the update.” Choose **Dual** to
 <summary>Upgrading, checking your download, or changing the interface language</summary>
 
 - **Upgrading** — In v1.3.1 or later, choose **Updates & feedback → Check for updates…**. On v1.3.0 or earlier, save your work, exit both apps and run the [installer][setup]. Inkwing keeps your preferences, credentials, install path and `CrowOverlay.exe` filename. If you already have settings, Inkwing skips the welcome screen. The v1.3.0 language pack still works.
-- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.3-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
+- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.4-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
 - **Installation** — Installation and optional sign-in launch apply only to your Windows account. Inkwing leaves your desktop unchanged. You can uninstall the app and the language pack separately in **Installed apps**.
 - **Language** — Choose **Language** under **···** in Translate or **Appearance** in Code Reader. **System** uses English when your Windows display language is unsupported. Restart each app for changes to take effect. Translation direction, engine and OCR languages are independent of the interface language.
 - **Missing characters** — If Chinese text appears as boxes, add **Chinese (Simplified) Supplemental Fonts** in Windows Optional features and restart Inkwing.
@@ -193,9 +196,9 @@ Inkwing’s own code is open source under the [MIT License](LICENSE). You can us
 
 Third-party components and models retain their own licenses. See the [build and attribution notes](docs/build.md) and the notices bundled with the app and offline pack.
 
-[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.3/Inkwing-Setup-1.3.3-x64.exe
+[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.4/Inkwing-Setup-1.3.4-x64.exe
 [pack]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe
 [demo]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4
 [bilingual]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4
-[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.3/SHA256SUMS.txt
-[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.3
+[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.4/SHA256SUMS.txt
+[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.4

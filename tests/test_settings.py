@@ -7,7 +7,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from crow_overlay_app.code_reader import profiles
-from crow_overlay_app.config import providers, settings
+from crow_overlay_app.config import language, providers, settings
 from crow_overlay_app.platform import shortcut, vault
 from crow_overlay_app.translate import engine as translation
 from crow_overlay_app.ui import projection, theme
@@ -80,6 +80,50 @@ class SettingsTests(TestCase):
         self.registry.SetValueEx.assert_not_called()
         theme.save_theme("奶油暖色")
         self.assertEqual(self.registry.SetValueEx.call_args.args[-1], "暖调纸感")
+
+    def test_welcome_only_writes_a_changed_appearance(self):
+        reg = self.registry
+        settings.save_welcome(language.PREFERENCE, None, None, lambda: None)
+        reg.QueryValueEx.assert_not_called()
+        reg.QueryValueEx.return_value = (theme.THEMES[0], reg.REG_SZ)
+        settings.save_welcome(
+            language.PREFERENCE, None, None, lambda: None, appearance=theme.THEMES[0]
+        )
+        reg.SetValueEx.assert_not_called()
+        settings.save_welcome(
+            language.PREFERENCE, None, None, lambda: None, appearance=theme.THEMES[1]
+        )
+        self.assertEqual(reg.SetValueEx.call_count, 1)
+        self.assertEqual(
+            reg.SetValueEx.call_args.args[1:], ("Appearance", 0, reg.REG_SZ, theme.THEMES[1])
+        )
+
+    def test_welcome_restores_original_appearance_if_startup_registration_fails(self):
+        reg = self.registry
+
+        def fail():
+            raise OSError("startup conflict")
+
+        for previous in ("奶油暖色", None):
+            with self.subTest(previous=previous):
+                reg.reset_mock()
+                reg.QueryValueEx.return_value = (previous, reg.REG_SZ)
+                reg.QueryValueEx.side_effect = FileNotFoundError if previous is None else None
+                with self.assertRaisesRegex(OSError, "startup conflict"):
+                    settings.save_welcome(
+                        language.PREFERENCE, None, None, fail, appearance=theme.THEMES[1]
+                    )
+                self.assertEqual(
+                    reg.SetValueEx.call_args_list[0].args[1:],
+                    ("Appearance", 0, reg.REG_SZ, theme.THEMES[1]),
+                )
+                if previous is None:
+                    self.assertEqual(reg.DeleteValue.call_args.args[1], "Appearance")
+                else:
+                    self.assertEqual(
+                        reg.SetValueEx.call_args.args[1:], ("Appearance", 0, reg.REG_SZ, previous)
+                    )
+                    reg.DeleteValue.assert_not_called()
 
     def test_invalid_data_keeps_opt_ins_off_and_reads_never_create_keys(self):
         for malformed in ("[]", "{", "null", 1):

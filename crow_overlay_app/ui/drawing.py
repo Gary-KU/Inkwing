@@ -84,12 +84,16 @@ def draw_toggle(
     theme: ThemeTokens,
     *,
     scale: float = 1.0,
+    position: float | None = None,
 ) -> None:
     """Paint a 34×18 logical-pixel switch with a soft shadow under the thumb."""
     width, height = theme.size.toggle_width * scale, theme.size.toggle_height * scale
+    amount = float(enabled) if position is None else max(0.0, min(1.0, position))
     track = theme.switch_on if enabled else theme.switch_off
+    if position is not None:
+        track = blend(theme.switch_off, theme.switch_on, amount)
     rounded(draw, (x, y, x + width - 1, y + height - 1), height / 2, track)
-    center_x = x + (width - height / 2 if enabled else height / 2)
+    center_x = x + height / 2 + amount * (width - height)
     center_y = y + height / 2
     radius = height / 2 - 1.5 * scale
     shadow = blend(track, BLACK, 0.18)

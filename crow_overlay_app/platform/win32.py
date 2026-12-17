@@ -401,6 +401,37 @@ def show_inactive(hwnd: int) -> None:
 
 _desktop_dc = user_api("GetDC", wt.HDC, wt.HWND)
 _release_dc = user_api("ReleaseDC", ct.c_int, wt.HWND, wt.HDC)
+_device_caps = _gdi("GetDeviceCaps", ct.c_int, wt.HDC, ct.c_int)
+_begin_period = bind("winmm", "timeBeginPeriod", wt.UINT, wt.UINT)
+_end_period = bind("winmm", "timeEndPeriod", wt.UINT, wt.UINT)
+
+
+def refresh_hz(hwnd: int) -> int:
+    """Bound short UI transitions on fast displays and handle virtual desktops."""
+    dc = _desktop_dc(hwnd)
+    if not dc:
+        return 60
+    try:
+        rate = _device_caps(dc, 116)  # VREFRESH
+        return min(rate, 120) if rate > 1 else 60
+    finally:
+        _release_dc(hwnd, dc)
+
+
+@contextmanager
+def animation_timer():
+    """Request finer scheduling only while a foreground transition is in flight."""
+    try:
+        active = _begin_period(1) == 0
+    except (AttributeError, OSError):
+        active = False
+    try:
+        yield
+    finally:
+        if active:
+            _end_period(1)
+
+
 _create_dc = _gdi("CreateCompatibleDC", wt.HDC, wt.HDC)
 _delete_dc = _gdi("DeleteDC", wt.BOOL, wt.HDC)
 _select_object = _gdi("SelectObject", wt.HANDLE, wt.HDC, wt.HANDLE)

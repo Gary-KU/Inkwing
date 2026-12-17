@@ -1,4 +1,4 @@
-"""Inkwing's welcome artwork. Supersample once and animate only the small app badge."""
+"""Welcome artwork. Keep the backdrop static and animate small surfaces only."""
 
 from math import cos, pi, sin
 
@@ -6,7 +6,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 from crow_overlay_app.paths import ICON
 from crow_overlay_app.ui.drawing import AA, draw_icon
-from crow_overlay_app.ui.theme import WHITE, ThemeTokens, px
+from crow_overlay_app.ui.theme import WHITE, ThemeTokens, blend, px
 
 WIDTH = 580
 HEIGHT = 164
@@ -20,18 +20,19 @@ def _wash(size, colors):
     return strip.resize(size, Image.Resampling.BICUBIC)
 
 
-def currents(t: ThemeTokens, scale: float) -> Image.Image:
+def currents(scale: float) -> Image.Image:
     """Layer translucent arcs and narrow highlights around the center of the mark."""
     w, h = px(WIDTH, scale) * 2, px(HEIGHT, scale) * 2
-    field = Image.new("RGB", (w, h), t.bg)
+    field = Image.new("RGBA", (w, h))
     colors = ("#38c6fc", "#35dec6", "#298bff", "#596bf4", "#a779ff", "#ed82b9")
     tint = _wash(field.size, colors)
     softness = Image.new("L", field.size)
     pencil = ImageDraw.Draw(softness)
     for x in range(w):
         middle = h * (0.47 + 0.12 * sin(2 * pi * x / w + 1.35))
-        pencil.line((x, middle - h * 0.13, x, middle + h * 0.13), fill=120 if t.dark else 105)
-    field.paste(tint, mask=softness.filter(ImageFilter.GaussianBlur(0.165 * h)))
+        pencil.line((x, middle - h * 0.13, x, middle + h * 0.13), fill=112)
+    field.paste(tint)
+    field.putalpha(softness.filter(ImageFilter.GaussianBlur(0.165 * h)))
 
     def curve(x: float, layer: int, u: float) -> float:
         phase = 2 * pi * x
@@ -53,7 +54,8 @@ def currents(t: ThemeTokens, scale: float) -> Image.Image:
             if last:
                 draw.polygon(last + line[::-1], fill=round(110 * (1 - u) ** 1.6 + 6))
             last = line
-        field.paste(tint, mask=alpha)
+        tint.putalpha(alpha)
+        field.alpha_composite(tint)
         shimmer = Image.new("L", field.size)
         pen = ImageDraw.Draw(shimmer)
         for i in range(11):
@@ -66,15 +68,16 @@ def currents(t: ThemeTokens, scale: float) -> Image.Image:
                 fill=round((105 if i == 0 else 50) * (1 - u)),
                 width=max(1, round(1.4 * scale)),
             )
-        field.paste(WHITE, mask=shimmer)
+        glint = Image.new("RGBA", field.size, WHITE)
+        glint.putalpha(shimmer)
+        field.alpha_composite(glint)
     # Blend the edges back into the native title bar and the typography below.
     fade = Image.new("L", (1, h))
     for y in range(h):
         weight = min(1.0, y / (h * 0.26), (h - y - 1) / (h * 0.31))
         fade.putpixel((0, y), round(255 * weight * weight * (3 - 2 * weight)))
-    backdrop = Image.new("RGB", field.size, t.bg)
-    backdrop.paste(field, mask=fade.resize(field.size))
-    return backdrop.resize((w // 2, h // 2), Image.Resampling.LANCZOS)
+    field.putalpha(ImageChops.multiply(field.getchannel("A"), fade.resize(field.size)))
+    return field.resize((w // 2, h // 2), Image.Resampling.LANCZOS)
 
 
 def mark(scale: float, kind: str = "language") -> Image.Image:
@@ -106,8 +109,10 @@ def mark(scale: float, kind: str = "language") -> Image.Image:
 
 def tile(kind: str, side: int) -> Image.Image:
     """Small settings symbols with rounded line caps and a two-stop enamel fill."""
-    n = side * AA
+    # mark() already supplies a 2x side. Cap the intermediate artwork at 4x.
+    n = side * 2
     shades = {
+        "appearance": ("#68ccff", "#3450e8"),
         "refresh": ("#46dbae", "#0bb082"),
         "startup": ("#b18afa", "#7850e7"),
     }
@@ -128,3 +133,21 @@ def tile(kind: str, side: int) -> Image.Image:
     else:
         draw_icon(draw, kind, n * 0.16, n * 0.16, WHITE, size=n * 0.68)
     return image.resize((side, side), Image.Resampling.LANCZOS)
+
+
+def indicator(t: ThemeTokens, scale: float, position: float) -> Image.Image:
+    """Stretch the active dot slightly as it travels between two stops."""
+    image = Image.new("RGB", (px(60, scale) * AA, px(10, scale) * AA), t.bg)
+    draw = ImageDraw.Draw(image)
+    unit = scale * AA
+    y = image.height / 2
+    r = 3 * unit
+    for step in range(4):
+        x = (9 + 14 * step) * unit
+        draw.ellipse((x - r, y - r, x + r - 1, y + r - 1), fill=blend(t.bg, t.ink, 0.18))
+    x = (9 + 14 * position) * unit
+    half = r + 2.5 * unit * sin(pi * position) ** 2
+    draw.rounded_rectangle(
+        (x - half, y - r, x + half - 1, y + r - 1), radius=r, fill=t.primary
+    )
+    return image.resize((image.width // AA, image.height // AA), Image.Resampling.LANCZOS)

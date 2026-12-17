@@ -497,6 +497,8 @@ MESSAGES = {
     "正在翻译": "Translating",
     "切到「卡片」查看全文": "Open Card to read more",
     "欢迎使用墨翎，请选择界面语言。": "Welcome to Inkwing. Choose your language.",
+    "选择外观": "Choose a look",
+    "选一种喜欢的配色，随时可以更改。": "Pick a color palette. You can change it anytime.",
     "下载和安装始终由你决定。": "You decide when to download and install.",
     "登录后即可使用翻译快捷键。": "Have your translation shortcut ready at sign-in.",
     "每天检查一次": "Check once a day",

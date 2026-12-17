@@ -164,6 +164,7 @@ class Button(tk.Label):
         self.min_width = min_width
         self.over = self.down = self.focused = self.disabled = False
         self.switch = None
+        self.switch_position = None
         for sequence, key, value in (
             ("<Enter>", "over", True),
             ("<Leave>", "over", False),
@@ -207,6 +208,7 @@ class Button(tk.Label):
             self.icon,
             self.icon_only,
             self.switch,
+            self.switch_position,
             self.color,
             self.ink,
             self.hover,
@@ -232,6 +234,7 @@ class Button(tk.Label):
             ("icon", "icon"),
             ("hover", "hover"),
             ("switch", "switch"),
+            ("switch_position", "switch_position"),
             ("dim", "dim"),
         ):
             if key in kwargs:
@@ -298,6 +301,7 @@ class Button(tk.Label):
                 self.switch,
                 style_tokens,
                 scale=unit,
+                position=self.switch_position,
             )
         _paint_label(self, image)
         self._painted = self._paint_state()

@@ -1,7 +1,6 @@
 """First run precedes hotkeys, networking and localized imports. Tk owns the whole page."""
 
 import math
-import time
 import tkinter as tk
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -16,7 +15,9 @@ from crow_overlay_app.ui import welcome_art as art
 from crow_overlay_app.ui.controls import Button, retint, surface
 from crow_overlay_app.ui.drawing import AA
 from crow_overlay_app.ui.forms import InsetForm
+from crow_overlay_app.ui.motion import Motion
 from crow_overlay_app.ui.theme import (
+    THEMES,
     blend,
     dpi_scale,
     font,
@@ -25,10 +26,17 @@ from crow_overlay_app.ui.theme import (
     tokens,
     ui_family,
 )
+from crow_overlay_app.ui.theme_picker import ThemePicker
 from crow_overlay_app.updates import jobs
 
 _EVENT = r"Local\InkwingWelcome"
 _SKIP = {"--verify", "--test", "--offline", "--capture", "--startup"}
+_STEPS = ("language", "appearance", "refresh", "startup")
+
+
+def _palette(name):
+    base = tokens(name)
+    return replace(base, bg=blend(base.bg, base.paper, 0.12 if base.dark else 0.39))
 
 
 @dataclass(frozen=True)
@@ -36,16 +44,20 @@ class Choices:
     locale: str
     daily: bool
     logon: bool
+    appearance: str = THEMES[0]
 
     @classmethod
     def load(cls):
         return cls(
-            language.preference(), settings.read_flag(settings.AUTO_UPDATES), startup.enabled()
+            language.preference(), settings.read_flag(settings.AUTO_UPDATES), startup.enabled(),
+            theme_name(),
         )
 
     def save(self, original: "Choices", first: bool) -> None:
         if self.locale not in language.CHOICES:
             raise ValueError(self.locale)
+        if self.appearance not in THEMES:
+            raise ValueError(self.appearance)
 
         def apply_startup():
             if original.logon != self.logon:
@@ -57,6 +69,7 @@ class Choices:
             self.locale if first or self.locale != original.locale else None,
             self.daily if self.daily != original.daily else None,
             apply_startup,
+            appearance=self.appearance if self.appearance != original.appearance else None,
         )
 
 
@@ -110,13 +123,12 @@ class Welcome(InsetForm):
         self.system = language.system_language()
         self.region = greetings.local_greeting()
         self.accepted = False
-        self.animation = None
+        self.motion = Motion(win)
+        self.progress = 0.0
+        self.press = 0.0
         self.repeat = None
         self.started = False
-        base = tokens(theme_name())
-        self.theme = t = replace(
-            base, bg=blend(base.bg, base.paper, 0.12 if base.dark else 0.39)
-        )
+        self.theme = t = _palette(self.choice.appearance)
         self.scale = dpi_scale(win)
         left, top, right, bottom = win32.work_area(*win.winfo_pointerxy())
         available = (bottom - top) / self.scale
@@ -161,12 +173,21 @@ class Welcome(InsetForm):
             self.win, bg=t.bg, bd=0, highlightthickness=0, width=size[0], height=size[1]
         )
         canvas.pack()
-        image = art.currents(t, self.scale)
+        image = art.currents(self.scale)
         if image.size != size:
             image = image.resize(size, Image.Resampling.LANCZOS)
         self.backdrop = ImageTk.PhotoImage(image, master=canvas)
         canvas.create_image(0, 0, image=self.backdrop, anchor="nw")
-        self.badges = {0: art.mark(self.scale)}
+        self.badge_side = self.px(min(134, self.hero_height * 0.86))
+        # Prepare once. Keep expensive antialiasing and shadow work out of clicks.
+        self.badges = [
+            art.mark(self.scale, name).resize(
+                (self.badge_side, self.badge_side), Image.Resampling.LANCZOS
+            )
+            for name in _STEPS
+        ]
+        self.badge = self.badges[0]
+        self.last_badge = None
         self.mark = canvas.create_image(size[0] // 2, size[1] // 2)
         self.back = Button(
             self.win,
@@ -203,13 +224,21 @@ class Welcome(InsetForm):
         self.panel_h = self.row_h * 3 + self.gap * 2
         self.body = tk.Frame(self.win, bg=t.bg, height=self.px(self.panel_h))
         self.body.pack(fill="x", padx=self.px(self.margin))
-        self.pages = [tk.Frame(self.body, bg=t.bg) for _ in range(3)]
+        self.pages = [tk.Frame(self.body, bg=t.bg) for _ in _STEPS]
         self.options = {}
+        self.option_hits = {}
+        self.option_styles = {}
+        self.form_locales = [None, None]
         self.switches = {}
+        self.cards = []
         self.captions = []
         self.titles = []
         self._languages()
-        for page, name in zip(self.pages[1:], ("daily", "logon")):
+        self.picker = ThemePicker(
+            self.pages[1], self.scale, self.width - 2 * self.margin, self.panel_h, self.preview
+        )
+        self.picker.refresh(t, self.locale)
+        for page, name in zip(self.pages[2:], ("daily", "logon")):
             self._option(page, name)
 
     def _languages(self):
@@ -233,38 +262,64 @@ class Welcome(InsetForm):
             tick.configure(font=tk_font(15, True, scale=self.scale, family="Segoe UI Symbol"))
             tick.place(relx=1, x=-self.px(10), rely=0.5, anchor="e")
             self.options[code] = (pill, label, tick)
+            self.option_hits[pill.master] = code
             pill.configure(takefocus=True, highlightthickness=0)
-            for control in (pill, label, tick):
-                control.configure(cursor="hand2")
-                control.bind("<Button-1>", lambda _, key=code: self.choose(key))
+            # Include the rounded rim and its corner widgets in the hit area.
+            pill.master.configure(cursor="hand2")
+            pill.master.bind("<Enter>", lambda _, key=code: self._hover(key, True))
+            pill.master.bind("<Leave>", lambda _, key=code: self._hover(key, False))
             for event, step in (("<Left>", -1), ("<Right>", 1), ("<Up>", -2), ("<Down>", 2)):
                 pill.bind(event, lambda _, idx=i, delta=step: self._move(idx, delta))
             pill.bind("<space>", lambda _, key=code: self.choose(key))
             pill.bind("<Return>", lambda _, key=code: self.choose(key, advance=True))
-            pill.bind("<FocusIn>", lambda _, key=code: self._style_choice(key, True))
+            pill.bind("<FocusIn>", lambda _, key=code: self._style_choice(key))
             pill.bind("<FocusOut>", lambda _, key=code: self._style_choice(key))
+        self.hover = None
+        self.win.bind("<Button-1>", self._hit_choice, add="+")
 
-    def _style_choice(self, code, focused=False):
+    def _hit_choice(self, event):
+        widget = event.widget
+        while self.step == 0 and widget is not self.win and widget is not None:
+            if widget in self.option_hits:
+                return self.choose(self.option_hits[widget])
+            widget = widget.master
+
+    def _hover(self, code, active):
+        self.hover = code if active else None
+        self._style_choice(code)
+
+    def _style_choice(self, code):
         t = self.theme
         pill, label, tick = self.options[code]
         selected = code == self.choice.locale
-        fill = blend(t.paper, t.primary, 0.14 if t.dark else 0.08) if selected else t.paper
-        retint(pill, fill, t.primary if selected or focused else None)
+        outlined = selected or self.win.focus_get() is pill
+        locale = self.locale if code == "system" else code
+        style = (selected, outlined, locale, self.hover == code and not selected)
+        if self.option_styles.get(code) == style:
+            return
+        self.option_styles[code] = style
+        fill = t.hover if self.hover == code else t.paper
+        if selected:
+            fill = blend(t.paper, t.primary, 0.14 if t.dark else 0.08)
+        retint(pill, fill, t.primary if outlined else None)
         label.configure(
             bg=fill,
             fg=t.accent if selected else t.ink,
-            font=self.face(15, selected, None if code == "system" else code),
+            font=self.face(15, selected, locale),
             text=self.text("系统默认") if code == "system" else language.NAMES[code],
         )
-        tick.configure(bg=fill, text="✓" if selected else "")
+        tick.configure(bg=fill, fg=t.primary, text="✓" if selected else "")
 
     def _move(self, index, step):
         return self.choose(language.CHOICES[(index + step) % len(language.CHOICES)])
 
     def choose(self, code, advance=False):
-        self.choice = replace(self.choice, locale=code)
         self.options[code][0].focus_set()
-        self._localize()
+        if code != self.choice.locale:
+            self.choice = replace(self.choice, locale=code)
+            self._localize()
+            if self.started and not advance:
+                self.motion.play("language", 0.16, self._greet)
         if advance:
             self.next_step()
         return "break"
@@ -284,7 +339,9 @@ class Welcome(InsetForm):
         for widget in (row, title):
             widget.configure(cursor="hand2")
             widget.bind("<ButtonRelease-1>", lambda _: switch.invoke())
-        tk.Frame(card, height=1, bg=blend(t.paper, t.ink, 0.1)).pack(fill="x", padx=self.px(16))
+        line = tk.Frame(card, height=1, bg=blend(t.paper, t.ink, 0.1))
+        line.pack(fill="x", padx=self.px(16))
+        self.cards.append((card, line, switch))
         caption = self.label(card, "", 14, t.mute)
         caption.configure(wraplength=self.px(self.width - 2 * self.margin - 50), anchor="w")
         caption.pack(fill="both", expand=True, padx=self.px(16))
@@ -296,6 +353,7 @@ class Welcome(InsetForm):
             self.win, bg=t.bg, width=self.px(60), height=self.px(10), bd=0, highlightthickness=0
         )
         self.indicator.pack(pady=self.px(13 if self.compact else 20))
+        self.dot = self.indicator.create_image(0, 0, anchor="nw")
         self.action = Button(
             self.win,
             "",
@@ -323,7 +381,46 @@ class Welcome(InsetForm):
     def _toggle(self, name):
         value = not getattr(self.choice, name)
         self.choice = replace(self.choice, **{name: value})
-        self.switches[name].configure(switch=value)
+        switch = self.switches[name]
+        start = switch.switch_position
+        if start is None:
+            start = float(switch.switch)
+
+        def slide(progress):
+            eased = progress * progress * (3 - 2 * progress)
+            position = start + (float(value) - start) * eased
+            switch.configure(switch=value, switch_position=position if progress < 1 else None)
+
+        self.motion.play(name, 0.145, slide)
+
+    def preview(self, name):
+        """Recolor the draft in place. Other windows only see a successful save."""
+        if name == self.choice.appearance or name not in THEMES:
+            return
+        self.choice = replace(self.choice, appearance=name)
+        self.theme = t = _palette(name)
+        for widget in (self.win, self.canvas, self.indicator, self.body, *self.pages):
+            widget.configure(bg=t.bg)
+        for label in (self.heading, self.subtitle, self.foot):
+            label.master.configure(bg=t.bg)
+            label.configure(bg=t.bg, fg=t.ink if label is self.heading else t.mute)
+        self.option_styles.clear()
+        for pill, _, _ in self.options.values():
+            pill.master.master.configure(bg=t.bg)
+        self.picker.refresh(t, self.locale)
+        for index, (card, line, switch) in enumerate(self.cards):
+            retint(card, t.paper)
+            switch.master.configure(bg=t.paper)
+            switch.configure(theme=t, bg=t.paper, fg=t.ink, dim=t.disabled, hover=t.hover)
+            self.titles[index].configure(bg=t.paper, fg=t.ink)
+            self.captions[index].configure(bg=t.paper, fg=t.mute)
+            line.configure(bg=blend(t.paper, t.ink, 0.1))
+        self.action.configure(
+            theme=t, bg=t.primary, fg=t.on_primary, hover=t.pressed, dim=t.disabled
+        )
+        self.back.configure(theme=t, bg=t.bg, fg=t.accent, hover=t.hover, dim=t.disabled)
+        self._dots(self.progress)
+        win32.titlebar(self.win, t.dark, t.bg)
 
     def _localize(self):
         text = self.text
@@ -331,9 +428,10 @@ class Welcome(InsetForm):
         welcome = (
             self.region if self.choice.locale == "system" else greetings.greeting(self.locale)
         )
-        title = (welcome, text("自动检查更新"), text("开机自启动"))[self.step]
+        title = (welcome, text("选择外观"), text("自动检查更新"), text("开机自启动"))[self.step]
         subtitle = (
             text("欢迎使用墨翎，请选择界面语言。"),
+            text("选一种喜欢的配色，随时可以更改。"),
             text("下载和安装始终由你决定。"),
             text("登录后即可使用翻译快捷键。"),
         )[self.step]
@@ -343,26 +441,33 @@ class Welcome(InsetForm):
         if not self.step:
             for code in self.options:
                 self._style_choice(code)
-        for label, key in zip(self.titles, ("每天检查一次", "登录 Windows 时启动墨翎")):
-            label.configure(text=text(key), font=self.face(16, True))
-        info = (
-            "只向 GitHub 查询正式版信息，不上传截图、文字或代码。"
-            if self.online
-            else "当前翻译引擎会暂停自动检查，仍可手动检查。"
-        )
-        for label, key in zip(
-            self.captions, (info, "墨翎会在后台运行，不弹出窗口。仅适用于当前 Windows 账户。")
-        ):
-            value = text(key)
+        elif self.step == 1:
+            self.picker.refresh(self.theme, self.locale)
+        # Populate the initial forms once. Language previews only touch visible rows.
+        rows = range(2) if not self.started else ((self.step - 2,) if self.step >= 2 else ())
+        for index in rows:
+            if self.form_locales[index] == self.locale:
+                continue
+            title_key = ("每天检查一次", "登录 Windows 时启动墨翎")[index]
+            self.titles[index].configure(text=text(title_key), font=self.face(16, True))
+            info = (
+                "只向 GitHub 查询正式版信息，不上传截图、文字或代码。"
+                if self.online
+                else "当前翻译引擎会暂停自动检查，仍可手动检查。"
+            )
+            value = text((info, "墨翎会在后台运行，不弹出窗口。仅适用于当前 Windows 账户。")[index])
             if "。" in value[:-1]:
                 value = value.replace("。", "。\n", 1)
-            label.configure(text=value, font=self.face(14))
-        button = "下一步" if self.step < 2 else ("开始使用" if self.initial else "保存设置")
-        self.back.face = font(self.px(14 * AA), locale=self.locale)
-        self.back.configure(text=text("上一步"))
+            self.captions[index].configure(text=value, font=self.face(14))
+            self.form_locales[index] = self.locale
+        final = self.step == len(_STEPS) - 1
+        button = ("开始使用" if self.initial else "保存设置") if final else "下一步"
+        if self.step:
+            self.back.face = font(self.px(14 * AA), locale=self.locale)
+            self.back.configure(text=text("上一步"))
         self.action.face = font(self.px(16 * AA), True, locale=self.locale)
         self.action.configure(text=text(button))
-        if self.step == 2 and self.initial:
+        if final and self.initial:
             tip = (
                 "让注释留在代码旁边。" if self.reader else "按 Alt + X 框选文字，在原处看译文。"
             )
@@ -373,42 +478,25 @@ class Welcome(InsetForm):
         self.foot.configure(text=text(tip), font=self.face(13))
 
     def _go(self, step):
-        for panel in self.pages:
-            panel.place_forget()
+        old = getattr(self, "step", 0)
+        self.direction = (step > old) - (step < old)
+        self.from_step = self.progress
+        self.from_press = self.press
+        self.from_badge = self.badge
         self.step = step
         self._localize()
         if step:
             self.back.place(in_=self.action, x=-self.px(12), rely=0.5, anchor="e")
         else:
             self.back.place_forget()
-        if step not in self.badges:
-            self.badges[step] = art.mark(self.scale, ("language", "refresh", "startup")[step])
-        self.badge = self.badges[step]
         self.pages[step].place(x=0, y=0, relwidth=1, relheight=1)
-        self.indicator.delete("all")
-        for i in range(3):
-            x = self.px(16 + 14 * i)
-            r = self.px(3)
-            y = self.px(5)
-            self.indicator.create_oval(
-                x - r,
-                y - r,
-                x + r,
-                y + r,
-                outline="",
-                fill=self.theme.primary
-                if i == step
-                else blend(self.theme.bg, self.theme.ink, 0.18),
-            )
-        if self.animation:
-            self.win.after_cancel(self.animation)
-            self.animation = None
+        if old != step:
+            self.pages[old].place_forget()
         if self.started:
             self.win.focus_set()
-        if self.started and win32.animations_enabled():
-            self._animate(time.monotonic())
+            self.motion.play("page", 0.32, self._pose)
         else:
-            self._pose(1)
+            self._pose(1.0)
 
     def previous(self, event=None):
         if self.step:
@@ -416,31 +504,60 @@ class Welcome(InsetForm):
         return "break"
 
     def next_step(self):
-        if self.step < 2:
+        if self.step < len(_STEPS) - 1:
             self._go(self.step + 1)
         else:
             self.accept()
 
+    def _greet(self, progress):
+        self.heading.place_configure(y=self.px(5 * (1 - progress) ** 3))
+
+    def _dots(self, position):
+        self.progress = position
+        self.dots = ImageTk.PhotoImage(
+            art.indicator(self.theme, self.scale, position), master=self.indicator
+        )
+        self.indicator.itemconfigure(self.dot, image=self.dots)
+
     def _pose(self, progress: float):
-        # A short damped spring. The backdrop and all text stay still.
-        delta = math.exp(-6 * progress) * math.cos(7.6 * progress) if progress < 1 else 0
-        size = round(min(134, self.hero_height * 0.86) * self.scale * (1 - 0.24 * delta))
-        frame = self.badge.resize((size, size), Image.Resampling.LANCZOS)
-        self.frame = ImageTk.PhotoImage(frame, master=self.canvas)
-        self.canvas.itemconfigure(self.mark, image=self.frame)
+        # Only the badge, title and progress dots move. Keep the controls under the pointer.
+        # Start a page change at the current size, even when reversing mid-flight.
+        if self.direction:
+            wave = self.from_press * math.cos(7.6 * progress) + 0.15 * math.sin(7.6 * progress)
+        else:
+            wave = 0.22 * math.cos(6.6 * progress)
+        self.press = math.exp(-4.8 * progress) * wave if progress < 1 else 0
+        arriving = 1 - min(1, progress * 1.42)
+        offset = arriving**3
+        self.heading.place_configure(x=self.px(12 * self.direction * offset))
+        self.subtitle.place_configure(x=self.px(8 * self.direction * offset))
+        position = self.step + (self.from_step - self.step) * offset
+        if self.progress != position or not hasattr(self, "dots"):
+            self._dots(position)
+
+        target = self.badges[self.step]
+        self.badge = (
+            Image.blend(target, self.from_badge, arriving**2)
+            if arriving and self.from_badge is not target
+            else target
+        )
+        side = round(self.badge_side * (1 - self.press))
+        if self.last_badge != (side, self.step) or self.badge is not target:
+            image = self.badge
+            if side != self.badge_side:
+                image = image.resize((side, side), Image.Resampling.BILINEAR)
+            self.frame = ImageTk.PhotoImage(image, master=self.canvas)
+            self.canvas.itemconfigure(self.mark, image=self.frame)
+            self.last_badge = (side, self.step) if self.badge is target else None
         self.canvas.coords(
-            self.mark, self.px(self.width / 2), self.px(self.hero_height / 2 + 10 * delta)
+            self.mark, self.px(self.width / 2), self.px(self.hero_height / 2 + 38 * self.press)
         )
 
-    def _animate(self, start):
-        elapsed = (time.monotonic() - start) / 0.55
-        self._pose(min(1, elapsed))
-        self.animation = self.win.after(16, self._animate, start) if elapsed < 1 else None
-
     def show(self):
-        if self.initial and not self.started and win32.animations_enabled():
-            self._animate(time.monotonic())
+        animate = not self.started
         self.started = True
+        if animate:
+            self.motion.play("page", 0.38, self._pose)
         self.win.deiconify()
         self.win.lift()
         self.win.focus_force()
@@ -470,9 +587,7 @@ class Welcome(InsetForm):
         if self.repeat:
             self.win.after_cancel(self.repeat)
             self.repeat = None
-        if self.animation:
-            self.win.after_cancel(self.animation)
-            self.animation = None
+        self.motion.stop()
         if not self.initial:
             self.win.master.welcome = None
         self.win.destroy()
