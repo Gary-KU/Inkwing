@@ -292,6 +292,13 @@ def draw_icon(
         line(5, 4.5, 1, 9, 5, 13.5)
         line(13, 4.5, 17, 9, 13, 13.5)
         line(10.5, 3, 7.5, 15)
+    elif kind == "feedback":
+        draw.rounded_rectangle(
+            (*point(1.7, 2), *point(16.3, 13)), radius=size * 0.17, outline=color, width=stroke
+        )
+        line(5.2, 13, 5.2, 16.3, 9.2, 13)
+        for dx in (5.5, 9, 12.5):
+            dot(dx, 7.5, 0.95)
     elif kind == "quit":
         draw.arc((*point(2, 2), *point(16, 16)), -60, 240, fill=color, width=stroke)
         line(9, 1.5, 9, 8)

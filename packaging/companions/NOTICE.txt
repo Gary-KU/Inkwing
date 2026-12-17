@@ -1,0 +1,5 @@
+Inkwing desktop companion media
+
+naiwa.png, naiwa-laugh.webp and naiwa-laugh.wav are supplied for distribution
+with Inkwing. The MIT license for the application source code does not grant
+a separate license to reuse these images, animation or recording.

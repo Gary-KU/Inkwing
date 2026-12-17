@@ -29,6 +29,7 @@ class ThemeWatch:
         self.root = root
         self.callback = callback
         self.name = initial
+        self.preferences_changed: Callable[[], None] | None = None
         self.key = self.event = self.timer = None
         self._arm()
         self._tick(first=True)
@@ -58,6 +59,8 @@ class ThemeWatch:
             if current != self.name:
                 self.name = current
                 self.callback(current)
+            if self.preferences_changed is not None:
+                self.preferences_changed()
 
     def _release(self) -> None:
         if self.key is not None:

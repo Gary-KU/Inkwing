@@ -11,6 +11,9 @@ from collections.abc import Callable
 
 REGISTRY_PATH = r"Software\CrowOverlay"
 APPEARANCE = "Appearance"
+COMPANION = "DesktopCompanion"
+COMPANIONS = ("off", "crow", "naiwa")
+COMPANION_OPTIONS = "DesktopCompanionOptions"
 DISPLAY_MODE = "DisplayMode"
 TRANSLATION_ENGINE = "TranslationEngine"
 INCLUDE_CAPTURE = "IncludeTranslationInCapture"
@@ -124,6 +127,7 @@ def save_welcome(
     finish: Callable[[], None],
     *,
     appearance: str | None = None,
+    companion: str | None = None,
 ) -> None:
     """Write only edited preferences. Undo those writes if sign-in registration fails."""
     changes = {}
@@ -133,6 +137,10 @@ def save_welcome(
         changes[AUTO_UPDATES] = (winreg.REG_DWORD, int(daily))
     if appearance is not None:
         changes[APPEARANCE] = (winreg.REG_SZ, appearance)
+    if companion is not None:
+        if companion not in COMPANIONS:
+            raise ValueError(companion)
+        changes[COMPANION] = (winreg.REG_SZ, companion)
     before = {}
     try:
         for name, (kind, value) in changes.items():

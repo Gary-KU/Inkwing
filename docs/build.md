@@ -4,9 +4,9 @@
 
 ## 从源码运行 · Run from source
 
-Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.4)。
+Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.5)。
 
-Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.4) already includes the runtime.
+Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.5) already includes the runtime.
 
 1. `Setup.cmd` 通过网络安装或复用 OCR 依赖，在 `%LOCALAPPDATA%\Programs\Crow Translate` 准备环境并启动翻译程序。该路径为兼容早期版本保留。调试本地代码前，请先退出已经运行的版本以释放快捷键。
 2. 在源码树里启动时，可直接使用上一步生成的 Python 环境。也可使用包含 [requirements.txt](../requirements.txt) 依赖的独立 Python 3.12 环境。源码模式会在项目根目录或上述兼容目录的 `bin` 中查找 OCR 运行库。
@@ -70,9 +70,13 @@ $Traditional = "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseTraditional
 ISCC "/DDistDir=$PWD\build-main\dist\CrowOverlay" "/DOutputDir=$PWD\release" "/DChineseFile=$Chinese" "/DTraditionalFile=$Traditional" .\packaging\installer.iss
 ```
 
-**首次启动验证**　用没有墨翎偏好的测试账户安装，保留最后一步的启动勾选。逐步检查五种语言、每天检查更新（默认开启）和登录时启动（默认关闭）。返回上一步修改，直接关闭后重开，确认点击「开始使用」前不保存。保存后验证下次启动跳过向导。用已有偏好的账户验证升级保留原设置。
+**安装路径与伙伴素材**　正式安装包始终显示目录选择页。新装或换目录需使用可写的空文件夹。静默更新不能切换目录。安装了离线包的用户应先卸载该包，迁移后再装回。主程序使用 `packaging/companions` 中的三份素材和声明，保留原始 WAV 音量。测试升级时使用独立的 AppId、启动项和快捷方式，避免覆盖日常安装。
 
-**First launch check** — Install under a test account with no Inkwing preferences and leave the launch option checked. Check the five language choices, daily checks (on) and sign-in launch (off). Go back to change a choice, then close and reopen to confirm that nothing was saved. Select **Get Started** and verify that the next launch skips setup. Test upgrades separately with existing preferences.
+The interactive installer always shows the destination page. An in-place upgrade keeps the current path, and a move requires confirmation. Remove the separate offline pack before moving and reinstall it afterwards. The build includes the character sheet, transparent animation, original WAV and media notice from `packaging/companions`. Use an isolated AppId, startup key and shortcut directory for installer tests.
+
+**首次启动验证**　用没有墨翎偏好的测试账户安装，保留最后一步的启动勾选。逐步检查五种语言、三套外观、桌面伙伴（默认关闭）、每天检查更新（默认开启）和登录时启动（默认关闭）。返回上一步修改，直接关闭后重开，确认点击「开始使用」前不保存。保存后验证下次启动跳过向导。用已有偏好的账户验证升级保留原设置。
+
+**First launch check** — Install under a test account with no Inkwing preferences and leave the launch option checked. Check the five languages, three themes, companion choices (off by default), daily checks (on) and sign-in launch (off). Go back to change a choice, then close and reopen to confirm that nothing was saved. Select **Get Started** and verify that the next launch skips setup. Test upgrades separately with existing preferences.
 
 ## 中英离线包 · Offline EN ↔ ZH pack
 
@@ -105,7 +109,7 @@ The staging step needs the same Python and PyInstaller environment as the worker
 Keep the application version, Windows version resource and main installer version in sync. Save the release notes as UTF-8 text and generate the fallback manifest from the final installer.
 
 ```powershell
-py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.4-x64.exe .\release\notes.md
+py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.5-x64.exe .\release\notes.md
 ```
 
 将主安装包、`SHA256SUMS.txt` 和 `Inkwing-update.json` 附加到同一正式版。仅在 GitHub API 限流、连接失败或超时时使用该清单。发布后测试从上一版本检查并下载，核对摘要，无需执行安装程序。

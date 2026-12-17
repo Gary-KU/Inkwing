@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / "packaging" / "crow.ico"
+COMPANION_ASSETS = ROOT / "packaging" / "companions"
 CODE_ENTRY = ROOT / "crow_code.pyw"
 # Relative to LOCALAPPDATA, distinct from both installation directories.
 TEMP_SUBDIR = Path("Temp") / "Inkwing"

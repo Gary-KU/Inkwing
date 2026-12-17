@@ -112,6 +112,11 @@ def install(tmp):
         shutil.copyfile(src / "tests" / name, bin_dir / "tests" / name)
     (bin_dir / "packaging").mkdir(exist_ok=True)
     shutil.copyfile(src / "packaging" / "crow.ico", bin_dir / "packaging" / "crow.ico")
+    shutil.copytree(
+        src / "packaging" / "companions",
+        bin_dir / "packaging" / "companions",
+        dirs_exist_ok=True,
+    )
     for name in ("crow_code.pyw", "crow_overlay.pyw"):
         shutil.copyfile(src / name, bin_dir / name)
     launcher = (

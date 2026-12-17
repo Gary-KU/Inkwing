@@ -153,6 +153,7 @@ class OverlayController(
 
     def run(self, signal: StartupSignal | None = None, *, quiet: bool = False) -> int:
         """Own all Tk callbacks and release desktop resources even on startup failure."""
+        host = None
         try:
             self.apply_theme(self.tokens.name)
             self.theme_watch = watch_theme(self.root, self.refresh_appearance, self.appearance)
@@ -172,11 +173,16 @@ class OverlayController(
                     self.home()
                     self.root.after(6500, self.hide_home)
                 self.updates.start()
+                from crow_overlay_app.ui import companion
+
+                host = companion.attach(self.root, self.theme_watch)
             self.workers.start()
             self.poll_keys()
             self.root.mainloop()
             return 0
         finally:
+            if host:
+                host.close()
             self.updates.close()
             if self.theme_watch:
                 self.theme_watch.close()

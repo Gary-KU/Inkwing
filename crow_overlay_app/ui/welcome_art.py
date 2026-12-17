@@ -113,6 +113,7 @@ def tile(kind: str, side: int) -> Image.Image:
     n = side * 2
     shades = {
         "appearance": ("#68ccff", "#3450e8"),
+        "companion": ("#ffc96d", "#fa6a47"),
         "refresh": ("#46dbae", "#0bb082"),
         "startup": ("#b18afa", "#7850e7"),
     }
@@ -131,18 +132,24 @@ def tile(kind: str, side: int) -> Image.Image:
         draw.arc(box(0.215, 0.245, 0.785, 0.815), -51, 231, fill=WHITE, width=thickness)
         draw.rounded_rectangle(box(0.47, 0.15, 0.53, 0.54), radius=thickness, fill=WHITE)
     else:
-        draw_icon(draw, kind, n * 0.16, n * 0.16, WHITE, size=n * 0.68)
+        symbol = "spark" if kind == "companion" else kind
+        draw_icon(draw, symbol, n * 0.16, n * 0.16, WHITE, size=n * 0.68)
     return image.resize((side, side), Image.Resampling.LANCZOS)
 
 
-def indicator(t: ThemeTokens, scale: float, position: float) -> Image.Image:
+def indicator_width(count: int) -> int:
+    return 18 + 14 * (count - 1)
+
+
+def indicator(t: ThemeTokens, scale: float, position: float, count: int = 4) -> Image.Image:
     """Stretch the active dot slightly as it travels between two stops."""
-    image = Image.new("RGB", (px(60, scale) * AA, px(10, scale) * AA), t.bg)
+    width = px(indicator_width(count), scale)
+    image = Image.new("RGB", (width * AA, px(10, scale) * AA), t.bg)
     draw = ImageDraw.Draw(image)
     unit = scale * AA
     y = image.height / 2
     r = 3 * unit
-    for step in range(4):
+    for step in range(count):
         x = (9 + 14 * step) * unit
         draw.ellipse((x - r, y - r, x + r - 1, y + r - 1), fill=blend(t.bg, t.ink, 0.18))
     x = (9 + 14 * position) * unit

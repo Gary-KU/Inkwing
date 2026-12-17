@@ -608,6 +608,9 @@ class CodeReaderWindow:
         return "break"
 
     def close(self) -> None:
+        if getattr(self, "companion", None):
+            self.companion.close()
+            self.companion = None
         self.updates.close()
         self.theme_watch.close()
         self.theme_menu.close()
@@ -641,6 +644,20 @@ def main() -> None:
         root.withdraw()
         win32.signal(request)
     reader = CodeReaderWindow(root, event, request)
+    if not {"--verify", "--test"}.intersection(sys.argv):
+        from crow_overlay_app.ui import companion
+
+        def attach(event=None):
+            if event is not None and (event.widget is not root or root.state() != "normal"):
+                return
+            if getattr(reader, "companion", None) is None:
+                reader.companion = companion.attach(root, reader.theme_watch)
+
+        if capture:
+            # A capture-only process stays invisible until a real reader is shown.
+            root.bind("<Map>", attach, add="+")
+        else:
+            attach()
     reader.updates.start()
     root.mainloop()
     for handle in (event, request):

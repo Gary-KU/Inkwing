@@ -10,6 +10,12 @@ $Project = Split-Path -Parent $PSScriptRoot
 $Python = (Resolve-Path -LiteralPath $Python).Path
 $RuntimeSource = (Resolve-Path -LiteralPath $RuntimeSource).Path
 $Icon = Join-Path $PSScriptRoot 'crow.ico'
+$Companions = Join-Path $PSScriptRoot 'companions'
+foreach ($Asset in @('naiwa.png','naiwa-laugh.webp','naiwa-laugh.wav')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Companions $Asset) -PathType Leaf)) {
+        throw "Missing desktop companion asset $Asset"
+    }
+}
 foreach ($File in @('runtime/tesseract54.dll','runtime/tessdata/eng.traineddata',
                     'runtime/tessdata/chi_sim.traineddata','notices')) {
     if (-not (Test-Path -LiteralPath (Join-Path $RuntimeSource $File))) {
@@ -25,7 +31,8 @@ $Build = Join-Path $Output 'build'
 New-Item -ItemType Directory -Path $Build | Out-Null
 & $Python -B -m PyInstaller --log-level WARN --onedir --windowed --name CrowOverlay `
     --icon $Icon --version-file (Join-Path $PSScriptRoot "version.txt") --add-data "$Icon;packaging" --paths $Project `
-    --hidden-import tests.smoke --hidden-import concurrent.futures.thread `
+    --add-data "$Companions;packaging/companions" `
+    --hidden-import tests.smoke --hidden-import concurrent.futures.thread --hidden-import PIL.WebPImagePlugin `
     --distpath (Join-Path $Output 'dist') --workpath $Build --specpath $Build `
     (Join-Path $Project 'crow_overlay.pyw')
 if ($LASTEXITCODE) { throw 'PyInstaller failed' }

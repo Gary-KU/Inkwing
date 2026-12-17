@@ -14,6 +14,8 @@ work_area = win32.work_area
 class Menu:
     """Coordinate one popup, its submenus, and cached hover states."""
 
+    include_in_capture = False
+
     def __init__(self, root: tk.Misc) -> None:
         self.root = root
         self.win = None
@@ -92,7 +94,7 @@ class Menu:
         win.update_idletasks()
         hwnd = win32.get_hwnd(win)
         win32.place(hwnd, x, y, width, height)
-        win32.set_capture(hwnd)
+        win32.set_capture(hwnd, include=self.include_in_capture)
 
     def highlight(self, index: int) -> None:
         """Reuse the rendered page for each visited highlight position."""

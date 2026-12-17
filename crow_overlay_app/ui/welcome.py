@@ -12,6 +12,7 @@ from crow_overlay_app.config import greetings, language, settings
 from crow_overlay_app.paths import ICON
 from crow_overlay_app.platform import startup, win32
 from crow_overlay_app.ui import welcome_art as art
+from crow_overlay_app.ui.companion_picker import CompanionPicker
 from crow_overlay_app.ui.controls import Button, retint, surface
 from crow_overlay_app.ui.drawing import AA
 from crow_overlay_app.ui.forms import InsetForm
@@ -31,7 +32,8 @@ from crow_overlay_app.updates import jobs
 
 _EVENT = r"Local\InkwingWelcome"
 _SKIP = {"--verify", "--test", "--offline", "--capture", "--startup"}
-_STEPS = ("language", "appearance", "refresh", "startup")
+_STEPS = ("language", "appearance", "companion", "refresh", "startup")
+_OPTIONS_START = _STEPS.index("refresh")
 
 
 def _palette(name):
@@ -45,12 +47,13 @@ class Choices:
     daily: bool
     logon: bool
     appearance: str = THEMES[0]
+    companion: str = settings.COMPANIONS[0]
 
     @classmethod
     def load(cls):
         return cls(
             language.preference(), settings.read_flag(settings.AUTO_UPDATES), startup.enabled(),
-            theme_name(),
+            theme_name(), settings.read_choice(settings.COMPANION, settings.COMPANIONS),
         )
 
     def save(self, original: "Choices", first: bool) -> None:
@@ -70,6 +73,7 @@ class Choices:
             self.daily if self.daily != original.daily else None,
             apply_startup,
             appearance=self.appearance if self.appearance != original.appearance else None,
+            companion=self.companion if self.companion != original.companion else None,
         )
 
 
@@ -238,7 +242,11 @@ class Welcome(InsetForm):
             self.pages[1], self.scale, self.width - 2 * self.margin, self.panel_h, self.preview
         )
         self.picker.refresh(t, self.locale)
-        for page, name in zip(self.pages[2:], ("daily", "logon")):
+        self.companions = CompanionPicker(
+            self.pages[_STEPS.index("companion")], self.scale, self.width - 2 * self.margin,
+            self.panel_h, self._companion,
+        )
+        for page, name in zip(self.pages[_OPTIONS_START:], ("daily", "logon"), strict=True):
             self._option(page, name)
 
     def _languages(self):
@@ -350,7 +358,8 @@ class Welcome(InsetForm):
     def _footer(self):
         t = self.theme
         self.indicator = tk.Canvas(
-            self.win, bg=t.bg, width=self.px(60), height=self.px(10), bd=0, highlightthickness=0
+            self.win, bg=t.bg, width=self.px(art.indicator_width(len(_STEPS))),
+            height=self.px(10), bd=0, highlightthickness=0,
         )
         self.indicator.pack(pady=self.px(13 if self.compact else 20))
         self.dot = self.indicator.create_image(0, 0, anchor="nw")
@@ -393,6 +402,9 @@ class Welcome(InsetForm):
 
         self.motion.play(name, 0.145, slide)
 
+    def _companion(self, name):
+        self.choice = replace(self.choice, companion=name)
+
     def preview(self, name):
         """Recolor the draft in place. Other windows only see a successful save."""
         if name == self.choice.appearance or name not in THEMES:
@@ -428,10 +440,14 @@ class Welcome(InsetForm):
         welcome = (
             self.region if self.choice.locale == "system" else greetings.greeting(self.locale)
         )
-        title = (welcome, text("选择外观"), text("自动检查更新"), text("开机自启动"))[self.step]
+        title = (
+            welcome, text("选择外观"), text("选择桌面伙伴"), text("自动检查更新"),
+            text("开机自启动"),
+        )[self.step]
         subtitle = (
             text("欢迎使用墨翎，请选择界面语言。"),
             text("选一种喜欢的配色，随时可以更改。"),
+            text("单击悬浮球打开快捷菜单，双击和它互动。"),
             text("下载和安装始终由你决定。"),
             text("登录后即可使用翻译快捷键。"),
         )[self.step]
@@ -443,8 +459,11 @@ class Welcome(InsetForm):
                 self._style_choice(code)
         elif self.step == 1:
             self.picker.refresh(self.theme, self.locale)
+        elif _STEPS[self.step] == "companion":
+            self.companions.refresh(self.theme, self.locale, self.choice.companion)
         # Populate the initial forms once. Language previews only touch visible rows.
-        rows = range(2) if not self.started else ((self.step - 2,) if self.step >= 2 else ())
+        option = self.step - _OPTIONS_START
+        rows = range(2) if not self.started else ((option,) if option >= 0 else ())
         for index in rows:
             if self.form_locales[index] == self.locale:
                 continue
@@ -515,7 +534,7 @@ class Welcome(InsetForm):
     def _dots(self, position):
         self.progress = position
         self.dots = ImageTk.PhotoImage(
-            art.indicator(self.theme, self.scale, position), master=self.indicator
+            art.indicator(self.theme, self.scale, position, len(_STEPS)), master=self.indicator
         )
         self.indicator.itemconfigure(self.dot, image=self.dots)
 
@@ -581,6 +600,8 @@ class Welcome(InsetForm):
         self.accepted = True
         if self.changed and self.original.daily != self.choice.daily:
             self.changed(self.choice.daily)
+        if not self.initial and self.original.companion != self.choice.companion:
+            self.win.master.event_generate("<<InkwingCompanionChanged>>", when="tail")
         self.close()
 
     def close(self, event=None):
