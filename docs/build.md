@@ -4,9 +4,9 @@
 
 ## 从源码运行 · Run from source
 
-Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0)。
+Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.1)。
 
-Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0) already includes the runtime.
+Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.1) already includes the runtime.
 
 1. `Setup.cmd` 通过网络安装或复用 OCR 依赖，在 `%LOCALAPPDATA%\Programs\Crow Translate` 准备环境并启动翻译程序。该路径为兼容早期版本保留。调试本地代码前，请先退出已经运行的版本以释放快捷键。
 2. 在源码树里启动时，可直接使用上一步生成的 Python 环境。也可使用包含 [requirements.txt](../requirements.txt) 依赖的独立 Python 3.12 环境。源码模式会在项目根目录或上述兼容目录的 `bin` 中查找 OCR 运行库。
@@ -78,6 +78,20 @@ ISCC "/DOfflineDir=$PWD\staged" "/DOutputDir=$PWD\release" "/DChineseFile=$Chine
 [准备脚本](../packaging/stage_offline.py)要求与打包模型进程相同的 Python 和 PyInstaller 环境，以及与主程序运行库版本配套的许可文件。它排除本地安装记录，生成第三方声明和文件校验清单。发布前应对安装包内的程序与离线组件做双向推理验证。
 
 The staging step needs the same Python and PyInstaller environment as the worker build, plus matching main-app notices. It omits local installation records and generates third-party notices and checksums. Verify both directions with the packaged app and offline worker before releasing.
+
+## 发布更新 · Publish an update
+
+在主应用的 `__version__`、`packaging/version.txt` 与 `packaging/installer.iss` 中同步版本号。完成主安装包构建后，在发布目录放入本次发布说明 `notes.md`，生成备用更新清单。
+
+Keep the application version, Windows version resource and main installer version in sync. Save the release notes as UTF-8 text and generate the fallback manifest from the final installer.
+
+```powershell
+py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.1-x64.exe .\release\notes.md
+```
+
+将主安装包、`SHA256SUMS.txt` 和 `Inkwing-update.json` 附加到同一正式版。仅在 GitHub API 限流、连接失败或超时时使用该清单。发布后测试从上一版本检查并下载，核对摘要，无需执行安装程序。
+
+Upload the main installer, checksums and `Inkwing-update.json` together as assets of the matching stable tag. The updater tries the manifest only if the GitHub API times out, rate limits the client or cannot be reached. Verify discovery and download from the preceding version without launching setup.
 
 ## 第三方组件 · Credits
 

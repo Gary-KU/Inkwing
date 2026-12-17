@@ -10,7 +10,7 @@
 
 Windows 11 x64　·　中英双语界面　·　可选本机翻译
 
-[**下载 v1.3.0**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Setup-1.3.0-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/SHA256SUMS.txt)
+[**下载 v1.3.1**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.1/Inkwing-Setup-1.3.1-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.1/SHA256SUMS.txt)
 
 [**48 秒中英双语版**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4)　·　[25 秒纯英文版](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4)
 
@@ -42,7 +42,15 @@ Windows 11 x64　·　中英双语界面　·　可选本机翻译
 
 如果英文版 Windows 上的中文显示为方框，请在系统的「可选功能」里添加简体中文补充字体，然后重启墨翎。
 
-**从旧版升级**　沿用原有安装位置、快捷键、主题、引擎偏好及凭据。仓库已迁至 [Gary-KU/Inkwing](https://github.com/Gary-KU/Inkwing)。可执行文件仍为 `CrowOverlay.exe`，旧启动脚本可以继续使用。[查看更新日志](CHANGELOG.md)
+**从 v1.3.0 或更早版本升级**　先手动安装一次 v1.3.1，以后就能在应用内检查更新。沿用原有安装位置、快捷键、主题、引擎偏好及凭据。v1.3.0 中英离线包仍可使用。仓库已迁至 [Gary-KU/Inkwing](https://github.com/Gary-KU/Inkwing)。可执行文件仍为 `CrowOverlay.exe`，旧启动脚本可以继续使用。[查看更新日志](CHANGELOG.md)
+
+## 更新与反馈
+
+打开翻译浮条的「···」或代码解读的「外观」菜单，选择「更新与反馈」。
+
+- **检查更新…**　默认每天向 GitHub 查询一次最新正式版。可关闭「每天自动检查」，随时手动查询。选择「仅本机翻译」「仅识别文字」或「自定义翻译器」时暂停自动检查。查询不上传截图、待译文字、代码或凭据。
+- **下载与安装**　墨翎只在你点击下载后获取安装包，并核对文件大小和 GitHub 公布的 SHA-256。保存需要的内容并关闭另一个墨翎窗口后，再确认退出当前窗口并打开安装程序。安装前可以取消。
+- **使用反馈…**　在墨翎里写好反馈，默认打开邮件草稿，由你确认发送。也可选择 GitHub 公开反馈。点「在 GitHub 预览」时，内容会出现在浏览器地址中并发给 GitHub，提交后公开。请先去掉敏感信息。墨翎不会自动附加截图或日志。
 
 ## 看原文，还是看译文
 
@@ -141,6 +149,8 @@ Windows 11 x64　·　中英双语界面　·　可选本机翻译
 | [ocr](crow_overlay_app/ocr) | 管理 Tesseract，识别普通文字的行框和代码缩进 |
 | [translate](crow_overlay_app/translate) | `engine.py` 选择线路，`transport.py` 调度请求，`custom.py` 适配接口，`deployment.py` 管理 Ollama 下载，`saved.py` 管理配置，`offline.py` 连接独立模型进程 |
 | [code_reader](crow_overlay_app/code_reader) | 解读控制器、服务配置、原位授权、本地规则、流式处理和注释行映射 |
+| [updates](crow_overlay_app/updates) | 查询正式版、下载安装包并校验文件大小和 SHA-256 |
+| [updates](crow_overlay_app/updates) | 正式版查询、每日检查、可取消下载与安装包校验 |
 | [ui](crow_overlay_app/ui) | `actions.py` 菜单，`forms.py` 共享表单，`reader_settings.py` 与 `translator.py` 设置窗口，`geometry.py` 面板定位，`tool_layout.py` 浮条布局，`immersive.py` 淡入淡出与自动隐藏，`hud.py` 原位提示浮条 |
 | [tests](tests) · [packaging](packaging) | 单元测试、离线窗口验证、基准脚本与主程序和可选组件的构建脚本 |
 

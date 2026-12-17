@@ -9,6 +9,11 @@ from crow_overlay_app.platform.win32 import Rect
 Line = tuple[Rect, str]
 
 
+def _time_fields(text: str) -> bool:
+    """Keep bar-separated schedule and log fields out of adjacent prose."""
+    return ("|" in text or "·" in text) and re.search(r"\b\d{1,2}:\d{2}\b", text) is not None
+
+
 def bounds(lines: Sequence[Line]) -> Rect:
     return (
         min(box[0] for box, _ in lines),
@@ -35,6 +40,8 @@ def _continues(previous: Line, current: Line, line_height: float) -> bool:
     ):
         return False
     if re.match(r"^(?:[-•●▪*]\s|\d+[.)]\s|\[|//|#|(?:INFO|WARN|ERROR|DEBUG)\b)", following):
+        return False
+    if _time_fields(following) or _time_fields(text):
         return False
     if re.search(r"(?:[{};]|https?://|[\\/][\w.-]+/|^\s*\[)", text):
         return False

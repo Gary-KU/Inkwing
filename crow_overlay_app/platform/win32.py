@@ -161,6 +161,36 @@ def signalled(handle: int) -> bool:
     return _wait(handle, 0) == WAIT_OBJECT_0
 
 
+def event_exists(name: str) -> bool:
+    """Observe a peer without waking it or consuming its pending signal."""
+    handle = _open_event(0x00100000, False, name)  # SYNCHRONIZE
+    if not handle:
+        return False
+    close_handle(handle)
+    return True
+
+
+def lock_installer(path: str):
+    """Keep an installer readable but not writable or replaceable during handoff."""
+    import msvcrt
+    import os
+
+    create = kernel_api(
+        "CreateFileW", wt.HANDLE, wt.LPCWSTR, wt.DWORD, wt.DWORD, ct.c_void_p,
+        wt.DWORD, wt.DWORD, wt.HANDLE,
+    )
+    # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT
+    handle = create(path, 0x80000000, 1, None, 3, 0x00200000, None)
+    if handle == wt.HANDLE(-1).value:
+        raise ct.WinError(ct.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        close_handle(handle)
+        raise
+    return os.fdopen(fd, "rb")
+
+
 def notify(name: str) -> bool:
     event = _open_event(EVENT_MODIFY_STATE, False, name)
     if not event:

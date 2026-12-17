@@ -17,6 +17,7 @@ from crow_overlay_app.translate.interface_terms import (
     translate_labels,
 )
 from crow_overlay_app.translate.offline import OfflineClient, language_pair
+from crow_overlay_app.translate.quality import translate_english
 from crow_overlay_app.translate.transport import (
     LIMITS,
     QUOTA,
@@ -323,7 +324,12 @@ class Translator:
                     raise Unavailable("本机仅支持中英互译")
                 if pair == "en_zh" and (greeting := offline_greeting(text)):
                     return greeting, "本地词条"
-                value = self._offline.translate(text, pair, active)
+                if pair == "en_zh":
+                    value = translate_english(
+                        text, lambda payload: self._offline.translate(payload, pair, active)
+                    )
+                else:
+                    value = self._offline.translate(text, pair, active)
             except Unavailable:
                 if engine == OFFLINE_PACK:
                     raise

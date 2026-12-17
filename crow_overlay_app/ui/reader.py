@@ -36,6 +36,7 @@ from crow_overlay_app.ui.theme import (
     tk_font,
     tokens,
 )
+from crow_overlay_app.ui.updater import Updates, support_row
 
 VIEWS = (ui("源代码"), ui("中文注释"))
 KEY_CHECK_SECONDS = 0.3
@@ -69,6 +70,14 @@ class CodeReaderWindow:
         self.root = root
         self.settings = None
         self.theme_menu = Menu(root)
+        self.updates = Updates(
+            root,
+            self.close,
+            reader=True,
+            busy=lambda: (
+                self.controller.job or self.controller.selection or self.theme_menu.visible()
+            ),
+        )
         self.inline = Inline(root)
         self.hud = InlineHUD(self)
         self.controller = CodeReaderController(self, event, capture_event)
@@ -154,6 +163,7 @@ class CodeReaderWindow:
             (
                 dict(kind="separator"),
                 language_row(self.root),
+                support_row(self.root),
                 dict(kind="separator"),
                 sound_row(self.root),
             )
@@ -598,6 +608,7 @@ class CodeReaderWindow:
         return "break"
 
     def close(self) -> None:
+        self.updates.close()
         self.theme_watch.close()
         self.theme_menu.close()
         self.editor.dispose()
@@ -629,7 +640,8 @@ def main() -> None:
     if capture:
         root.withdraw()
         win32.signal(request)
-    CodeReaderWindow(root, event, request)
+    reader = CodeReaderWindow(root, event, request)
+    reader.updates.start()
     root.mainloop()
     for handle in (event, request):
         if handle:

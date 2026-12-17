@@ -22,7 +22,7 @@
 
 ## Get started
 
-1. Run the [Inkwing v1.3.0 installer][setup]. It includes Python and everything needed to recognize English and Chinese text on screen.
+1. Run the [Inkwing v1.3.1 installer][setup]. It includes Python and everything needed to recognize English and Chinese text on screen.
 2. For offline English ↔ Chinese translation, install the [optional language pack][pack] while Inkwing is closed.
 3. Open **Inkwing - Translate** from the Start menu. To keep text on your PC, choose **··· → Translation engine → Offline only** before you select anything. Installing the pack alone doesn’t disable online translation.
 
@@ -37,13 +37,21 @@ You should see “Keep this window open during the update.” Choose **Dual** to
 <details>
 <summary>Upgrading, checking your download, or changing the interface language</summary>
 
-- **Upgrading** — Save temporary results and quit Translate and Code Reader before running either installer. Inkwing keeps your preferences, credentials, install path and the original `CrowOverlay.exe` filename.
-- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.0-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
+- **Upgrading from v1.3.0 or earlier** — Save temporary results, quit Translate and Code Reader, then run the [installer][setup] once to get in-app update checks. Inkwing keeps your preferences, credentials, install path and the original `CrowOverlay.exe` filename. The v1.3.0 language pack still works.
+- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.1-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
 - **Installation** — Inkwing installs for your Windows account. It leaves the desktop unchanged and doesn’t start automatically at sign-in. You can uninstall the app and the language pack separately in **Installed apps**.
 - **Language** — Inkwing defaults to Simplified Chinese on Chinese-language Windows installations and English elsewhere. Choose **Language / 界面语言** in the translation toolbar’s **···** menu or Code Reader’s **Appearance** menu. Restart each app to apply your choice. Code explanations follow the interface language. Translation direction is a separate setting.
 - **Missing characters** — If Chinese text appears as boxes, add **Chinese (Simplified) Supplemental Fonts** in Windows Optional features and restart Inkwing.
 
 </details>
+
+## Updates and feedback
+
+Choose **Updates & feedback** from **···** in Translate or **Appearance** in Code Reader.
+
+- **Check for updates…** lets you check GitHub for the latest stable release at any time. Automatic checks run daily by default. Turn off **Check daily** to stop them. Inkwing skips them when you choose **Offline only**, **OCR only** or **Custom service**. Checks send no screenshots, selected text, code or credentials.
+- **You control installation.** Inkwing only downloads the installer when you ask and verifies its size and SHA-256 against GitHub’s release data. Save your work and close the other Inkwing window before confirming that you want to exit and open the installer. You can cancel before installation.
+- **Send feedback…** opens an editor. Review the draft in your mail app and send it yourself. For a public report, choose GitHub. **Preview on GitHub** sends the text to GitHub in the browser URL. The issue becomes public when you submit it. Remove sensitive details first. Inkwing attaches no screenshots or logs.
 
 ## Translation views
 
@@ -149,6 +157,8 @@ Inkwing is a Python 3.12 desktop app built with Tk, Pillow and Windows 11 APIs. 
 | [ocr](crow_overlay_app/ocr) | Tesseract lifecycle, text line bounds and code indentation |
 | [translate](crow_overlay_app/translate) | Routing in `engine.py`, scheduling in `transport.py`, adapters in `custom.py`, Ollama downloads in `deployment.py`, opt-in profiles in `saved.py`, worker process access in `offline.py` |
 | [code_reader](crow_overlay_app/code_reader) | Reader controller, provider profiles, inline consent, local hints, streaming and line mapping |
+| [updates](crow_overlay_app/updates) | Stable release checks and installer downloads with size and SHA-256 verification |
+| [updates](crow_overlay_app/updates) | Stable release checks, daily schedule, cancellable downloads and installer verification |
 | [ui](crow_overlay_app/ui) | Menus in `actions.py`, shared `forms.py`, settings in `reader_settings.py` and `translator.py`, panel geometry in `geometry.py`, toolbar rectangles in `tool_layout.py`, fading in `immersive.py`, inline toolbar in `hud.py` |
 | [tests](tests) · [packaging](packaging) | Unit tests, window checks, benchmarks, and builds for the main app and offline pack |
 
@@ -168,9 +178,9 @@ Inkwing’s own code is open source under the [MIT License](LICENSE). You can us
 
 Third-party components and models retain their own licenses. See the [build and attribution notes](docs/build.md) and the notices bundled with the app and offline pack.
 
-[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Setup-1.3.0-x64.exe
+[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.1/Inkwing-Setup-1.3.1-x64.exe
 [pack]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe
 [demo]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4
 [bilingual]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4
-[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/SHA256SUMS.txt
-[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0
+[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.1/SHA256SUMS.txt
+[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.1

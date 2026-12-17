@@ -1,6 +1,7 @@
 """Screenshot OCR with adaptive sizing and a low-confidence retry."""
 
 import re
+from itertools import pairwise
 from typing import NamedTuple
 
 from PIL import Image, ImageOps
@@ -15,6 +16,12 @@ _MIN_WORD_SCORE = 22
 _RETRY_SCORE = 74
 _DENSE_SCORE = 90
 _DENSE_SCALE = 2.4
+# A capital I and a lowercase l can have identical pixels. Only disambiguate
+# well-defined technology compounds, leaving names, chemical symbols and IDs alone.
+_AI_COMPOUND = re.compile(
+    r"(?<![\w./-])Al(?=[-‐‑](?i:assisted|augmented|driven|enabled|enhanced|first|"
+    r"generated|native|powered|ready)\b)"
+)
 _Box = tuple[int, int, int, int]
 _Line = tuple[_Box, str]
 
@@ -31,7 +38,7 @@ def _dense_column(ink: Image.Image, bands: list[tuple[int, int]]) -> list[_Print
     heights = [end - start for start, end in bands]
     if min(heights) < 8 or max(heights) - min(heights) > 3:
         return []
-    pitches = [b[0] - a[0] for a, b in zip(bands, bands[1:])]
+    pitches = [b[0] - a[0] for a, b in pairwise(bands)]
     if max(pitches) - min(pitches) > 3 or max(pitches) > 2.2 * max(heights):
         return []
 
@@ -65,8 +72,61 @@ def _complete(lines: list[_Line], expected: list[_PrintedLine]) -> bool:
     return True
 
 
-def _settings(gray: Image.Image) -> tuple[float, Segmentation, list[_PrintedLine]]:
-    """Distinguish a short single line from several small lines in one crop."""
+def _mask_decoration(
+    source: Image.Image, gray: Image.Image, ink: Image.Image, top: int, bottom: int
+) -> None:
+    """Mask only the OCR copy. Keep the original pixels and all line coordinates."""
+    height = bottom - top
+    if height > 96:
+        return
+    band = ink.crop((0, top, ink.width, bottom))
+    columns = bytes(band.getprojection()[0])
+    left = columns.index(1)
+    right = columns.find(0, left)
+    if right == -1:
+        right = ink.width
+    following = columns.find(1, right)
+    if following == -1:
+        # A clipped button or rule at the edge can produce a spurious last word.
+        if (
+            (top == 0 or bottom == gray.height)
+            and right - left > 8 * height
+            and band.histogram()[255] >= 0.9 * (right - left) * height
+        ):
+            gray.paste(255, (0, top, gray.width, bottom))
+        return
+    if (
+        height < 9
+        or not 0.75 * height <= right - left <= 1.25 * height
+        or following - right < 0.25 * height
+        or columns.rindex(1) - following < 3 * height
+    ):
+        return
+    # Require an isolated square with both saturated and neutral detail.
+    # Tile averages suppress the coloured subpixel fringes of ClearType text.
+    icon = source.crop((left, top, right, bottom)).convert("RGB")
+    mean = icon.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+    if max(mean) - min(mean) < 18:
+        return
+    tiles = [rgb for _, rgb in icon.resize((3, 3), Image.Resampling.BOX).getcolors()]
+    if any(max(c) - min(c) >= 65 for c in tiles) and any(
+        max(c) < 190 and max(c) - min(c) < 40 for c in tiles
+    ):
+        gray.paste(
+            255,
+            (
+                max(0, left - 2),
+                max(0, top - 1),
+                min(following - 1, right + 2),
+                min(gray.height, bottom + 1),
+            ),
+        )
+
+
+def _prepare_layout(
+    gray: Image.Image, source: Image.Image
+) -> tuple[float, Segmentation, list[_PrintedLine]]:
+    """Choose scale from the original bands before suppressing isolated decoration."""
     width, height = gray.size
     ink = gray.point(lambda value: 255 if value < 155 else 0)
     rows = ink.getprojection()[1]
@@ -88,7 +148,11 @@ def _settings(gray: Image.Image) -> tuple[float, Segmentation, list[_PrintedLine
         mode = Segmentation.AUTO
     else:
         mode = Segmentation.BLOCK
-    return scale, mode, _dense_column(ink, bands) if scale >= 3.0 else []
+    dense = _dense_column(ink, bands) if scale >= 3.0 else []
+    if not dense and source.mode in ("RGB", "RGBA"):
+        for top, bottom in bands:
+            _mask_decoration(source, gray, ink, top, bottom)
+    return scale, mode, dense
 
 
 def _attempt(gray: Image.Image, scale: float, mode: Segmentation) -> tuple[list[_Line], float]:
@@ -116,7 +180,7 @@ def _attempt(gray: Image.Image, scale: float, mode: Segmentation) -> tuple[list[
             max(w.y + w.height for w in row),
         )
         rect = tuple(round((edge - PADDING) / scale) for edge in bounds)
-        result.append((rect, text))
+        result.append((rect, _AI_COMPOUND.sub("AI", text)))
     return result, sum(scores) / len(scores) if result else 0.0
 
 
@@ -128,7 +192,7 @@ def read(im: Image.Image) -> list[_Line]:
     if gray.resize((1, 1)).getpixel((0, 0)) < 128:
         gray = ImageOps.invert(gray)
     gray = ImageOps.autocontrast(gray)
-    scale, mode, expected = _settings(gray)
+    scale, mode, expected = _prepare_layout(gray, im)
     if expected:
         fast, score = _attempt(gray, _DENSE_SCALE, mode)
         if score >= _DENSE_SCORE and _complete(fast, expected):

@@ -17,6 +17,7 @@ from crow_overlay_app.translate.workers import OPTIONS
 from crow_overlay_app.ui import projection as pr
 from crow_overlay_app.ui.preferences import language_row, sound_row
 from crow_overlay_app.ui.theme import THEMES
+from crow_overlay_app.ui.updater import support_row
 
 
 class OverlayActions:
@@ -350,6 +351,7 @@ class OverlayActions:
                 ),
                 sound_row(self.bar),
                 language_row(self.bar),
+                support_row(self.root),
                 dict(kind="separator"),
                 dict(
                     label="复制译文",

@@ -32,6 +32,7 @@ from crow_overlay_app.ui.menu import Menu
 from crow_overlay_app.ui.selection import SelectionController
 from crow_overlay_app.ui.theme import px, theme_name, tokens
 from crow_overlay_app.ui.toolbar import ToolbarController
+from crow_overlay_app.ui.updater import Updates
 from crow_overlay_app.ui.windows import OverlayWindows
 
 IDLE_KEY_MS = 32
@@ -90,6 +91,9 @@ class OverlayController(
         self.tokens = tokens(theme_name())
         self.theme_watch = None
         self.menu = Menu(self.root)
+        self.updates = Updates(
+            root, root.quit, busy=lambda: self.session.phase != "idle" or self.menu.visible()
+        )
         self.build_windows()
         self.build_card()
         self.bar.bind("<Map>", self.toolbar_mapped, add="+")
@@ -164,11 +168,13 @@ class OverlayController(
                 self.check_event(signal)
                 self.home()
                 self.root.after(6500, self.hide_home)
+                self.updates.start()
             self.workers.start()
             self.poll_keys()
             self.root.mainloop()
             return 0
         finally:
+            self.updates.close()
             if self.theme_watch:
                 self.theme_watch.close()
             self.scroll_lock.close()

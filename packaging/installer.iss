@@ -1,6 +1,6 @@
 ﻿; Unicode Inno Setup 6. Supply /DDistDir=... /DOutputDir=... [/DChineseFile=...].
 #define AppTitle "Inkwing · 墨翎"
-#define AppVersion "1.3.0"
+#define AppVersion "1.3.1"
 #define AppExe "CrowOverlay.exe"
 
 #ifdef ChineseFile

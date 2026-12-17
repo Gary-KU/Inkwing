@@ -17,6 +17,9 @@ LOCK_SCROLL = "LockTranslationScroll"
 IMMERSIVE = "ImmersiveReplace"
 CODE_HOTKEY = "CodeHotkey"
 READY_SOUND = "ReadySound"
+AUTO_UPDATES = "CheckForUpdates"
+LAST_UPDATE = "LastUpdateCheck"
+AVAILABLE_UPDATE = "AvailableUpdate"
 EARLY_MOZHI = "EarlyMozhi"
 OFFLINE_FIRST = "OfflineTranslationFirst"
 CODE_PROFILE = "CodeProfile"
@@ -44,7 +47,7 @@ def _write(name: str, kind: int, value: str | int) -> None:
 def read_flag(name: str) -> bool:
     """Preserve the original defaults and per-setting DWORD checks."""
     item = _read(name)
-    if name in (LOCK_SCROLL, IMMERSIVE):
+    if name in (LOCK_SCROLL, IMMERSIVE, AUTO_UPDATES):
         return item is None or item[1] != winreg.REG_DWORD or item[0] != 0
     if name == INCLUDE_CAPTURE:
         return item is not None and item[0] == 1
@@ -60,6 +63,7 @@ def write_flag(name: str, enabled: bool) -> None:
         INCLUDE_CAPTURE,
         CODE_HOTKEY,
         READY_SOUND,
+        AUTO_UPDATES,
         EARLY_MOZHI,
         OFFLINE_FIRST,
     ):

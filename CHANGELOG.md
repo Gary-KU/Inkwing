@@ -1,5 +1,15 @@
 # 更新日志
 
+## v1.3.1 · 更准确的离线英译中、应用内更新与反馈
+
+[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.1) · [对比 v1.3.0](https://github.com/Gary-KU/Inkwing/compare/v1.3.0...v1.3.1)
+
+- **从旧版升级**　先手动安装一次 v1.3.1。沿用原有设置和 v1.3.0 中英离线包。
+- **识别和翻译**　减少彩色图标、截断按钮对小字识别的干扰。分开处理时间栏与正文。离线英译中保护活动日期、星期、时间、部分机构名和缩写，结合上下文区分创业与软件启动等术语。
+- **检查更新**　翻译浮条「···」和代码解读「外观」菜单里都有「更新与反馈」，可手动检查。默认每天向 GitHub 查询一次正式版，可关闭。选用仅本机翻译、仅识别文字或自定义翻译器时不自动检查。查询不含截图、译文、代码或凭据。
+- **确认后安装**　用户选择下载后，墨翎会核对安装包大小和 GitHub 公布的 SHA-256。安装包未签名。请先保存工作、关闭另一个墨翎窗口，再确认退出并打开安装程序。安装前可取消。
+- **使用反馈**　默认在邮件应用里确认发送。也可预览 GitHub 议题，预览时文字会随浏览器地址发给 GitHub，提交后公开。墨翎不会自动附加截图或日志。
+
 ## v1.3.0 · 墨翎 Inkwing 与中英文界面
 
 [下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0) · [25 秒英文宣传片](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4) · [48 秒中英双语宣传片](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4) · [English guide](README.md) · [对比 v1.2.0](https://github.com/Gary-KU/Inkwing/compare/v1.2.0...v1.3.0)
