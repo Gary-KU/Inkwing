@@ -307,6 +307,7 @@ class Segmented(tk.Label):
         *,
         width: int = 320,
         height: int = 32,
+        literal: bool = False,
     ) -> None:
         super().__init__(
             parent,
@@ -321,6 +322,7 @@ class Segmented(tk.Label):
         self.scale = dpi_scale(parent)
         self.width, self.height = px(width, self.scale), px(height, self.scale)
         self.command, self.theme = command, _theme(theme)
+        self.literal = literal
         self.focused = self.disabled = False
         self.hover = -1
         self.set_values(values, selected)
@@ -417,7 +419,8 @@ class Segmented(tk.Label):
             scale=unit,
         )
         for index, (label, box) in enumerate(zip(self.values, self.boxes)):
-            label = ui("关闭推理") if label == "关闭" and english() else ui(label)
+            if not self.literal:
+                label = ui("关闭推理") if label == "关闭" and english() else ui(label)
             left, top, right, bottom = box
             active = index == self.index
             ink = (

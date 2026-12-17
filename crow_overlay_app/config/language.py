@@ -34,7 +34,12 @@ def english() -> bool:
 
 def ui(label: str, *values: object) -> str:
     """Translate a known UI key, then interpolate. Never translate arbitrary input."""
-    pattern = MESSAGES.get(label, label) if english() else label
+    return localized(english(), label, *values)
+
+
+def localized(in_english: bool, label: str, *values: object) -> str:
+    """Preview a language without mutating an already running window's locale."""
+    pattern = MESSAGES.get(label, label) if in_english else label
     return pattern.format(*values) if values else pattern
 
 

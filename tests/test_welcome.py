@@ -1,0 +1,180 @@
+"""Exercise welcome and sign-in flows without registering a real startup task."""
+
+import gc
+import tkinter as tk
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from crow_overlay_app.config import language, settings
+from crow_overlay_app.platform import hotkeys, startup, win32
+from crow_overlay_app.ui import welcome
+from crow_overlay_app.updates import jobs
+
+
+class WelcomeTests(unittest.TestCase):
+    def setUp(self):
+        self.values = {}
+        registry = self.enterContext(patch.object(settings, "winreg"))
+        registry.REG_SZ = 1
+        registry.REG_DWORD = 4
+        registry.QueryInfoKey.side_effect = lambda key: (0, len(self.values), 0)
+
+        def query(key, name):
+            if name not in self.values:
+                raise FileNotFoundError(name)
+            return self.values[name]
+
+        registry.QueryValueEx.side_effect = query
+        registry.SetValueEx.side_effect = lambda key, name, zero, kind, val: self.values.update(
+            {name: (val, kind)}
+        )
+        registry.DeleteValue.side_effect = lambda key, name: self.values.pop(name)
+        self.enterContext(patch.object(startup, "enabled", return_value=False))
+        self.register = self.enterContext(patch.object(startup, "set_enabled"))
+        self.enterContext(patch.object(language, "system_language", return_value="zh"))
+        self.enterContext(patch.object(language, "_current", "en"))
+        self.enterContext(patch.object(win32, "work_area", return_value=(0, 0, 1920, 1040)))
+        self.enterContext(patch.object(win32, "animations_enabled", return_value=False))
+        self.enterContext(patch.object(win32, "foreground"))
+        self.enterContext(patch.object(tk.Tk, "deiconify"))
+        self.enterContext(patch.object(tk.Toplevel, "deiconify"))
+        self.enterContext(patch.object(tk.Tk, "focus_force"))
+        self.enterContext(patch.object(tk.Toplevel, "focus_force"))
+        self.enterContext(patch.object(jobs, "online", return_value=True))
+        self.alert = self.enterContext(patch.object(welcome, "messagebox"))
+
+    @classmethod
+    def tearDownClass(cls):
+        gc.collect()
+
+    def page(self, scale=1):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.root.tk.call("tk", "scaling", 96 * scale / 72)
+        self.page_obj = welcome.Welcome(self.root, initial=True)
+        self.addCleanup(self.close_page)
+        return self.page_obj
+
+    def close_page(self):
+        if self.root is tk._default_root:
+            self.root.destroy()
+
+    def test_new_profile_preview_and_cancel_dont_write(self):
+        page = self.page()
+        self.assertFalse(settings.has_preferences())
+        self.assertEqual(page.choice, welcome.Choices("system", True, False))
+        self.assertEqual(page.heading["text"], "欢迎使用墨翎")
+        page.lang._select(2)
+        self.assertEqual(page.heading["text"], "Welcome to Inkwing")
+        page.lang._select(1)
+        self.assertEqual(page.lang.values[0], "系统默认")
+        self.assertTrue(language.english())
+        page.switches["daily"].invoke()
+        page.switches["logon"].invoke()
+        page.close()
+        self.assertFalse(page.accepted)
+        self.assertEqual(self.values, {})
+        self.register.assert_not_called()
+
+    def test_get_started_saves_before_imports_and_never_needs_a_startup_write_by_default(self):
+        page = self.page()
+        page.accept()
+        self.assertTrue(page.accepted)
+        self.assertTrue(settings.has_preferences())
+        self.assertEqual(language.preference(), "system")
+        self.register.assert_not_called()
+        with patch.object(welcome.tk, "Tk", side_effect=AssertionError("repeated welcome")):
+            self.assertTrue(welcome.before_launch([]))
+            self.assertTrue(welcome.before_launch(["--code"]))
+
+    def test_opt_out_and_explicit_sign_in(self):
+        page = self.page()
+        page.lang._select(2)
+        page.switches["daily"].invoke()
+        page.switches["logon"].invoke()
+        page.action.invoke()
+        self.register.assert_called_once_with(True)
+        self.assertFalse(settings.read_flag(settings.AUTO_UPDATES))
+        language.initialize([])
+        self.assertTrue(language.english())
+        self.assertEqual(language.preference(), "en")
+
+    def test_sign_in_conflict_rolls_back_and_keeps_choices_editable(self):
+        page = self.page()
+        page.switches["daily"].invoke()
+        page.switches["logon"].invoke()
+        self.register.side_effect = FileExistsError()
+        page.accept()
+        self.alert.showwarning.assert_called_once()
+        self.assertFalse(page.accepted)
+        self.assertEqual(self.values, {})
+        page.switches["logon"].invoke()
+        page.accept()
+        self.assertTrue(page.accepted)
+        self.assertFalse(settings.read_flag(settings.AUTO_UPDATES))
+        self.register.assert_called_once_with(True)
+
+    def test_old_preferences_and_noninteractive_entrypoints_skip_welcome(self):
+        with patch.object(welcome.tk, "Tk", side_effect=AssertionError("wrong launch path")):
+            for flag in ("--verify", "--offline", "--test", "--capture", "--startup"):
+                self.assertTrue(welcome.before_launch([flag, "--welcome"]))
+            settings.write_text(settings.APPEARANCE, "暗夜磨砂")
+            self.assertTrue(welcome.before_launch([]))
+            self.assertTrue(welcome.before_launch([], reader=True))
+            self.assertNotIn(language.PREFERENCE, self.values)
+
+    def test_logon_never_wakes_an_existing_app(self):
+        with (
+            patch.object(win32, "create_event", return_value=(24, True)),
+            patch.object(win32, "signal") as signal,
+            patch.object(win32, "close_handle"),
+        ):
+            peer = hotkeys.StartupSignal(notify_existing=False)
+            self.assertFalse(peer.owner)
+            peer.close()
+            signal.assert_not_called()
+            hotkeys.StartupSignal().close()
+            signal.assert_called_once_with(24)
+
+    def test_second_first_launch_raises_existing_page(self):
+        with (
+            patch.object(win32, "enable_dpi_awareness"),
+            patch.object(win32, "create_event", return_value=(50, True)),
+            patch.object(win32, "signal") as notify,
+            patch.object(win32, "close_handle") as close,
+        ):
+            self.assertFalse(welcome.before_launch(["--code"]))
+            notify.assert_called_once_with(50)
+            close.assert_called_once_with(50)
+
+    def test_capacity_and_live_preview_on_high_dpi(self):
+        for scale in (1, 1.25, 1.5, 2):
+            with self.subTest(scale=scale):
+                page = self.page(scale)
+                for index in (1, 2, 0):
+                    page.lang._select(index)
+                    page.win.update_idletasks()
+                    self.assertLessEqual(page.win.winfo_reqheight() + round(36 * scale), 1040)
+                    self.assertLessEqual(page.win.winfo_reqwidth(), round(581 * scale))
+                    self.assertLess(page.captions[0].winfo_reqwidth(), round(360 * scale))
+                page.close()
+
+    def test_reopen_settings_is_single_instance_and_preserves_other_process_changes(self):
+        settings.write_text(language.PREFERENCE, "en")
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        root.updates = SimpleNamespace(reader=True)
+        callback = Mock()
+        welcome.open_settings(root, callback)
+        page = root.welcome
+        welcome.open_settings(root, callback)
+        self.assertIs(root.welcome, page)
+        settings.write_text(language.PREFERENCE, "zh")
+        page.switches["daily"].invoke()
+        page.accept()
+        self.assertIsNone(root.welcome)
+        self.assertEqual(language.preference(), "zh")
+        callback.assert_called_once_with(False)
+        self.register.assert_not_called()

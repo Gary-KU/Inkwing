@@ -14,12 +14,12 @@ SHOW_EVENT = r"Local\CrowOverlayAppShow"
 class StartupSignal:
     """A second launch asks the owner to show its translation toolbar."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, notify_existing: bool = True) -> None:
         self.handle, existing = win32.create_event(SHOW_EVENT)
         if not self.handle:
             raise ct.WinError(ct.get_last_error())
         self.owner = not existing
-        if existing:
+        if existing and notify_existing:
             win32.signal(self.handle)
 
     def requested(self) -> bool:

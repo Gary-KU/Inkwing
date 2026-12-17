@@ -1,6 +1,6 @@
 ﻿; Unicode Inno Setup 6. Supply /DDistDir=... /DOutputDir=... [/DChineseFile=...].
 #define AppTitle "Inkwing · 墨翎"
-#define AppVersion "1.3.1"
+#define AppVersion "1.3.2"
 #define AppExe "CrowOverlay.exe"
 
 #ifdef ChineseFile
@@ -78,7 +78,7 @@ Name: "{group}\{cm:Translate}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
 Name: "{group}\{cm:ReadCode}"; Filename: "{app}\{#AppExe}"; Parameters: "--code"; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function OpenEvent(Access: Cardinal; Inherit: Boolean; Name: String): THandle;
@@ -99,5 +99,19 @@ begin
       CloseHandle(Event);
       MsgBox(CustomMessage('Running'), mbInformation, MB_OK);
     end;
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Command: String;
+  RunKey: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
+    if RegQueryStringValue(HKCU, RunKey, 'Inkwing', Command) then
+      if Command = ExpandConstant('"{app}\{#AppExe}" --startup') then
+        RegDeleteValue(HKCU, RunKey, 'Inkwing');
   end;
 end;

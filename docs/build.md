@@ -4,9 +4,9 @@
 
 ## 从源码运行 · Run from source
 
-Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.1)。
+Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.2)。
 
-Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.1) already includes the runtime.
+Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.2) already includes the runtime.
 
 1. `Setup.cmd` 通过网络安装或复用 OCR 依赖，在 `%LOCALAPPDATA%\Programs\Crow Translate` 准备环境并启动翻译程序。该路径为兼容早期版本保留。调试本地代码前，请先退出已经运行的版本以释放快捷键。
 2. 在源码树里启动时，可直接使用上一步生成的 Python 环境。也可使用包含 [requirements.txt](../requirements.txt) 依赖的独立 Python 3.12 环境。源码模式会在项目根目录或上述兼容目录的 `bin` 中查找 OCR 运行库。
@@ -55,6 +55,10 @@ $Chinese = "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseSimplified.isl"
 ISCC "/DDistDir=$PWD\build-main\dist\CrowOverlay" "/DOutputDir=$PWD\release" "/DChineseFile=$Chinese" .\packaging\installer.iss
 ```
 
+**首次启动验证**　用没有墨翎偏好的测试账户安装，保留最后一步的启动勾选。在欢迎页确认每天检查更新默认开启、登录时启动默认关闭。直接关闭后重开，再保存选择并确认下次启动跳过欢迎页。用已有偏好的账户验证升级保留原设置。
+
+**First launch check** — Install under a test account with no Inkwing preferences and leave the launch option checked. Verify that daily checks are on and sign-in launch is off. Close without saving and reopen. Save your choices and confirm the next launch skips setup. Test upgrades separately with existing preferences.
+
 ## 中英离线包 · Offline EN ↔ ZH pack
 
 在单独的 Python 3.12 x64 打包环境里运行下列命令。把这三个输入放到 `models` 目录。构建时会验证归档、模型权重与运行库的校验值。
@@ -86,7 +90,7 @@ The staging step needs the same Python and PyInstaller environment as the worker
 Keep the application version, Windows version resource and main installer version in sync. Save the release notes as UTF-8 text and generate the fallback manifest from the final installer.
 
 ```powershell
-py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.1-x64.exe .\release\notes.md
+py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.2-x64.exe .\release\notes.md
 ```
 
 将主安装包、`SHA256SUMS.txt` 和 `Inkwing-update.json` 附加到同一正式版。仅在 GitHub API 限流、连接失败或超时时使用该清单。发布后测试从上一版本检查并下载，核对摘要，无需执行安装程序。

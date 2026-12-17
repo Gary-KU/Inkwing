@@ -151,7 +151,7 @@ class OverlayController(
     def card_gap(self) -> int:
         return px(self.tokens.size.card_gap, self.tool_scale)
 
-    def run(self, signal: StartupSignal | None = None) -> int:
+    def run(self, signal: StartupSignal | None = None, *, quiet: bool = False) -> int:
         """Own all Tk callbacks and release desktop resources even on startup failure."""
         try:
             self.apply_theme(self.tokens.name)
@@ -159,6 +159,8 @@ class OverlayController(
             if signal is not None:
                 self.hotkeys = HotkeyCoordinator(self.captures, self.keys)
                 if not self.hotkeys.start():
+                    if quiet:
+                        return 2
                     from tkinter import messagebox
 
                     messagebox.showerror(
@@ -166,8 +168,9 @@ class OverlayController(
                     )
                     return 2
                 self.check_event(signal)
-                self.home()
-                self.root.after(6500, self.hide_home)
+                if not quiet:
+                    self.home()
+                    self.root.after(6500, self.hide_home)
                 self.updates.start()
             self.workers.start()
             self.poll_keys()
@@ -435,7 +438,8 @@ class OverlayController(
 def main() -> int:
     """Launch one desktop translator per Windows session."""
     win32.enable_dpi_awareness()
-    signal = StartupSignal()
+    quiet = "--startup" in sys.argv
+    signal = StartupSignal(notify_existing=not quiet)
     try:
         if not signal.owner:
             return 0
@@ -449,6 +453,6 @@ def main() -> int:
             session=TranslationSession(tr.load_engine(), pr.preferred()),
             workers=workers,
         )
-        return app.run(signal)
+        return app.run(signal, quiet=quiet)
     finally:
         signal.close()

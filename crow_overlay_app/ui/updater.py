@@ -14,6 +14,7 @@ from crow_overlay_app.ui.controls import surface
 from crow_overlay_app.ui.feedback import open_feedback
 from crow_overlay_app.ui.forms import InsetForm
 from crow_overlay_app.ui.theme import dpi_scale, px, theme_name, tk_font, tokens
+from crow_overlay_app.ui.welcome import open_settings
 from crow_overlay_app.updates import jobs, release
 
 
@@ -36,6 +37,11 @@ def support_row(root: tk.Tk) -> dict:
                 "command": root.updates.toggle,
             },
             {"kind": "separator"},
+            {
+                "label": ui("欢迎与设置…"),
+                "icon": "settings",
+                "command": lambda: open_settings(root, root.updates.preferences_changed),
+            },
             {"label": ui("使用反馈…"), "command": lambda: open_feedback(root)},
         ]
 
@@ -87,6 +93,9 @@ class Updates:
         except OSError:
             messagebox.showwarning(ui("墨翎"), ui("无法保存更新设置。"), parent=self.root)
             return
+        self.preferences_changed(enabled)
+
+    def preferences_changed(self, enabled: bool) -> None:
         if not enabled:
             self.dismiss_notice()
             if self.automatic:

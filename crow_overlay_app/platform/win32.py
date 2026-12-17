@@ -201,6 +201,13 @@ def notify(name: str) -> bool:
         close_handle(event)
 
 
+def animations_enabled() -> bool:
+    """Respect Windows' accessibility preference for UI motion."""
+    get = user_api("SystemParametersInfoW", wt.BOOL, wt.UINT, wt.UINT, ct.c_void_p, wt.UINT)
+    active = wt.BOOL()
+    return bool(get(0x1042, 0, ct.byref(active), 0) and active.value)  # SPI_GETCLIENTAREAANIMATION
+
+
 def enable_dpi_awareness() -> None:
     _set_dpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
 

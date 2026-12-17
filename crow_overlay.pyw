@@ -5,7 +5,10 @@ import sys
 
 def launch() -> int | None:
     from crow_overlay_app.config.language import initialize
+    from crow_overlay_app.ui.welcome import before_launch
 
+    if not before_launch(sys.argv[1:]):
+        return 0
     initialize(sys.argv[1:])
     if "--code" in sys.argv:
         from crow_overlay_app.ui.reader import main

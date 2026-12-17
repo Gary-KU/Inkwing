@@ -7,6 +7,7 @@ here: API credentials live exclusively in platform.vault.
 
 import json
 import winreg
+from collections.abc import Callable
 
 REGISTRY_PATH = r"Software\CrowOverlay"
 APPEARANCE = "Appearance"
@@ -103,3 +104,40 @@ def read_object(name: str) -> dict:
 
 def write_object(name: str, fields: dict) -> None:
     write_text(name, json.dumps(fields))
+
+
+def has_preferences() -> bool:
+    """A pre-welcome installation can have preferences but no onboarding marker."""
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, REGISTRY_PATH, 0, winreg.KEY_QUERY_VALUE
+        ) as key:
+            return winreg.QueryInfoKey(key)[1] > 0
+    except OSError:
+        return False
+
+
+def save_welcome(language_key: str, choice: str | None, daily: bool | None, finish: Callable[[], None]) -> None:
+    """Write only edited preferences. Undo those writes if sign-in registration fails."""
+    changes = {}
+    if choice is not None:
+        changes[language_key] = (winreg.REG_SZ, choice)
+    if daily is not None:
+        changes[AUTO_UPDATES] = (winreg.REG_DWORD, int(daily))
+    before = {}
+    try:
+        for name, (kind, value) in changes.items():
+            old = _read(name)
+            _write(name, kind, value)
+            before[name] = old
+        finish()
+    except OSError:
+        for name, old in before.items():
+            if old is None:
+                with winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER, REGISTRY_PATH, 0, winreg.KEY_SET_VALUE
+                ) as key:
+                    winreg.DeleteValue(key, name)
+            else:
+                _write(name, old[1], old[0])
+        raise
