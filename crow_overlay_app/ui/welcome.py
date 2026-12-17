@@ -108,20 +108,19 @@ def before_launch(args: Sequence[str], *, reader=False) -> bool:
             win32.close_handle(handle)
 
 
-def open_settings(root: tk.Tk, changed: Callable[[bool], None]) -> None:
-    """Reopen with a private preview, leaving the running app's language unchanged."""
-    page = getattr(root, "welcome", None)
-    if page is None:
-        win = tk.Toplevel(root, class_="InkwingWelcome")
-        win.withdraw()
-        root.welcome = page = Welcome(win, changed=changed, reader=root.updates.reader)
-    page.show()
-
-
 class Welcome(InsetForm):
-    def __init__(self, win, *, initial=False, reader=False, changed=None):
+    def __init__(
+        self,
+        win: tk.Tk | tk.Toplevel,
+        *,
+        initial: bool = False,
+        reader: bool = False,
+        saved: Callable[[Choices, Choices], None] | None = None,
+        on_close: Callable[[], None] | None = None,
+    ) -> None:
         self.win = win
-        self.initial, self.reader, self.changed = initial, reader, changed
+        self.initial, self.reader = initial, reader
+        self.saved, self.on_close = saved, on_close
         self.online = jobs.online()
         self.original = self.choice = Choices.load()
         self.system = language.system_language()
@@ -587,7 +586,7 @@ class Welcome(InsetForm):
             self.next_step()
         return "break"
 
-    def accept(self):
+    def accept(self) -> None:
         try:
             self.choice.save(self.original, self.initial)
         except OSError:
@@ -598,17 +597,15 @@ class Welcome(InsetForm):
             )
             return
         self.accepted = True
-        if self.changed and self.original.daily != self.choice.daily:
-            self.changed(self.choice.daily)
-        if not self.initial and self.original.companion != self.choice.companion:
-            self.win.master.event_generate("<<InkwingCompanionChanged>>", when="tail")
+        if self.saved:
+            self.saved(self.original, self.choice)
         self.close()
 
-    def close(self, event=None):
+    def close(self, event: tk.Event | None = None) -> None:
         if self.repeat:
             self.win.after_cancel(self.repeat)
             self.repeat = None
         self.motion.stop()
-        if not self.initial:
-            self.win.master.welcome = None
+        if self.on_close:
+            self.on_close()
         self.win.destroy()

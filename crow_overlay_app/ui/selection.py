@@ -30,6 +30,8 @@ class SelectionController:
         self.anchor = None
         if self.selection_canvas.grab_current() == self.selection_canvas:
             self.selection_canvas.grab_release()
+        if self.session.phase == "pick":
+            win32.clear_picker(win32.get_hwnd(self.selector))
         self.selector.withdraw()
         if self.session.phase == "pick":
             handle = win32.get_hwnd(self.bar)

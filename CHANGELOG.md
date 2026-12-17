@@ -1,5 +1,14 @@
 # 更新日志
 
+## v1.3.7 · 更小的悬浮球菜单和直接更新入口
+
+[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.7) · [对比 v1.3.6](https://github.com/Gary-KU/Inkwing/compare/v1.3.6...v1.3.7)
+
+- 一级菜单精简为五项。角色切换、音效、自选笑声和隐藏操作收进「悬浮球设置」。截图能保留小圆和已展开的菜单。
+- 小圆 →「软件更新」支持手动检查和每天自动检查。仅在用户确认后下载、安装，原有离线模式和草稿保护继续生效。
+- 翻译和代码解读分别通过 `AppHost` 管理共享服务。偏好按值变化派发，移动悬浮球或记录更新时间不会重复刷新角色。
+- 统一源码与安装版启动、角色资源和五语菜单渲染。框选窗口以明确标记识别。[架构边界](docs/architecture.md)
+
 ## v1.3.6 · 更换安装位置时一并迁移中英离线包
 
 [下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.6) · [对比 v1.3.5](https://github.com/Gary-KU/Inkwing/compare/v1.3.5...v1.3.6)

@@ -125,4 +125,5 @@ class CodeSelection:
         if self.picker_escape:
             self.picker_escape.close()
             self.picker_escape = None
+        win32.clear_picker(win32.get_hwnd(win))
         win.destroy()

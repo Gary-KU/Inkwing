@@ -11,13 +11,13 @@ from PIL import Image, ImageTk
 from crow_overlay_app.code_reader.annotations import Explanation
 from crow_overlay_app.code_reader.controller import CodeReaderController
 from crow_overlay_app.config.language import model_title, ui
-from crow_overlay_app.config.providers import PRESETS
+from crow_overlay_app.config.providers import CLI_DEFAULT, PRESETS
 from crow_overlay_app.paths import ICON
 from crow_overlay_app.platform import shortcut as crow_shortcut
 from crow_overlay_app.platform import win32
-from crow_overlay_app.ui.appearance import watch_theme
 from crow_overlay_app.ui.controls import Button, Opacity, Segmented, retint, surface
 from crow_overlay_app.ui.editor import CodeEditorPane
+from crow_overlay_app.ui.host import AppHost
 from crow_overlay_app.ui.hud import InlineHUD
 from crow_overlay_app.ui.inline import Inline, grab_region
 from crow_overlay_app.ui.menu import Menu
@@ -36,7 +36,7 @@ from crow_overlay_app.ui.theme import (
     tk_font,
     tokens,
 )
-from crow_overlay_app.ui.updater import Updates, support_row
+from crow_overlay_app.ui.updater import support_row
 
 VIEWS = (ui("源代码"), ui("中文注释"))
 KEY_CHECK_SECONDS = 0.3
@@ -70,11 +70,11 @@ class CodeReaderWindow:
         self.root = root
         self.settings = None
         self.theme_menu = Menu(root)
-        self.updates = Updates(
+        self.host = AppHost(
             root,
             self.close,
             reader=True,
-            busy=lambda: (
+            busy=lambda: bool(
                 self.controller.job or self.controller.selection or self.theme_menu.visible()
             ),
         )
@@ -106,7 +106,7 @@ class CodeReaderWindow:
         root.bind("<Activate>", self._activated, add="+")
         self.editor.replace(SAMPLE)
         self.editor.finish(DEMO, demo=True)
-        self.theme_watch = watch_theme(self.root, self.switch_theme, self.theme)
+        self.host.observe(self.theme, self.switch_theme)
         self.controller.start()
 
     def set_status(self, text: str) -> None:
@@ -154,6 +154,7 @@ class CodeReaderWindow:
             dict(
                 kind="radio",
                 label=name,
+                icon="swatch",
                 selected=name == self.theme,
                 command=lambda name=name: self.switch_theme(name, save=True),
             )
@@ -163,7 +164,7 @@ class CodeReaderWindow:
             (
                 dict(kind="separator"),
                 language_row(self.root),
-                support_row(self.root),
+                support_row(self.host),
                 dict(kind="separator"),
                 sound_row(self.root),
             )
@@ -178,8 +179,8 @@ class CodeReaderWindow:
         rows = [
             dict(
                 kind="radio",
-                label=model_title(name),
-                literal=True,
+                label=name,
+                literal=name != CLI_DEFAULT,
                 selected=name == self.model_name,
                 command=lambda name=name: self.controller.select_model(name),
             )
@@ -191,8 +192,9 @@ class CodeReaderWindow:
         rows.extend(
             [
                 dict(
-                    kind="command",
-                    label=ui("切换提供商"),
+                    kind="cascade",
+                    label="切换提供商",
+                    icon="swap",
                     children=lambda: [
                         dict(
                             kind="command",
@@ -202,7 +204,7 @@ class CodeReaderWindow:
                         for provider in PRESETS
                     ],
                 ),
-                dict(kind="command", label=ui("模型设置…"), command=self.configure_service),
+                dict(label="模型设置…", icon="settings", command=self.configure_service),
             ]
         )
         self._menu(self.model_btn, rows)
@@ -608,11 +610,7 @@ class CodeReaderWindow:
         return "break"
 
     def close(self) -> None:
-        if getattr(self, "companion", None):
-            self.companion.close()
-            self.companion = None
-        self.updates.close()
-        self.theme_watch.close()
+        self.host.close()
         self.theme_menu.close()
         self.editor.dispose()
         self.controller.close()
@@ -636,33 +634,31 @@ def main() -> None:
             return
     request, _ = win32.create_event(crow_shortcut.READER_CAPTURE_EVENT, capture)
     event, existing = win32.create_event(crow_shortcut.READER_SHOW_EVENT)
-    if existing and event:
-        win32.signal(request if capture else event)
-        return
-    root = tk.Tk()
-    if capture:
-        root.withdraw()
-        win32.signal(request)
-    reader = CodeReaderWindow(root, event, request)
-    if not {"--verify", "--test"}.intersection(sys.argv):
-        from crow_overlay_app.ui import companion
-
-        def attach(event=None):
-            if event is not None and (event.widget is not root or root.state() != "normal"):
-                return
-            if getattr(reader, "companion", None) is None:
-                reader.companion = companion.attach(root, reader.theme_watch)
-
+    reader: CodeReaderWindow | None = None
+    try:
+        if existing and event:
+            win32.signal(request if capture else event)
+            return
+        root = tk.Tk()
         if capture:
-            # A capture-only process stays invisible until a real reader is shown.
-            root.bind("<Map>", attach, add="+")
-        else:
-            attach()
-    reader.updates.start()
-    root.mainloop()
-    for handle in (event, request):
-        if handle:
-            win32.close_handle(handle)
+            root.withdraw()
+            win32.signal(request)
+        reader = CodeReaderWindow(root, event, request)
+        if not {"--verify", "--test"}.intersection(sys.argv):
+            reader.host.start(defer_companion=capture)
+            if capture:
+                def attach(event: tk.Event) -> None:
+                    if event.widget is root and root.state() == "normal":
+                        reader.host.attach_companion()
+
+                root.bind("<Map>", attach, add="+")
+        root.mainloop()
+    finally:
+        if reader is not None:
+            reader.host.close()
+        for handle in (event, request):
+            if handle:
+                win32.close_handle(handle)
 
 
 if __name__ == "__main__":

@@ -59,6 +59,8 @@ MESSAGES = {
     "当前没有更新的正式版。": "There are no newer stable releases.",
     "请在发布页查看详情。": "See the release page for details.",
     "稍后": "Later",
+    "软件更新": "Software update",
+    "悬浮球设置": "Companion settings",
     "检查更新…": "Check for updates…",
     "无法保存更新设置。": "Could not save update settings.",
     "未打开安装程序，墨翎仍在运行。": "Setup did not open. Inkwing is still running.",

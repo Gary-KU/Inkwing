@@ -1,14 +1,11 @@
-"""Passive companion window checks and application handoff. Never inject keys."""
+"""Read foreground window state for the desktop companion without injecting input."""
 
 import ctypes as ct
-import subprocess
-import sys
-import winreg
 from ctypes import wintypes as wt
 from functools import lru_cache
 from pathlib import Path
 
-from crow_overlay_app.platform import hotkeys, shortcut, win32
+from crow_overlay_app.platform import win32
 
 foreground = win32.user_api("GetForegroundWindow", wt.HWND)
 _class_name = win32.user_api("GetClassNameW", ct.c_int, wt.HWND, wt.LPWSTR, ct.c_int)
@@ -20,10 +17,6 @@ _owner = win32.user_api("GetWindowThreadProcessId", wt.DWORD, wt.HWND, ct.POINTE
 _open = win32.kernel_api("OpenProcess", wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
 _image = win32.kernel_api(
     "QueryFullProcessImageNameW", wt.BOOL, wt.HANDLE, wt.DWORD, wt.LPWSTR, ct.POINTER(wt.DWORD)
-)
-_layer_attributes = win32.user_api(
-    "GetLayeredWindowAttributes", wt.BOOL, wt.HWND, ct.POINTER(wt.DWORD),
-    ct.POINTER(ct.c_ubyte), ct.POINTER(wt.DWORD),
 )
 _SNIPPERS = {"snippingtool.exe", "screenclippinghost.exe", "screensketch.exe"}
 
@@ -51,16 +44,8 @@ def capture_active(active: int | None = None) -> bool:
     if not active:
         # Foreground ownership can be temporarily empty during Win+Shift+S.
         return True
-    # Both selectors use a translucent Tk window (19% to 35% alpha).
-    # The translation picker can be captured until it withdraws, so display
-    # affinity alone cannot identify a selection in progress.
-    name = ct.create_unicode_buffer(64)
-    _class_name(active, name, len(name))
-    if name.value == "TkTopLevel":
-        alpha, flags = ct.c_ubyte(), wt.DWORD()
-        if _layer_attributes(active, None, ct.byref(alpha), ct.byref(flags)):
-            if flags.value & 2 and 0 < alpha.value < 128:  # LWA_ALPHA
-                return True
+    if win32.is_picker(active):
+        return True
     pid = wt.DWORD()
     return bool(_owner(active, ct.byref(pid))) and _snipper(pid.value)
 
@@ -85,23 +70,3 @@ def fullscreen(hwnd: int) -> bool:
         and rect.right >= area.right and rect.bottom >= area.bottom
         and not capture_active(active)
     )
-
-
-def show_app(*, code: bool = False) -> None:
-    """Wake an existing window or start the executable at its actual location."""
-    if win32.notify(shortcut.READER_SHOW_EVENT if code else hotkeys.SHOW_EVENT):
-        return
-    if getattr(sys, "frozen", False):
-        exe = Path(sys.executable)
-        subprocess.Popen([str(exe), *(["--code"] if code else [])], cwd=exe.parent)
-        return
-    key = (
-        r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
-        r"\{FB5324CE-9B64-4B27-AE5C-25BD4FAF4968}_is1"
-    )
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as record:
-        folder = Path(winreg.QueryValueEx(record, "InstallLocation")[0])
-    if not folder.is_absolute() or folder.drive.startswith("\\\\"):
-        raise FileNotFoundError
-    exe = folder / "CrowOverlay.exe"
-    subprocess.Popen([str(exe), *(["--code"] if code else [])], cwd=folder)

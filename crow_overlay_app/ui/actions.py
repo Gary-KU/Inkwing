@@ -1,16 +1,12 @@
 """Tk commands shared by the translation toolbar, card and menu."""
 
 import re
-import subprocess
-import sys
 import time
 import tkinter as tk
-from pathlib import Path
 
 from crow_overlay_app.config import settings
 from crow_overlay_app.config.language import ui
-from crow_overlay_app.paths import CODE_ENTRY
-from crow_overlay_app.platform import shortcut, win32
+from crow_overlay_app.platform import launcher
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate import offline
 from crow_overlay_app.translate.workers import OPTIONS
@@ -22,13 +18,11 @@ from crow_overlay_app.ui.updater import support_row
 
 class OverlayActions:
     def open_code(self, capture: bool = False, ticket: int | None = None) -> None:
-        # The reader owns its own Tk loop, OCR instance and model process.
-
-        """Wake the reader or start a separate Tk process with the current ticket."""
+        """Resolve the capture race before handing off to the separate reader process."""
         if capture:
             if ticket is None:
                 ticket = self.captures.request(True)
-            if ticket != self.captures.current():
+            if ticket is None or ticket != self.captures.current():
                 return
             self.stop()
         else:
@@ -41,17 +35,9 @@ class OverlayActions:
                 self.rim.withdraw()
         try:
             if capture:
-                if win32.notify(shortcut.READER_CAPTURE_EVENT):
-                    return
-            pythonw = Path(sys.executable).with_name("pythonw.exe")
-            args = (
-                [sys.executable, "--code"]
-                if getattr(sys, "frozen", False)
-                else [str(pythonw if pythonw.exists() else sys.executable), "-B", str(CODE_ENTRY)]
-            )
-            if capture:
-                args.extend(("--capture", "--ticket=" + str(ticket)))
-            subprocess.Popen(args, creationflags=subprocess.CREATE_NO_WINDOW)
+                launcher.capture_code(ticket)
+            else:
+                launcher.show_app(code=True)
         except OSError:
             from tkinter import messagebox
 
@@ -248,13 +234,14 @@ class OverlayActions:
             dict(
                 kind="radio",
                 label=option[0],
+                icon="swap",
                 selected=index == self.session.direction,
                 command=lambda index=index: self.choose(index),
             )
             for index, option in enumerate(OPTIONS)
         ]
         if self.session.phase == "run":
-            rows.extend([dict(kind="separator"), dict(label="交换翻译方向", command=self.swap)])
+            rows.extend([dict(kind="separator"), dict(label="交换翻译方向", icon="swap", command=self.swap)])
         return rows
 
     def style_rows(self) -> list[dict]:
@@ -262,6 +249,7 @@ class OverlayActions:
             dict(
                 kind="radio",
                 label=n,
+                icon="swatch",
                 selected=n == self.appearance,
                 command=lambda n=n: self.choose_theme(n),
             )
@@ -294,45 +282,45 @@ class OverlayActions:
 
     def menu_rows(self) -> list[dict]:
         rows = [
-            dict(label="单次翻译", shortcut="Alt + X", command=lambda: self.begin(False)),
-            dict(label="实时翻译", shortcut="Alt + Shift + X", command=lambda: self.begin(True)),
+            dict(label="单次翻译", icon="single", shortcut="Alt + X", command=lambda: self.begin(False)),
+            dict(label="实时翻译", icon="live", shortcut="Alt + Shift + X", command=lambda: self.begin(True)),
         ]
         if self.code_ready:
-            rows.append(dict(label="代码解读", command=self.open_code))
+            rows.append(dict(label="代码解读", icon="code", command=self.open_code))
         if self.session.phase == "run":
             rows.append(
-                dict(label="固定位置", kind="check", selected=self.session.locked, command=self.pin)
+                dict(label="固定位置", icon="pin", kind="check", selected=self.session.locked, command=self.pin)
             )
         rows.extend(
             [
                 dict(kind="separator"),
                 dict(
-                    label="翻译引擎",
+                    label="翻译引擎", icon="engine",
                     kind="cascade",
                     detail=self.session.engine,
                     children=self.engine_rows,
                 ),
                 dict(
-                    label="翻译方向",
+                    label="翻译方向", icon="swap",
                     kind="cascade",
                     detail=OPTIONS[self.session.direction][0],
                     children=self.language_rows,
                 ),
                 dict(
-                    label="显示模式",
+                    label="显示模式", icon="display",
                     kind="cascade",
                     detail=self.session.view_mode,
                     children=self.view_rows,
                 ),
                 dict(
-                    label="原位无感模式",
+                    label="原位无感模式", icon="eye",
                     kind="check",
                     detail="自动收起浮条",
                     selected=self.immersive,
                     command=lambda: self.toggle_option(settings.IMMERSIVE),
                 ),
                 dict(
-                    label="框选后锁定滚动",
+                    label="框选后锁定滚动", icon="scroll",
                     kind="check",
                     selected=self.scroll_enabled,
                     command=lambda: self.toggle_option(settings.LOCK_SCROLL),
@@ -344,34 +332,34 @@ class OverlayActions:
                     else "",
                 ),
                 dict(
-                    label="截图时保留翻译",
+                    label="截图时保留翻译", icon="capture",
                     kind="check",
                     selected=self.capture_choice.get(),
                     command=self.toggle_capture,
                 ),
                 sound_row(self.bar),
                 language_row(self.bar),
-                support_row(self.root),
+                support_row(self.host),
                 dict(kind="separator"),
                 dict(
-                    label="复制译文",
+                    label="复制译文", icon="copy",
                     disabled=not self.session.answer,
                     command=lambda: (
                         self.copy_text(self.session.answer) if self.session.answer else None
                     ),
                 ),
-                dict(label="最近翻译", command=self.recent),
+                dict(label="最近翻译", icon="history", command=self.recent),
                 dict(
-                    label="外观", kind="cascade", detail=self.appearance, children=self.style_rows
+                    label="外观", icon="appearance", kind="cascade", detail=self.appearance, children=self.style_rows
                 ),
                 dict(kind="separator"),
                 dict(
-                    label="结束本次",
+                    label="结束本次", icon="close",
                     shortcut="Esc",
                     command=self.stop,
                     disabled=self.session.phase != "run",
                 ),
-                dict(label="退出墨翎", kind="danger", command=self.root.quit),
+                dict(label="退出墨翎", icon="quit", kind="danger", command=self.root.quit),
             ]
         )
         return rows

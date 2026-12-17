@@ -85,6 +85,7 @@ class PollTests(unittest.TestCase):
 
     @patch.object(reader, "sound_row", return_value={"kind": "toggle"})
     def test_sound_toggle_is_in_appearance_menu(self, row):
+        self.window.host = MagicMock()
         self.window.theme = THEMES[0]
         self.window.theme_button = MagicMock()
         self.window._menu = MagicMock()

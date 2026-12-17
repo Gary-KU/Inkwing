@@ -21,14 +21,12 @@ def sound_row(parent: tk.Misc) -> dict:
         if not selected:
             sound.notify_ready()
 
-    return dict(
-        label=ui("完成提示音"), icon="volume", kind="check", selected=selected, command=toggle
-    )
+    return dict(label="完成提示音", icon="volume", kind="check", selected=selected, command=toggle)
 
 
 def language_row(parent: tk.Misc) -> dict:
-    """Keep both language choices readable regardless of the current UI."""
-    names = {"system": ui("跟随系统"), **language.NAMES}
+    """Keep native language names readable regardless of the current UI."""
+    names = {"system": "跟随系统", **language.NAMES}
 
     def select(name: str) -> None:
         try:
@@ -51,16 +49,18 @@ def language_row(parent: tk.Misc) -> dict:
             dict(
                 kind="radio",
                 label=label,
-                literal=True,
+                literal=name != "system",
                 selected=name == selected,
                 command=lambda name=name: select(name),
             )
             for name, label in names.items()
         ]
 
+    preference = language.preference()
     return dict(
-        label=ui("界面语言") if language.english() else "Language / " + ui("界面语言"),
+        label="界面语言",
         kind="cascade",
-        detail=names[language.preference()],
+        detail=names[preference],
+        detail_literal=preference != "system",
         children=rows,
     )

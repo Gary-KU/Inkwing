@@ -7,6 +7,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from crow_overlay_app.ui import feedback
+from crow_overlay_app.ui.host import AppHost
 
 
 class FeedbackTests(TestCase):
@@ -18,6 +19,8 @@ class FeedbackTests(TestCase):
         self.root = tk.Tk()
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
+        self.host = AppHost(self.root, self.root.quit)
+        self.addCleanup(self.host.close)
         self.enterContext(patch.object(tk.Toplevel, "deiconify"))
         self.enterContext(patch.object(tk.Toplevel, "iconify"))
         self.enterContext(patch.object(tk.Text, "focus_force"))
@@ -28,8 +31,8 @@ class FeedbackTests(TestCase):
         self.enterContext(patch.object(feedback, "FEEDBACK_EMAIL", "draft@example.invalid"))
 
     def dialog(self):
-        feedback.open_feedback(self.root)
-        return self.root.feedback
+        self.host.open_feedback()
+        return self.host.feedback
 
     def test_reopening_reuses_only_an_unclosed_draft(self):
         dialog = self.dialog()

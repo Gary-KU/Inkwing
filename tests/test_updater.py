@@ -13,6 +13,7 @@ from crow_overlay_app.config import settings
 from crow_overlay_app.platform import win32
 from crow_overlay_app.translate import engine
 from crow_overlay_app.ui import updater
+from crow_overlay_app.ui.host import AppHost
 from crow_overlay_app.updates import jobs, release
 
 _CONTENT = b"Not an executable"
@@ -91,8 +92,9 @@ class UpdateDialogTests(unittest.TestCase):
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
         self.quit = Mock()
-        self.manager = updater.Updates(self.root, self.quit)
-        self.addCleanup(self.manager.close)
+        self.host = AppHost(self.root, self.quit)
+        self.manager = self.host.updates
+        self.addCleanup(self.host.close)
         self.check = self.enterContext(patch.object(release, "check", return_value=_NEW))
         self.download = self.enterContext(patch.object(release, "download", side_effect=_stage))
         self.launch = self.enterContext(patch.object(jobs.os, "startfile"))
@@ -154,7 +156,7 @@ class UpdateDialogTests(unittest.TestCase):
     def test_each_step_needs_consent_even_after_a_verified_download(self):
         self.enabled.return_value = False
         self.online.return_value = False
-        row = updater.support_row(self.root)["children"]()[0]
+        row = updater.support_row(self.host)["children"]()[0]
         self.check.assert_not_called()
         row["command"]()
         self.finish()
@@ -235,4 +237,14 @@ class UpdateDialogTests(unittest.TestCase):
         self.assertTrue(job.done.wait(3))
         self.assertIsNone(self.manager.dialog)
         self.assertFalse(folder.exists())
+        self.launch.assert_not_called()
+
+    def test_install_preserves_unfinished_feedback(self):
+        self.host.feedback = Mock()
+        self.manager.dialog = Mock()
+        self.manager.job = Mock()
+        self.manager.install()
+        self.manager.job.launch.assert_not_called()
+        self.prompts.showinfo.assert_called_once()
+        self.quit.assert_not_called()
         self.launch.assert_not_called()

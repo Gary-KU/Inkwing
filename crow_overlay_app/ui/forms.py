@@ -2,9 +2,10 @@
 
 import tkinter as tk
 from collections.abc import Callable
+from io import BytesIO
 from tkinter import ttk
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageDraw
 
 from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.controls import Button
@@ -114,14 +115,14 @@ class InsetForm:
         draw_icon(ImageDraw.Draw(image), "chevron-down", 0, 0, style_tokens.mute, size=size * AA)
         image = image.resize((size, size), Image.Resampling.LANCZOS)
         arrow = f"Crow{size}.downarrow"
-        root = self.win.master
-        if not hasattr(root, "model_arrows"):
-            root.model_arrows = {}
+        # A named Tcl image and its ttk style share the interpreter's lifetime.
+        data = BytesIO()
+        image.save(data, format="PNG")
         if arrow not in style.element_names():
-            root.model_arrows[arrow] = ImageTk.PhotoImage(image, master=root)
-            style.element_create(arrow, "image", root.model_arrows[arrow])
+            self.win.tk.call("image", "create", "photo", arrow, "-data", data.getvalue())
+            style.element_create(arrow, "image", arrow)
         else:
-            root.model_arrows[arrow].paste(image)
+            self.win.tk.call(arrow, "configure", "-data", data.getvalue())
         name = "Model.TCombobox"
         style.layout(
             name,

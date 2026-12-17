@@ -5,22 +5,21 @@ import tkinter as tk
 from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
 from crow_overlay_app.config import language, settings
+from crow_overlay_app.config.characters import CHARACTERS, OFF
 from crow_overlay_app.paths import COMPANION_ASSETS
 from crow_overlay_app.ui.drawing import AA, draw_icon
 from crow_overlay_app.ui.orb_art import Artwork
 from crow_overlay_app.ui.theme import blend, px, tk_font, ui_family
 
-_LABELS = {"off": "不显示", "crow": "墨翎小乌鸦", "naiwa": "奶蛙"}
 
-
-def _portraits(side):
+def _portraits(side: int) -> dict[str, Image.Image]:
     """Use the exact desktop button, with a round mask in place of the window region."""
-    art = Artwork(COMPANION_ASSETS / "naiwa.png", side)
+    art = Artwork.from_folder(COMPANION_ASSETS, side)
     mask = Image.new("L", (side * AA, side * AA))
     ImageDraw.Draw(mask).ellipse((0, 0, mask.width - 1, mask.height - 1), 255)
     mask = mask.resize((side, side), Image.Resampling.LANCZOS)
     faces = {}
-    for key in ("crow", "naiwa"):
+    for key in CHARACTERS:
         image = art.button(key).convert("RGBA")
         image.putalpha(mask)
         faces[key] = image
@@ -66,7 +65,8 @@ class CompanionPicker:
     def __init__(self, panel, scale, width, height, select):
         self.select = select
         self.scale = scale
-        self.width = px(width / 3 - 12, scale)
+        count = len(settings.COMPANIONS)
+        self.width = px(width / count - 12, scale)
         self.height = px(height - 50, scale)
         self.side = min(round(self.width * .60), round(self.height * .67))
         self.tiles = {}
@@ -78,13 +78,13 @@ class CompanionPicker:
                 panel, compound="top", bd=0, padx=0, pady=0, highlightthickness=0,
                 takefocus=True, cursor="hand2", bg=panel["bg"],
             )
-            tile.place(relx=(index + 0.5) / 3, rely=.5, anchor="center", relheight=1,
-                       relwidth=1/3, width=-px(4, scale))
+            tile.place(relx=(index + 0.5) / count, rely=.5, anchor="center", relheight=1,
+                       relwidth=1/count, width=-px(4, scale))
             self.tiles[name] = tile
             for event in ("<Button-1>", "<space>", "<Return>"):
                 tile.bind(event, lambda _, key=name: self.choose(key))
             for key, delta in (("<Left>", -1), ("<Right>", 1)):
-                target = settings.COMPANIONS[(index + delta) % len(settings.COMPANIONS)]
+                target = settings.COMPANIONS[(index + delta) % count]
                 tile.bind(key, lambda _, value=target: self.choose(value))
             for event in ("<Enter>", "<FocusIn>"):
                 tile.bind(event, lambda _, key=name: self._highlight(key, True))
@@ -121,12 +121,12 @@ class CompanionPicker:
                 image = _card(theme, self.width, self.height, self.side,
                               self.portraits.get(name), chosen)
                 self.images[key] = ImageTk.PhotoImage(image, master=tile)
-            label = language.localized(locale, _LABELS[name])
+            label = language.localized(locale, "不显示" if name == OFF else CHARACTERS[name].label)
             tile.configure(
                 image=self.images[key], bg=theme.bg, fg=theme.accent if chosen else theme.ink,
                 font=tk_font(15, chosen, scale=self.scale, family=ui_family(locale)),
                 wraplength=self.width, text=label,
             )
-            if name != "off" and name not in self.portraits:
+            if name != OFF and name not in self.portraits:
                 tile.configure(state="disabled", disabledforeground=theme.disabled,
                                cursor="arrow", takefocus=False)

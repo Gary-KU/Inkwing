@@ -2,6 +2,7 @@
 
 import os
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import messagebox
 from urllib.parse import quote, urlencode
 
@@ -26,18 +27,9 @@ def _draft(body: str, email: str) -> str:
     return base + "?" + urlencode(fields, quote_via=quote)
 
 
-def open_feedback(root: tk.Tk) -> None:
-    """Keep an unfinished draft when the user reopens the menu."""
-    dialog = getattr(root, "feedback", None)
-    if dialog is None:
-        root.feedback = dialog = Feedback(root)
-    dialog.win.deiconify()
-    dialog.win.lift()
-    dialog.body.focus_force()
-
-
 class Feedback(InsetForm):
-    def __init__(self, root: tk.Tk) -> None:
+    def __init__(self, root: tk.Tk, on_close: Callable[[], None]) -> None:
+        self.on_close = on_close
         self.win = win = tk.Toplevel(root, class_="InkwingFeedback")
         win.withdraw()
         self.theme = t = tokens(theme_name())
@@ -105,8 +97,14 @@ class Feedback(InsetForm):
         next_widget.focus_set()
         return "break"
 
-    def close(self, event=None) -> None:
-        self.win.master.feedback = None
+    def show(self) -> None:
+        """Reopen the current draft without replacing its text or selection."""
+        self.win.deiconify()
+        self.win.lift()
+        self.body.focus_force()
+
+    def close(self, event: tk.Event | None = None) -> None:
+        self.on_close()
         self.win.destroy()
 
     def select(self, _label=None) -> None:

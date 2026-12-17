@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from crow_overlay_app.config import language, settings
 from crow_overlay_app.platform import hotkeys, startup, win32
 from crow_overlay_app.ui import welcome
+from crow_overlay_app.ui.host import AppHost
 from crow_overlay_app.updates import jobs
 
 
@@ -286,20 +287,22 @@ class WelcomeTests(unittest.TestCase):
         root = tk.Tk()
         root.withdraw()
         self.addCleanup(root.destroy)
-        root.updates = SimpleNamespace(reader=True)
-        callback = Mock()
-        welcome.open_settings(root, callback)
-        page = root.welcome
-        welcome.open_settings(root, callback)
-        self.assertIs(root.welcome, page)
+        host = AppHost(root, root.quit, reader=True)
+        self.addCleanup(host.close)
+        host.updates.preferences_changed = callback = Mock()
+        host.open_welcome()
+        page = host.welcome
+        host.open_welcome()
+        self.assertIs(host.welcome, page)
+        self.assertTrue(page.reader)
         settings.write_text(language.PREFERENCE, "zh")
         settings.write_text(settings.APPEARANCE, welcome.THEMES[1])
         settings.write_text(settings.COMPANION, "crow")
         page.switches["daily"].invoke()
-        with patch.object(root, "event_generate") as changed:
+        with patch.object(host, "companion_changed") as changed:
             page.accept()
             changed.assert_not_called()
-        self.assertIsNone(root.welcome)
+        self.assertIsNone(host.welcome)
         self.assertEqual(language.preference(), "zh")
         self.assertEqual(welcome.theme_name(), welcome.THEMES[1])
         self.assertEqual(welcome.Choices.load().companion, "crow")
@@ -311,9 +314,10 @@ class WelcomeTests(unittest.TestCase):
         root = tk.Tk()
         root.withdraw()
         self.addCleanup(root.destroy)
-        root.updates = SimpleNamespace(reader=False)
-        welcome.open_settings(root, Mock())
-        page = root.welcome
+        host = AppHost(root, root.quit)
+        self.addCleanup(host.close)
+        host.open_welcome()
+        page = host.welcome
         page.next_step()
         page.next_step()
         self.assertEqual(page.companions.selected, "naiwa")
@@ -321,13 +325,13 @@ class WelcomeTests(unittest.TestCase):
         self.assertEqual(settings.read_text(settings.COMPANION), "naiwa")
         page.switches["logon"].invoke()
         self.register.side_effect = PermissionError()
-        with patch.object(root, "event_generate") as changed:
+        with patch.object(host, "companion_changed") as changed:
             page.accept()
             changed.assert_not_called()
             self.assertEqual(settings.read_text(settings.COMPANION), "naiwa")
             page.switches["logon"].invoke()
             page.accept()
-            changed.assert_called_once_with("<<InkwingCompanionChanged>>", when="tail")
+            changed.assert_called_once_with()
         self.assertEqual(settings.read_text(settings.COMPANION), "off")
 
     def test_companion_preview_is_private_and_invalid_preferences_are_ignored(self):

@@ -7,9 +7,13 @@ from uuid import uuid4
 
 from crow_overlay_app.config import settings
 from crow_overlay_app.paths import COMPANION_ASSETS
-from crow_overlay_app.platform import orb_host, win32
+from crow_overlay_app.platform import launcher, win32
 from crow_overlay_app.ui import companion, orb
 from crow_overlay_app.ui.orb_art import Artwork, Laugh
+from crow_overlay_app.ui.orb_store import RegistryStore
+from crow_overlay_app.ui.host import AppHost
+from crow_overlay_app.ui.appearance import ThemeWatch
+from crow_overlay_app.config.characters import CHARACTERS
 
 
 class CompanionTests(unittest.TestCase):
@@ -30,9 +34,13 @@ class CompanionTests(unittest.TestCase):
         self.skin = skin
 
     def attach(self):
-        host = companion.attach(Mock(), Mock())
-        self.addCleanup(host.close)
-        return host
+        root = Mock()
+        app = AppHost(root, root.quit)
+        self.addCleanup(app.close)
+        with patch.object(ThemeWatch, "_arm"), patch.object(ThemeWatch, "_tick"):
+            app.observe("test", Mock())
+        app.attach_companion()
+        return app.companion
 
     def test_disabled_has_no_timer_or_window_then_reacts_to_welcome(self):
         host = self.attach()
@@ -40,10 +48,10 @@ class CompanionTests(unittest.TestCase):
         self.factory.assert_not_called()
         self.assertFalse(win32.event_exists(self.owner))
         self.skin = "crow"
-        host.root.bind.assert_called_once_with("<<InkwingCompanionChanged>>", host.changed, add="+")
-        host.changed(None)
+        host.root.bind.assert_not_called()
+        host.host.companion_changed()
         self.factory.assert_called_once_with(
-            host.root, COMPANION_ASSETS, skin="crow", on_choice=host.choose
+            host.host, COMPANION_ASSETS, skin="crow", store=RegistryStore(host.choose)
         )
         host.root.after.assert_called_once_with(240, host.tick)
         host.choose("naiwa")
@@ -59,13 +67,13 @@ class CompanionTests(unittest.TestCase):
     def test_only_one_owner_switches_on_notification_then_hands_over(self):
         first = self.attach()
         self.skin = "crow"
-        first.watch.preferences_changed()
+        first.host.refresh()
         second = self.attach()
         self.assertIsNone(second.orb)
         self.factory.assert_called_once()
         second.root.after.assert_called_once_with(1500, second.follow)
         self.skin = "naiwa"
-        second.changed(None)
+        second.host.companion_changed()
         first.tick()
         first.orb.apply_skin.assert_called_once_with("naiwa")
         second.follow()
@@ -82,7 +90,7 @@ class CompanionTests(unittest.TestCase):
         self.skin = "crow"
         a, b = self.attach(), self.attach()
         self.skin = "off"
-        b.changed(None)
+        b.host.companion_changed()
         a.tick()
         self.assertIsNone(a.timer)
         self.assertIsNone(b.timer)
@@ -108,7 +116,10 @@ class CompanionTests(unittest.TestCase):
 
     def test_embedded_badge_commands_never_write_install_folder_or_quit_host(self):
         ball = orb.Orb.__new__(orb.Orb)
-        ball.on_choice, ball.root = Mock(), Mock()
+        ball.host = Mock()
+        ball.root = ball.host.root
+        ball.store = RegistryStore(Mock())
+        ball.custom = None
         ball.skin, ball.x, ball.y = "crow", -43, 128
         ball.audible = True
         with patch.object(settings, "write_object") as save:
@@ -116,18 +127,18 @@ class CompanionTests(unittest.TestCase):
         save.assert_called_once_with(
             settings.COMPANION_OPTIONS, {"x": -43, "y": 128, "sound": True}
         )
-        rows = ball.rows()
+        rows = ball.rows()[-1]["children"]()
         self.assertIn("悬浮球音效", [row.get("label") for row in rows])
         self.assertEqual(rows[-1]["label"], "隐藏悬浮球")
         ball.choose("naiwa")
-        ball.on_choice.assert_called_once_with("naiwa")
+        ball.store.choose.assert_called_once_with("naiwa")
         rows[-1]["command"]()
-        ball.on_choice.assert_called_with("off")
+        ball.store.choose.assert_called_with("off")
         ball.root.quit.assert_not_called()
 
     def test_bundled_orb_art_and_laugh_can_be_decoded(self):
         art = Artwork(COMPANION_ASSETS / "naiwa.png", 56)
-        for skin in orb.SKINS:
+        for skin in CHARACTERS:
             self.assertEqual(art.button(skin).size, (56, 56))
         laugh = Laugh.load(COMPANION_ASSETS, art.size)
         self.assertIsNotNone(laugh)
@@ -139,12 +150,14 @@ class CompanionTests(unittest.TestCase):
     def test_frozen_launch_honors_custom_install_folder_and_wakes_existing_peer(self):
         exe = Path(r"D:\应用 135\Inkwing\CrowOverlay.exe")
         with (
-            patch.object(orb_host.sys, "frozen", True, create=True),
-            patch.object(orb_host.sys, "executable", str(exe)),
+            patch.object(launcher.sys, "frozen", True, create=True),
+            patch.object(launcher.sys, "executable", str(exe)),
             patch.object(win32, "notify", side_effect=[True, False]),
-            patch.object(orb_host.subprocess, "Popen") as launch,
+            patch.object(launcher.subprocess, "Popen") as launch,
         ):
-            orb_host.show_app()
+            launcher.show_app()
             launch.assert_not_called()
-            orb_host.show_app(code=True)
-        launch.assert_called_once_with([str(exe), "--code"], cwd=exe.parent)
+            launcher.show_app(code=True)
+        launch.assert_called_once_with(
+            [str(exe), "--code"], cwd=exe.parent, creationflags=launcher.subprocess.CREATE_NO_WINDOW
+        )

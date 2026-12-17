@@ -5,62 +5,73 @@ import sys
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import messagebox, ttk
+from typing import TYPE_CHECKING
 
 from crow_overlay_app import __version__
 from crow_overlay_app.config import settings
 from crow_overlay_app.config.language import ui
 from crow_overlay_app.platform import hotkeys, shortcut, win32
 from crow_overlay_app.ui.controls import surface
-from crow_overlay_app.ui.feedback import open_feedback
 from crow_overlay_app.ui.forms import InsetForm
 from crow_overlay_app.ui.theme import dpi_scale, px, theme_name, tk_font, tokens
-from crow_overlay_app.ui.welcome import open_settings
 from crow_overlay_app.updates import jobs, release
 
 
-def support_row(root: tk.Tk) -> dict:
-    """Expose opt-out before any manual network request, including in offline mode."""
+if TYPE_CHECKING:
+    from crow_overlay_app.ui.host import AppHost
+
+
+def support_row(host: "AppHost", *, compact: bool = False) -> dict:
+    """Menu creation never checks the network. Even a cached offer must be revalidated."""
     version = jobs.available()
 
-    def rows():
-        return [
-            {
-                "label": ui("检查更新…"),
-                "icon": "refresh",
-                "detail": f"v{__version__}",
-                "command": root.updates.open,
-            },
-            {
-                "label": ui("每天自动检查"),
-                "kind": "check",
-                "selected": jobs.enabled(),
-                "command": root.updates.toggle,
-            },
-            {"kind": "separator"},
-            {
-                "label": ui("欢迎与设置…"),
-                "icon": "settings",
-                "command": lambda: open_settings(root, root.updates.preferences_changed),
-            },
-            {"label": ui("使用反馈…"), "command": lambda: open_feedback(root)},
+    def rows() -> list[dict]:
+        result = [
+            dict(
+                label="检查更新…", icon="refresh", detail=f"v{__version__}",
+                detail_literal=True, command=host.updates.open,
+            ),
+            dict(
+                label="每天自动检查", kind="check", selected=jobs.enabled(),
+                command=host.updates.toggle,
+            ),
         ]
+        if not compact:
+            result.extend([
+                dict(kind="separator"),
+                dict(label="欢迎与设置…", icon="settings", command=host.open_welcome),
+                dict(label="使用反馈…", icon="feedback", command=host.open_feedback),
+            ])
+        return result
 
-    return {
-        "label": ui("更新与反馈"),
-        "icon": "settings",
-        "kind": "cascade",
-        "detail": ui("新版 v{0}", version) if version else f"v{__version__}",
-        "children": rows,
-    }
+    return dict(
+        label="软件更新" if compact else "更新与反馈",
+        icon="refresh" if compact else "settings",
+        kind="cascade",
+        detail="新版 v{0}" if version else ("" if compact else f"v{__version__}"),
+        detail_args=(version,) if version else (),
+        detail_literal=not version,
+        children=rows,
+    )
 
 
 class Updates:
     """One request per window. Only a manual action may open a dialog or start setup."""
 
     def __init__(
-        self, root: tk.Tk, quit_app: Callable[[], None], *, reader=False, busy=lambda: False
-    ):
-        root.updates = self
+        self,
+        root: tk.Tk,
+        quit_app: Callable[[], None],
+        *,
+        reader: bool = False,
+        busy: Callable[[], bool] = lambda: False,
+        has_feedback: Callable[[], bool] = lambda: False,
+        on_toggle: Callable[[bool], None] | None = None,
+    ) -> None:
+        self.has_feedback = has_feedback
+        self.notice_timer: str | None = None
+        self._started = False
+        self.on_toggle = on_toggle or self.preferences_changed
         self.root, self.quit_app = root, quit_app
         self.reader = reader
         self.busy = busy
@@ -68,7 +79,10 @@ class Updates:
         self.automatic = False
 
     def start(self) -> None:
-        if not {"--offline", "--verify", "--test"}.intersection(sys.argv):
+        if self._started or {"--offline", "--verify", "--test"}.intersection(sys.argv):
+            return
+        self._started = True
+        if jobs.enabled():
             self._schedule(18 if self.reader else 8)
 
     def _schedule(self, seconds: int) -> None:
@@ -93,15 +107,18 @@ class Updates:
         except OSError:
             messagebox.showwarning(ui("墨翎"), ui("无法保存更新设置。"), parent=self.root)
             return
-        self.preferences_changed(enabled)
+        self.on_toggle(enabled)
 
     def preferences_changed(self, enabled: bool) -> None:
         if not enabled:
+            if self.alarm:
+                self.root.after_cancel(self.alarm)
+                self.alarm = None
             self.dismiss_notice()
             if self.automatic:
                 self._cancel()
-        else:
-            self.start()
+        elif self._started:
+            self._schedule(18 if self.reader else 8)
         if self.dialog:
             self.dialog.switch.configure(switch=enabled)
 
@@ -198,11 +215,13 @@ class Updates:
         win32.round_region(hwnd, width, height, height)
         win.deiconify()
         win32.place(hwnd, x, y, width, height)
-        win.timeout = win.after(7000, self.dismiss_notice)
+        self.notice_timer = win.after(7000, self.dismiss_notice)
 
     def dismiss_notice(self) -> None:
         if self.notice:
-            self.notice.after_cancel(self.notice.timeout)
+            if self.notice_timer:
+                self.notice.after_cancel(self.notice_timer)
+                self.notice_timer = None
             self.notice.destroy()
             self.notice = None
 
@@ -217,7 +236,7 @@ class Updates:
             )
             messagebox.showinfo(ui("墨翎"), warning, parent=self.dialog.win)
             return
-        if getattr(self.root, "feedback", None):
+        if self.has_feedback():
             messagebox.showinfo(
                 ui("墨翎"), ui("请先处理未关闭的反馈草稿。"), parent=self.dialog.win
             )
@@ -248,6 +267,7 @@ class Updates:
             self.dialog = None
 
     def close(self) -> None:
+        self._started = False
         if self.alarm:
             self.root.after_cancel(self.alarm)
             self.alarm = None

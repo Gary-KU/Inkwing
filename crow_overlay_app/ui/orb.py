@@ -1,55 +1,53 @@
 """Desktop companion on its host's Tk thread, or an isolated local preview."""
 
-import json
+from __future__ import annotations
+
 import tkinter as tk
 from pathlib import Path
 from time import monotonic
 from tkinter import filedialog, messagebox
+from typing import TYPE_CHECKING
 
 from PIL import ImageTk
 
-from crow_overlay_app.config import language, settings
+from crow_overlay_app.config import language
+from crow_overlay_app.config.characters import CHARACTERS, OFF
 from crow_overlay_app.config.language import ui
-from crow_overlay_app.platform import orb_host, orb_sound, win32
-from crow_overlay_app.ui.feedback import open_feedback
+from crow_overlay_app.platform import launcher, orb_host, orb_sound, win32
 from crow_overlay_app.ui.menu import Menu
 from crow_overlay_app.ui.motion import Motion
 from crow_overlay_app.ui.orb_art import Artwork, Laugh, pose_at
+from crow_overlay_app.ui.orb_store import CompanionStore, PreviewStore
 from crow_overlay_app.ui.theme import dpi_scale, px, theme_name
 
-SKINS = {"naiwa": "奶蛙", "crow": "墨翎小乌鸦"}
+if TYPE_CHECKING:
+    from crow_overlay_app.ui.host import AppHost
+
 _INSTANCE = r"Local\InkwingMascotPreview"
 
 
-def constrain(x, y, size, bounds):
+def constrain(x: int, y: int, size: int, bounds: tuple[int, int, int, int]) -> tuple[int, int]:
     left, top, right, bottom = bounds
     return max(left, min(x, right - size)), max(top, min(y, bottom - size))
-
-
-def load_options(path: Path) -> dict:
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
-        return {}
-    return state if isinstance(state, dict) else {}
 
 
 class OrbMenu(Menu):
     """Keep the badge interactive and capture the visible page with it."""
 
     include_in_capture = True
+    compact = True
 
-    def __init__(self, owner):
+    def __init__(self, owner: Orb) -> None:
         super().__init__(owner.root)
         self.owner = owner
 
-    def open(self, *args):
-        result = super().open(*args)
+    def open(self, rows: list[dict], theme: str, x: int, y: int) -> str:
+        result = super().open(rows, theme, x, y)
         # A normal menu's grab eats the first click meant for the badge.
         self.win.grab_release()
         return result
 
-    def highlight(self, index):
+    def highlight(self, index: int) -> None:
         super().highlight(index)
         # Menu.page reads the anchor after measuring each translated page.
         width = self.view.photo.width()
@@ -59,7 +57,7 @@ class OrbMenu(Menu):
             x = self.owner.x - gap - width
         self.anchor = x, self.owner.y
 
-    def check_focus(self, win):
+    def check_focus(self, win: tk.Toplevel) -> None:
         if self.win is not win or self.owner.press:
             return
         if win.focus_displayof() in (self.owner.window, self.owner.view):
@@ -71,31 +69,26 @@ class OrbMenu(Menu):
             return
         super().check_focus(win)
 
-    def close(self):
+    def close(self) -> None:
         if self.win is not None:
             self.owner.cancel_click()
         super().close()
 
 
 class Orb:
-    # The standalone preview keeps its own file and never touches HKCU.
-    on_choice = None
+    """One interactive badge. The host owns dialogs and the store owns preferences."""
 
-    def __init__(self, root, folder: Path, *, skin=None, on_choice=None):
-        self.root = root
-        self.on_choice = on_choice
+    def __init__(self, host: AppHost, folder: Path, store: CompanionStore, skin: str) -> None:
+        self.host = host
+        self.root = root = host.root
+        self.store = store
         self.menu = OrbMenu(self)
-        if on_choice is None:
-            self.path = folder / "preview.json"
-            state = load_options(self.path)
-            self.skin = next((k for k in SKINS if k == state.get("skin")), "naiwa")
-        else:
-            state = settings.read_object(settings.COMPANION_OPTIONS)
-            self.skin = skin
+        self.skin = skin
+        state = store.load()
         self.audible = state.get("sound", True) is not False
         self.scale = dpi_scale(root)
         self.side = px(56, self.scale)
-        self.art = Artwork(folder / "naiwa.png", self.side)
+        self.art = Artwork.from_folder(folder, self.side)
         self.laugh = Laugh.load(folder, self.art.size)
         self.custom = None
         self.press = self.pending = self.layer = None
@@ -130,30 +123,24 @@ class Orb:
         win32.round_region(self.hwnd, self.side, self.side, self.side)
         self.show()
 
-    def show(self):
+    def show(self) -> None:
         self.window.deiconify()
         win32.place(self.hwnd, self.x, self.y, self.side, self.side)
         win32.set_capture(self.hwnd, include=True)
 
-    def check_card(self, event):
+    def check_card(self, event: tk.Event) -> None:
         if self.menu.visible():
             self.root.after_idle(self.menu.check_focus, self.menu.win)
 
-    def save(self):
-        # A drag must not undo a character change from another process.
-        data = dict(sound=self.audible, x=self.x, y=self.y)
+    def save(self) -> None:
         try:
-            if self.on_choice is None:
-                data["skin"] = self.skin
-                self.path.write_text(json.dumps(data), encoding="utf-8")
-            else:
-                settings.write_object(settings.COMPANION_OPTIONS, data)
+            self.store.save(self.skin, x=self.x, y=self.y, sound=self.audible)
         except OSError:
-            if self.on_choice is not None:
-                messagebox.showwarning(ui("墨翎"), ui("无法保存选项，已保留原来的设置。"),
-                                       parent=self.window)
+            messagebox.showwarning(
+                ui("墨翎"), ui("无法保存选项，已保留原来的设置。"), parent=self.window
+            )
 
-    def check_desktop(self, requested=False):
+    def check_desktop(self, requested: bool = False) -> None:
         covered = not self.press and orb_host.fullscreen(self.hwnd)
         if covered and not self.hidden:
             self.cancel_click()
@@ -165,12 +152,12 @@ class Orb:
             self.hidden = False
             self.show()
 
-    def over(self, value):
+    def over(self, value: bool) -> None:
         self.hover = value
         if not self.playing:
             self.paint()
 
-    def paint(self, pose=0):
+    def paint(self, pose: int = 0) -> None:
         state = "down" if self.press else "hover" if self.hover else "rest"
         key = self.skin, state, pose
         if key != getattr(self, "last", None):
@@ -178,12 +165,12 @@ class Orb:
             self.view.configure(image=photo)
             self.view.photo, self.last = photo, key
 
-    def cancel_click(self):
+    def cancel_click(self) -> None:
         if self.pending is not None:
             self.root.after_cancel(self.pending)
             self.pending = None
 
-    def down(self, event):
+    def down(self, event: tk.Event) -> None:
         self.card_pressed = self.menu.visible()
         double = self.pending is not None and (
             max(abs(event.x_root - self.last_x), abs(event.y_root - self.last_y))
@@ -194,7 +181,7 @@ class Orb:
         self.dragging = False
         self.paint()
 
-    def drag(self, event):
+    def drag(self, event: tk.Event) -> None:
         if not self.press:
             return
         x0, y0, x, y, _ = self.press
@@ -210,7 +197,7 @@ class Orb:
         )
         win32.move(self.hwnd, self.x, self.y)
 
-    def release(self, event):
+    def release(self, event: tk.Event) -> None:
         if not self.press:
             return
         self.drag(event)
@@ -240,27 +227,23 @@ class Orb:
                 action = self.cancel_click
             self.pending = self.root.after(orb_host.double_click_ms(), action)
 
-    def choose(self, skin):
-        if self.on_choice is not None:
-            self.on_choice(skin)
-            return
-        self.apply_skin(skin)
-        self.save()
+    def choose(self, skin: str) -> None:
+        self.store.choose(skin)
 
-    def apply_skin(self, skin):
+    def apply_skin(self, skin: str) -> None:
         self.cancel_click()
         self.menu.close()
         self.end_reaction()
         self.skin = skin
         self.paint()
 
-    def sound(self):
+    def sound(self) -> None:
         self.audible = not self.audible
         if not self.audible:
             orb_sound.stop()
         self.save()
 
-    def voices(self):
+    def voices(self) -> None:
         path = filedialog.askopenfilename(
             parent=self.window, title=ui("自选笑声…"), filetypes=[("WAV", "*.wav")]
         )
@@ -274,44 +257,45 @@ class Orb:
                 "Inkwing", ui("请选择 5 秒以内的 PCM WAV 音频。"), parent=self.window
             )
 
-    def characters(self):
+    def rows(self) -> list[dict]:
+        """Keep frequent actions on the first page and all badge controls together."""
         return [
-            dict(label=label, selected=self.skin == skin, kind="radio",
-                 command=lambda key=skin: self.choose(key))
-            for skin, label in SKINS.items()
-        ]
-
-    def rows(self):
-        rows = [
-            dict(label="使用反馈…", icon="feedback", command=lambda: open_feedback(self.root)),
             dict(label="翻译工具栏", icon="single", command=lambda: self.open_app(False)),
             dict(label="代码解读", icon="code", command=lambda: self.open_app(True)),
             dict(kind="separator"),
-            dict(label="切换角色", icon="spark", kind="cascade", detail=SKINS[self.skin],
-                 children=self.characters),
-            dict(label="悬浮球音效" if self.on_choice else "双击音效",
-                 kind="check", icon="voice", selected=self.audible,
-                 command=self.sound),
+            dict(label="使用反馈…", icon="feedback", command=self.host.open_feedback),
+            self.host.update_row(),
+            dict(label="悬浮球设置", icon="settings", kind="cascade", children=self.settings_rows),
         ]
-        if self.skin == "naiwa":
+
+    def settings_rows(self) -> list[dict]:
+        """Resolve the current skin and its available audio controls on each open."""
+        rows = [
+            dict(label=character.label, selected=self.skin == skin, kind="radio",
+                 command=lambda key=skin: self.choose(key))
+            for skin, character in CHARACTERS.items()
+        ]
+        rows.append(dict(kind="separator"))
+        rows.append(dict(label="悬浮球音效", kind="check", icon="voice",
+                         selected=self.audible, command=self.sound))
+        if CHARACTERS[self.skin].laugh:
             rows.append(dict(label="自选笑声…", icon="play", command=self.voices))
             if self.custom:
                 rows.append(dict(label="恢复默认笑声", icon="refresh",
                                  command=lambda: setattr(self, "custom", None)))
         rows.extend([
             dict(kind="separator"),
-            dict(label="隐藏悬浮球" if self.on_choice else "退出悬浮球预览",
-                 icon="quit", kind="danger", command=self.exit),
+            dict(label=self.store.exit_label, icon="quit", kind="danger", command=self.exit),
         ])
         return rows
 
-    def open_app(self, code):
+    def open_app(self, code: bool) -> None:
         try:
-            orb_host.show_app(code=code)
+            launcher.show_app(code=code)
         except OSError:
             messagebox.showerror("Inkwing", ui("无法打开墨翎，请检查安装目录。"), parent=self.window)
 
-    def show_menu(self, event=None):
+    def show_menu(self, event: tk.Event | None = None) -> None:
         stale = event is None and self.pending and self.click_window != orb_host.foreground()
         self.cancel_click()
         if self.hidden or stale:
@@ -319,31 +303,31 @@ class Orb:
         self.end_reaction()
         self.menu.open(self.rows(), theme_name(), self.x, self.y)
 
-    def end_reaction(self):
+    def end_reaction(self) -> None:
         self.motion.stop()
         orb_sound.stop()
         self.finish()
 
-    def finish(self):
+    def finish(self) -> None:
         self.playing = False
         if self.layer:
             win32.destroy_window(self.layer)
             self.layer = None
         self.paint()
 
-    def react(self):
+    def react(self) -> None:
         if self.playing:
             self.end_reaction()
         self.playing = True
-        frog = self.skin == "naiwa"
-        custom = self.custom if frog else None
-        laugh = self.laugh if frog else None
-        duration = 1.56 if frog else 0.69
+        character = CHARACTERS[self.skin]
+        custom = self.custom if character.laugh else None
+        laugh = self.laugh if character.laugh else None
+        duration = character.duration
         if laugh:
             duration = laugh.duration
         if custom:
             duration = custom[1] + 0.36
-        if frog and win32.animations_enabled():
+        if character.sprite and win32.animations_enabled():
             area = win32.work_area(self.x, self.y)
             size = self.art.size
             right = self.x + self.side
@@ -360,7 +344,7 @@ class Orb:
 
         previous = -1
 
-        def frame(progress):
+        def frame(progress: float) -> None:
             nonlocal previous
             if progress == 1:
                 self.finish()
@@ -378,15 +362,15 @@ class Orb:
                             win32.show_inactive(self.layer)
                     except (RuntimeError, OSError, ValueError):
                         self.finish()
-            elif frog:
+            elif character.sprite:
                 t = duration * progress
-                if custom and duration > 1.56:
+                if custom and duration > character.duration:
                     if t < duration - 0.36:
                         t = t if t < 1.2 else 0.08 + (t - 1.2) % 1.12
                     else:
-                        t = 1.56 - (duration - t)
+                        t = character.duration - (duration - t)
                 elif custom:
-                    t = 1.56 * progress
+                    t = character.duration * progress
                 self.paint(pose_at(t))
                 if self.layer:
                     try:
@@ -400,26 +384,33 @@ class Orb:
 
         self.motion.play("reaction", duration, frame)
 
-    def exit(self):
-        if self.on_choice is not None:
-            self.on_choice("off")
-            return
-        if getattr(self.root, "feedback", None) is not None:
-            open_feedback(self.root)
-            messagebox.showinfo(
-                "Inkwing", ui("请先处理未关闭的反馈草稿。"), parent=self.root.feedback.win
-            )
-            return
-        self.root.quit()
+    def exit(self) -> None:
+        self.choose(OFF)
 
-    def dispose(self):
+    def dispose(self) -> None:
         self.cancel_click()
         self.menu.close()
         self.end_reaction()
+        if self.laugh:
+            self.laugh.frames.close()
         self.window.destroy()
 
 
-def run(folder: Path):
+def _quit_preview(host: AppHost) -> None:
+    """Preserve a pending draft before closing the standalone preview."""
+    if host.feedback is not None:
+        host.open_feedback()
+        messagebox.showinfo(
+            "Inkwing", ui("请先处理未关闭的反馈草稿。"), parent=host.feedback.win
+        )
+        return
+    host.root.quit()
+
+
+def run(folder: Path) -> None:
+    """Preview owns its own Tk loop, without hotkeys, watchers or background checks."""
+    from crow_overlay_app.ui.host import AppHost
+
     win32.enable_dpi_awareness()
     language.initialize([])
     signal, existing = win32.create_event(_INSTANCE)
@@ -431,17 +422,29 @@ def run(folder: Path):
             return
         root = tk.Tk(className="InkwingOrbPreview")
         root.withdraw()
-        orb = Orb(root, folder)
+        host = AppHost(root, root.quit)
 
-        def tick():
+        def choose(skin: str) -> None:
+            if skin == OFF:
+                _quit_preview(host)
+            else:
+                orb.apply_skin(skin)
+                orb.save()
+
+        def tick() -> None:
             orb.check_desktop(win32.signalled(signal))
             root.after(240, tick)
 
         try:
-            tick()
-            root.mainloop()
+            store = PreviewStore(folder, choose)
+            orb = Orb(host, folder, store, store.skin)
+            try:
+                tick()
+                root.mainloop()
+            finally:
+                orb.dispose()
         finally:
-            orb.dispose()
+            host.close()
             root.destroy()
     finally:
         win32.close_handle(signal)

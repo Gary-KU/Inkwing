@@ -93,7 +93,7 @@ class TestLanguage(TestCase):
         language.initialize(["--lang=en"])
         rows = [
             dict(label="翻译引擎", detail=engine.AUTO),
-            dict(label=theme.THEMES[1]),
+            dict(label=theme.THEMES[1], icon="swatch"),
             dict(label="原位替换", literal=True),
         ]
         for scale in (1.0, 1.25, 2.0):
@@ -103,7 +103,8 @@ class TestLanguage(TestCase):
         layout = menu_art._layout(rows, theme.tokens(theme.THEMES[0]), 4)[2]
         self.assertEqual(layout[0].label, "Translation engine")
         self.assertEqual(layout[0].detail, "Automatic")
-        self.assertEqual(layout[1].label, theme.THEMES[1])
+        self.assertEqual(layout[1].label, language.ui(theme.THEMES[1]))
+        self.assertEqual(layout[1].swatch, theme.tokens(theme.THEMES[1]).swatch)
         self.assertEqual(layout[2].label, "原位替换")
         self.assertEqual(
             language.status_label("服务限流 · 连接超时"), "Rate limited · Timed out"
@@ -141,6 +142,14 @@ class TestLanguage(TestCase):
         for path in root.rglob("*.py"):
             mod = ast.parse(path.read_bytes())
             for node in ast.walk(mod):
+                if (
+                    isinstance(node, ast.keyword)
+                    and node.arg in ("label", "detail")
+                    and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)
+                    and any("一" <= c <= "鿿" for c in node.value.value)
+                ):
+                    self.assertIn(node.value.value, MESSAGES, f"{path.name}:{node.lineno}")
                 if (
                     isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Name)

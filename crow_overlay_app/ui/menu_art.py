@@ -1,4 +1,4 @@
-"""Pillow menu layout. The same logical rows drive rendering and hit testing."""
+"""Resolve each menu key once, then measure, draw and hit-test the same text."""
 
 from dataclasses import dataclass
 from math import ceil
@@ -8,7 +8,6 @@ from PIL import Image, ImageDraw, ImageFont
 from crow_overlay_app.config.language import ui
 from crow_overlay_app.ui.drawing import AA, Box, draw_icon, draw_toggle, rounded
 from crow_overlay_app.ui.theme import (
-    THEMES,
     ThemeTokens,
     blend,
     font,
@@ -17,24 +16,34 @@ from crow_overlay_app.ui.theme import (
     tokens,
 )
 
-_ICONS = {
-    "单次翻译": "single",
-    "实时翻译": "live",
-    "代码解读": "code",
-    "固定位置": "pin",
-    "翻译引擎": "engine",
-    "翻译方向": "swap",
-    "显示模式": "display",
-    "原位无感模式": "eye",
-    "框选后锁定滚动": "scroll",
-    "截图时保留翻译": "capture",
-    "复制译文": "copy",
-    "最近翻译": "history",
-    "外观": "appearance",
-    "结束本次": "close",
-    "退出墨翎": "quit",
-    "交换翻译方向": "swap",
-}
+
+@dataclass(frozen=True, slots=True)
+class _Metrics:
+    min_width: int
+    row: int
+    back: int
+    separator: int
+    inset: int
+    margin: int
+    gap: int
+    detail_gap: int
+    icon: int
+    body: int
+
+
+def _metrics(t: ThemeTokens, compact: bool) -> _Metrics:
+    return _Metrics(
+        min_width=158 if compact else t.size.menu_width,
+        row=31 if compact else t.size.menu_row,
+        back=31 if compact else t.size.menu_back,
+        separator=7 if compact else t.size.menu_separator,
+        inset=t.space.xs if compact else t.space.sm,
+        margin=10 if compact else t.space.lg,
+        gap=5 if compact else t.space.md,
+        detail_gap=t.space.xs if compact else t.space.sm,
+        icon=16 if compact else t.size.icon,
+        body=t.type.small if compact else t.type.body,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,37 +54,42 @@ class _Row:
     label: str
     detail: str
     icon: str
+    swatch: str
     keys: tuple[tuple[str, int], ...]
     selected: bool
     disabled: bool
 
 
-def _symbol_name(row: dict, label: str, kind: str) -> str:
-    if kind == "back":
-        return "prev"
-    if label in THEMES:
-        return "swatch"
-    if "→" in label or "互译" in label:
-        return "swap"
-    return row.get("icon") or _ICONS.get(label, "")
+def _text(row: dict, field: str) -> str:
+    """Translate static keys with arguments. Literal user text is always opaque."""
+    key = row.get(field) or ""
+    if not key or row.get("literal" if field == "label" else "detail_literal"):
+        return key
+    return ui(key, *row.get(field + "_args", ()))
+
+
+def _width(face: ImageFont.FreeTypeFont, text: str, unit: float) -> int:
+    left, _, right, _ = face.getbbox(text)
+    return ceil((right - left) / unit)
 
 
 def _layout(
-    rows: list[dict], style_tokens: ThemeTokens, unit: float
+    rows: list[dict], style_tokens: ThemeTokens, unit: float, *, compact: bool = False
 ) -> tuple[int, int, list[_Row]]:
-    width = style_tokens.size.menu_width
-    height = style_tokens.space.sm
+    metrics = _metrics(style_tokens, compact)
+    width = metrics.min_width
+    padding = 2 * (metrics.margin if compact else style_tokens.space.xl)
+    height = metrics.inset
     caption = font(px(style_tokens.type.caption, unit))
     result = []
     for row in rows:
         kind = row.get("kind", "command")
-        label, detail = row.get("label") or "", row.get("detail") or ""
-        icon = "" if row.get("literal") else _symbol_name(row, label, kind)
-        detail = ui(detail)
-        display_label = label if row.get("literal") else ui(label)
-        face = menu_font(display_label, px(style_tokens.type.body, unit), kind == "back")
+        label, detail = _text(row, "label"), _text(row, "detail")
+        icon = row.get("icon") or ""
+        swatch = tokens(row["label"]).swatch if icon == "swatch" else ""
+        face = menu_font(label, px(metrics.body, unit), kind == "back")
         keys = tuple(
-            (key, max(20, ceil(caption.getlength(key) / unit) + style_tokens.space.md))
+            (key, max(20, _width(caption, key, unit) + style_tokens.space.md))
             for key in map(str.strip, (row.get("shortcut") or "").split("+"))
             if key
         )
@@ -84,50 +98,58 @@ def _layout(
         elif kind == "check":
             right = style_tokens.size.toggle_width
         elif kind in ("cascade", "radio"):
-            right = style_tokens.size.icon
+            right = metrics.icon
         else:
             right = 0
         if detail:
             detail_font = menu_font(detail, px(style_tokens.type.caption, unit))
-            right += ceil(detail_font.getlength(detail) / unit) + style_tokens.space.sm
-        left = style_tokens.size.icon + style_tokens.space.md if icon else 0
+            right += _width(detail_font, detail, unit) + metrics.detail_gap
+        left = metrics.icon + metrics.gap if icon else 0
         width = max(
             width,
-            ceil(face.getlength(display_label) / unit)
-            + left
-            + right
-            + 2 * style_tokens.space.xl
-            + style_tokens.space.md,
+            _width(face, label, unit) + left + right + padding + metrics.gap,
         )
         row_height = {
-            "separator": style_tokens.size.menu_separator,
-            "back": style_tokens.size.menu_back,
-        }.get(kind, style_tokens.size.menu_row)
+            "separator": metrics.separator,
+            "back": metrics.back,
+        }.get(kind, metrics.row)
         result.append(
             _Row(
                 height,
                 height + row_height,
                 kind,
-                label if icon == "swatch" else display_label,
+                label,
                 detail,
                 icon,
+                swatch,
                 keys,
                 bool(row.get("selected")),
                 bool(row.get("disabled")),
             )
         )
         height += row_height
-    return width, height + style_tokens.space.sm, result
+    return width, height + metrics.inset, result
 
 
 def render(
-    rows: list[dict], theme: str, hover: int = -1, title: str = "", scale: float = 1.0
+    rows: list[dict],
+    theme: str,
+    hover: int = -1,
+    title: str = "",
+    scale: float = 1.0,
+    *,
+    compact: bool = False,
 ) -> tuple[Image.Image, list[Box | None]]:
-    """Return artwork and exclusive hit boxes. Separators are never interactive."""
+    """Render rows with explicit icons and exclusive hit boxes.
+
+    label/detail are message keys. Pass label_args/detail_args for interpolation,
+    or literal/detail_literal to display opaque text, such as model names.
+    """
     style_tokens = tokens(theme)
+    metrics = _metrics(style_tokens, compact)
     scale = max(0.5, float(scale))
     unit = scale * AA
-    width, height, layout = _layout(rows, style_tokens, unit)
+    width, height, layout = _layout(rows, style_tokens, unit, compact=compact)
     target = px(width, scale), px(height, scale)
     image_width, image_height = target[0] * AA, target[1] * AA
     image = Image.new("RGBA", (image_width, image_height))
@@ -145,9 +167,7 @@ def render(
     draw.line((radius, 0, image_width - radius, 0), fill=style_tokens.specular, width=stroke)
     caption = font(px(style_tokens.type.caption, unit))
     hits = []
-    inset = style_tokens.space.sm
-    margin = style_tokens.space.lg
-    icon_size = style_tokens.size.icon
+    inset, margin, icon_size = metrics.inset, metrics.margin, metrics.icon
 
     def coords(*values: float) -> tuple[int, ...]:
         return tuple(px(value, unit) for value in values)
@@ -216,10 +236,11 @@ def render(
         )
         x = margin
         if row.icon:
-            if row.icon == "swatch":
+            if row.swatch:
+                radius = icon_size / 2 - 1
                 draw.ellipse(
-                    coords(x + 1, center_y - 8, x + 17, center_y + 8),
-                    fill=tokens(row.label).swatch,
+                    coords(x + 1, center_y - radius, x + icon_size - 1, center_y + radius),
+                    fill=row.swatch,
                     outline=style_tokens.line,
                     width=stroke,
                 )
@@ -232,9 +253,9 @@ def render(
                     icon_color,
                     size=icon_size * unit,
                 )
-            x += icon_size + style_tokens.space.md
-        face = menu_font(row.label, px(style_tokens.type.body, unit), row.kind == "back")
-        draw_text(x, center_y, ui(row.label) if row.icon == "swatch" else row.label, face, ink)
+            x += icon_size + metrics.gap
+        face = menu_font(row.label, px(metrics.body, unit), row.kind == "back")
+        draw_text(x, center_y, row.label, face, ink)
         end = width - margin
         if row.keys:
             for label, size in reversed(row.keys):
@@ -275,7 +296,7 @@ def render(
             )
         if row.detail:
             draw_text(
-                end - style_tokens.space.sm,
+                end - metrics.detail_gap,
                 center_y,
                 row.detail,
                 menu_font(row.detail, px(style_tokens.type.caption, unit)),

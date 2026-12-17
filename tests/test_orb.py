@@ -1,19 +1,28 @@
 """Gesture separation and in-memory audio checks without sending input or feedback."""
 
+import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
-from crow_overlay_app.platform import orb_host, orb_sound
+from crow_overlay_app.config import settings
+from crow_overlay_app.config.characters import CHARACTERS, NAIWA
+from crow_overlay_app.platform import launcher, orb_host, orb_sound, win32
 from crow_overlay_app.ui import orb
 from crow_overlay_app.ui.orb_art import pose_at
+from crow_overlay_app.ui.orb_store import PreviewStore, RegistryStore
 
 
 class OrbTests(unittest.TestCase):
     def setUp(self):
         ball = self.ball = orb.Orb.__new__(orb.Orb)
         ball.root, ball.menu = Mock(), Mock()
+        ball.host = Mock(root=ball.root)
+        ball.host.update_row.return_value = dict(
+            label="软件更新", kind="cascade", icon="refresh", children=Mock()
+        )
+        ball.store = RegistryStore(Mock())
         ball.menu.visible.return_value = False
         ball.scale, ball.side, ball.hwnd = 1, 56, 1
         ball.press = ball.pending = None
@@ -156,17 +165,12 @@ class OrbTests(unittest.TestCase):
             out._obj.screen.bottom = 1080
             return True
 
-        def layered(hwnd, color_key, alpha, flags):
-            alpha._obj.value = 74
-            flags._obj.value = 2
-            return True
-
         def window_class(hwnd, buffer, size):
             buffer.value = "TkTopLevel" if hwnd == 9 else "OtherApp"
 
         with (
             patch.object(orb_host, "_class_name", side_effect=window_class),
-            patch.object(orb_host, "_layer_attributes", side_effect=layered),
+            patch.object(win32, "is_picker", side_effect=[True, False, False]),
             patch.object(orb_host, "_monitor"),
             patch.object(orb_host, "_get_rect", side_effect=rect),
             patch.object(orb_host, "_info", side_effect=monitor),
@@ -196,20 +200,65 @@ class OrbTests(unittest.TestCase):
             closed.assert_called_once_with(321)
 
     def test_badge_has_correct_name_and_recording_can_be_absent(self):
-        self.assertEqual(orb.SKINS["naiwa"], "奶蛙")
+        self.assertEqual(CHARACTERS[NAIWA].label, "奶蛙")
+        self.assertEqual(settings.COMPANIONS, ("off", "crow", "naiwa"))
         with patch("wave.open", side_effect=FileNotFoundError):
             self.assertIsNone(orb.Laugh.load(Path("mock"), 157))
 
-    def test_menu_opens_draft_only_and_quit_preserves_it(self):
-        self.ball.skin, self.ball.custom, self.ball.audible = "naiwa", None, True
-        with patch.object(orb, "open_feedback") as feedback, patch.object(orb, "messagebox"):
-            self.ball.rows()[0]["command"]()
-            feedback.assert_called_once_with(self.ball.root)
-            self.ball.exit()
-            self.ball.root.quit.assert_not_called()
-            self.ball.root.feedback = None
-            self.ball.exit()
-            self.ball.root.quit.assert_called_once()
+    def test_compact_menu_routes_actions_through_host_and_launcher(self):
+        b = self.ball
+        self.assertTrue(orb.OrbMenu.compact)
+        rows = b.rows()
+        self.assertEqual(rows[2], {"kind": "separator"})
+        self.assertEqual(
+            [(r["label"], r["icon"]) for r in rows if "label" in r],
+            [
+                ("翻译工具栏", "single"), ("代码解读", "code"), ("使用反馈…", "feedback"),
+                ("软件更新", "refresh"), ("悬浮球设置", "settings"),
+            ],
+        )
+        self.assertIs(rows[4], b.host.update_row.return_value)
+        with patch.object(launcher, "show_app") as show:
+            rows[0]["command"]()
+            rows[1]["command"]()
+            self.assertEqual(show.call_args_list, [call(code=False), call(code=True)])
+        rows[3]["command"]()
+        b.host.open_feedback.assert_called_once_with()
+
+    def test_settings_keep_skin_switch_sound_and_per_character_controls(self):
+        b = self.ball
+        b.skin, b.custom, b.audible = "naiwa", (b"example", 1), True
+        rows = b.rows()[-1]["children"]()
+        options = {r["label"]: r for r in rows if "label" in r}
+        self.assertEqual(
+            list(options),
+            ["墨翎小乌鸦", "奶蛙", "悬浮球音效", "自选笑声…", "恢复默认笑声", "隐藏悬浮球"],
+        )
+        self.assertEqual([r["selected"] for r in rows if r.get("kind") == "radio"], [False, True])
+        options["墨翎小乌鸦"]["command"]()
+        b.store.choose.assert_called_once_with("crow")
+        with patch.object(orb_sound, "stop") as stop:
+            options["悬浮球音效"]["command"]()
+            stop.assert_called_once_with()
+        self.assertFalse(b.audible)
+        options["恢复默认笑声"]["command"]()
+        self.assertIsNone(b.custom)
+        b.skin = "crow"
+        self.assertNotIn("自选笑声…", [row.get("label") for row in b.settings_rows()])
+        options["隐藏悬浮球"]["command"]()
+        b.store.choose.assert_called_with("off")
+        b.root.quit.assert_not_called()
+
+    def test_preview_quit_preserves_feedback(self):
+        host = self.ball.host
+        with patch.object(orb, "messagebox") as dialogs:
+            orb._quit_preview(host)
+            host.open_feedback.assert_called_once_with()
+            dialogs.showinfo.assert_called_once()
+            host.root.quit.assert_not_called()
+            host.feedback = None
+            orb._quit_preview(host)
+            host.root.quit.assert_called_once()
 
     def test_laugh_pose_and_return_to_rest(self):
         self.assertEqual([pose_at(t) for t in (0, .07, .18, .29, .4, 1.5)], [0, 1, 2, 1, 2, 0])
@@ -223,6 +272,60 @@ class OrbTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 orb_sound.short_wav(invalid)
 
-    def test_missing_preferences_are_inert(self):
-        with patch.object(Path, "read_text", side_effect=OSError):
-            self.assertEqual(orb.load_options(Path("preview.json")), {})
+    def test_preview_options_never_read_or_write_the_installed_profile(self):
+        with (
+            patch.object(settings, "_read", side_effect=AssertionError("unexpected HKCU read")),
+            patch.object(settings, "_write", side_effect=AssertionError("unexpected HKCU write")),
+            patch.object(Path, "read_text", return_value='{"skin":"crow","sound":false}'),
+            patch.object(Path, "write_text", autospec=True) as save,
+        ):
+            store = PreviewStore(Path("mock"), Mock())
+            self.assertEqual(store.skin, "crow")
+            self.assertFalse(store.load()["sound"])
+            store.save("naiwa", x=-47, y=721, sound=True)
+            self.assertEqual(save.call_args.args[0], Path("mock/preview.json"))
+            self.assertEqual(
+                json.loads(save.call_args.args[1]),
+                {"skin": "naiwa", "x": -47, "y": 721, "sound": True},
+            )
+            self.assertEqual(store.exit_label, "退出悬浮球预览")
+
+    def test_missing_or_malformed_preview_preferences_fall_back_silently(self):
+        with patch.object(Path, "read_text", side_effect=[OSError, "[", "[]", '{"skin":{}}']):
+            for _ in range(4):
+                self.assertEqual(PreviewStore(Path("mock"), Mock()).skin, "naiwa")
+
+    def test_preview_runs_its_own_loop_without_starting_app_services(self):
+        folder = Path("mock")
+        root = Mock()
+        host = Mock(root=root, feedback=None)
+        with (
+            patch.object(orb.language, "initialize"),
+            patch.object(orb.tk, "Tk", return_value=root),
+            patch.object(win32, "enable_dpi_awareness"),
+            patch.object(win32, "create_event", return_value=(91, False)),
+            patch.object(win32, "signalled", return_value=False),
+            patch.object(win32, "close_handle") as closed,
+            patch.object(Path, "read_text", side_effect=FileNotFoundError),
+            patch("crow_overlay_app.ui.host.AppHost", return_value=host) as create_host,
+            patch.object(orb, "Orb") as create_badge,
+        ):
+            def mainloop():
+                owner, assets, store, skin = create_badge.call_args.args
+                self.assertEqual((owner, assets, skin), (host, folder, "naiwa"))
+                self.assertIsInstance(store, PreviewStore)
+                store.choose("crow")
+                store.choose("off")
+
+            root.mainloop.side_effect = mainloop
+            orb.run(folder)
+        create_host.assert_called_once_with(root, root.quit)
+        host.start.assert_not_called()
+        host.observe.assert_not_called()
+        create_badge.return_value.apply_skin.assert_called_once_with("crow")
+        create_badge.return_value.save.assert_called_once_with()
+        create_badge.return_value.dispose.assert_called_once_with()
+        host.close.assert_called_once_with()
+        root.quit.assert_called_once_with()
+        root.destroy.assert_called_once_with()
+        closed.assert_called_once_with(91)

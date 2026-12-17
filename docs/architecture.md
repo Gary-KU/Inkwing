@@ -2,7 +2,7 @@
 
 [中文使用说明](../README.zh-CN.md) · [English](../README.md) · [更新日志](../CHANGELOG.md) · [翻译器配置](translators.md) · [离线基准](#离线基准)
 
-这里按 v1.3.0 代码说明应用边界。入口规模、轮询对比和离线耗时保留 v1.2.0 的历史记录，便于复测。先看三个日常操作。
+本文以 v1.3.7 源码为准，说明翻译、代码解读和桌面伙伴如何共享服务、交接框选权并隔离用户设置。入口规模、轮询对比和离线耗时保留 v1.2.0 的历史记录，便于复测。
 
 | 操作 | 决定结果的机制 |
 | --- | --- |
@@ -10,19 +10,23 @@
 | 重选刚看过的文字 | 相同像素可以复用上一次识别。相同文字能否复用译文，还要看语言、引擎和本机优先策略。 |
 | 选择「仅本机翻译」或「自定义翻译器」 | 这两条路径各自独立。服务不可用时显示错误，均不会把待译文字交给内置在线备用服务。 |
 
-## v1.3.0 的职责边界
+## v1.3.7 的职责边界
 
 | 开发时要改什么 | 应该看哪里 | 需要保持的约定 |
 | --- | --- | --- |
+| 入口与进程唤醒 | [bootstrap.py](../crow_overlay_app/bootstrap.py) 分派当前进程，[launcher.py](../crow_overlay_app/platform/launcher.py) 唤醒或启动另一端 | 两个源码入口和打包程序共用同一分派逻辑。显示窗口与发起框选分开处理 |
+| 进程内共享服务 | [host.py](../crow_overlay_app/ui/host.py) 的 `AppHost` 与 [appearance.py](../crow_overlay_app/ui/appearance.py) 的 `ThemeWatch` | 每个主程序进程一个宿主。多个偏好订阅共享一次注册表通知，按值变化回调 |
+| 桌面伙伴 | [companion.py](../crow_overlay_app/ui/companion.py) 管理所有权，[orb.py](../crow_overlay_app/ui/orb.py) 处理交互，[orb_store.py](../crow_overlay_app/ui/orb_store.py) 负责存取 | 同一 Windows 会话中，翻译和解读只显示一个悬浮球。独立预览的角色和位置单独保存 |
+| 菜单、更新与反馈 | [menu.py](../crow_overlay_app/ui/menu.py)、[menu_art.py](../crow_overlay_app/ui/menu_art.py) 与 [updater.py](../crow_overlay_app/ui/updater.py) | 显式指定图标与文本语义。主窗口和悬浮球共用更新服务，打开菜单不触发联网 |
 | 滚轮锁定和双击结束 | [wheel.py](../crow_overlay_app/platform/wheel.py) 的 `WheelLock` 与 `InlineClick` | Windows 钩子线程仅处理输入，窗口操作留给 Tk 主线程 |
 | 浮条淡入淡出和自动隐藏 | [immersive.py](../crow_overlay_app/ui/immersive.py) 的 `Fade`、`AutoHide` 和 `near` | 调度和取消动画都在 Tk 线程上进行。选区外的磨砂由 [inline.py](../crow_overlay_app/ui/inline.py) 的 `Focus` 绘制 |
 | 选区、面板和按钮 | [geometry.py](../crow_overlay_app/ui/geometry.py) 计算面板位置，[tool_layout.py](../crow_overlay_app/ui/tool_layout.py) 计算按钮矩形 | 绘制和点击使用相同的缩放边界 |
 | 设置窗口 | [ReaderSettings](../crow_overlay_app/ui/reader_settings.py) 与 [TranslatorSettings](../crow_overlay_app/ui/translator.py) 共用 [InsetForm](../crow_overlay_app/ui/forms.py) | 复用表单行、密钥遮挡和截图保护。两类服务的地址、授权和凭据各自管理 |
 | 原位提示浮条 | [hud.py](../crow_overlay_app/ui/hud.py) 的 `InlineHUD` 呈现状态，[profiles.py](../crow_overlay_app/code_reader/profiles.py) 管理 `hud_id`、`hud_enabled`、`set_hud` | 原位授权对应确认过的服务和模型 |
 | 引擎路由 | [engine.py](../crow_overlay_app/translate/engine.py) 的 `OCR_ONLY` 与 `OFFLINE_PACK` | 前者只提取文字，后者在本机翻译。持久化值仍为「仅识别文字」和「仅本机翻译」 |
-| 语言与显示偏好 | [language.py](../crow_overlay_app/config/language.py)、[english.py](../crow_overlay_app/config/english.py) 与 [preferences.py](../crow_overlay_app/ui/preferences.py) | 在载入界面前选定语言。命令行 `--lang=zh` 或 `--lang=en` 只覆盖当前启动，不改写已保存的偏好 |
+| 语言与显示偏好 | [language.py](../crow_overlay_app/config/language.py) 与 [preferences.py](../crow_overlay_app/ui/preferences.py) | 支持跟随系统和五种界面语言。`--lang=` 接受 `zh`、`zh-Hant`、`en`、`ja`、`ko`，只覆盖当前进程 |
 
-两个程序沿用 `HKCU\Software\CrowOverlay` 的偏好、Windows 凭据目标前缀和既有启动路径。解读窗口的唤醒与框选事件由 [shortcut.py](../crow_overlay_app/platform/shortcut.py) 定义，翻译窗口的唤醒事件由 [hotkeys.py](../crow_overlay_app/platform/hotkeys.py) 定义。更换产品显示名称或界面语言不会改变进程间事件名。
+两个程序沿用 `HKCU\Software\CrowOverlay` 的偏好、Windows 凭据目标前缀和既有启动路径。显示名称和界面语言不影响持久化值、角色 ID 或进程间事件名。
 
 ## 从 v1.1.7 到 v1.2.0 的五阶段重构
 
@@ -33,7 +37,7 @@
 | 单元测试文件 | 5 | 37 |
 | 以 `test_` 开头的测试函数和方法 | 48 | 247 |
 
-行数包含空行与注释。在 v1.2.0 中，两个启动文件只负责选择入口，原先的功能迁到下文的六个包中。测试数量按两个版本中 `test_*.py` 的定义统计。v1.2.0 在 Windows 上实际运行了全部 247 项。另外还有启动真实窗口的冒烟验证和独立的离线基准。测试数无法代替分支覆盖率。
+行数包含空行与注释。在 v1.2.0 中，两个启动文件只负责选择入口，原先的功能迁到当时的六个包中。测试数量按两个版本中 `test_*.py` 的定义统计。v1.2.0 在 Windows 上实际运行了全部 247 项。另外还有启动真实窗口的冒烟验证和独立的离线基准。测试数无法代替分支覆盖率。
 
 ### 五次可以独立审阅的重构
 
@@ -49,18 +53,76 @@
 
 ## 模块与运行边界
 
-[翻译入口](../crow_overlay.pyw)按启动参数分派到翻译、解读或校验程序。[解读入口](../crow_code.pyw)仍可单独启动。导入入口文件不会打开窗口，测试可以独立加载业务模块。
+[翻译入口](../crow_overlay.pyw)和[解读入口](../crow_code.pyw)只在直接运行时调用 [`bootstrap.launch()`](../crow_overlay_app/bootstrap.py)。启动时先由 [`before_launch()`](../crow_overlay_app/ui/welcome.py) 判断是否显示欢迎页，取消则退出。随后初始化语言并按需导入目标模块。解读入口或 `--code` 进入解读窗口，翻译入口的 `--verify` 或 `--test` 进入冒烟验证，其余情况进入翻译主循环。
 
 | 包 | 负责的工作 | 关键入口 |
 | --- | --- | --- |
-| `config` | 读写当前 Windows 用户的首选项，解析服务配置，保留已有设置 | [settings.py](../crow_overlay_app/config/settings.py) |
-| `platform` | 延迟绑定 Win32 API，管理热键、命名事件、窗口、输入与凭据 | [win32.py](../crow_overlay_app/platform/win32.py)、[shortcut.py](../crow_overlay_app/platform/shortcut.py) |
+| `config` | 读写当前用户的偏好，解析服务配置，定义语言和角色元数据 | [settings.py](../crow_overlay_app/config/settings.py)、[characters.py](../crow_overlay_app/config/characters.py) |
+| `platform` | 延迟绑定 Win32 API，管理热键、命名事件、启动、窗口、输入与凭据 | [win32.py](../crow_overlay_app/platform/win32.py)、[shortcut.py](../crow_overlay_app/platform/shortcut.py)、[launcher.py](../crow_overlay_app/platform/launcher.py) |
 | `ocr` | 在本机调用 Tesseract。翻译保留行框，代码识别保留缩进和行序 | [translation.py](../crow_overlay_app/ocr/translation.py)、[code.py](../crow_overlay_app/ocr/code.py) |
 | `translate` | 管理会话、任务取消、段落合并、服务选择和模型进程 | [session.py](../crow_overlay_app/translate/session.py)、[workers.py](../crow_overlay_app/translate/workers.py) |
 | `code_reader` | 管理解读任务、本地提示、流式结果和行号映射 | [controller.py](../crow_overlay_app/code_reader/controller.py)、[annotations.py](../crow_overlay_app/code_reader/annotations.py) |
-| `ui` | 管理 Tk 生命周期、桌面遮罩、窗口布局、控件和图层绘制 | [overlay.py](../crow_overlay_app/ui/overlay.py)、[reader.py](../crow_overlay_app/ui/reader.py) |
+| `updates` | 整理发布信息，协调每日检查，执行可取消的检查、下载和校验。工作线程不持有 Tk 对象 | [release.py](../crow_overlay_app/updates/release.py)、[jobs.py](../crow_overlay_app/updates/jobs.py) |
+| `ui` | 管理 Tk 生命周期、共享服务、菜单、桌面伙伴、窗口布局和图层绘制 | [overlay.py](../crow_overlay_app/ui/overlay.py)、[reader.py](../crow_overlay_app/ui/reader.py)、[host.py](../crow_overlay_app/ui/host.py) |
 
 翻译与代码解读可分别运行在两个进程中，各有自己的 Tk 主线程。热键监听线程传递按键和请求编号，后台任务传递数据或 Pillow 图像。**更新控件、创建 `ImageTk.PhotoImage` 和操作窗口都由创建窗口的 Tk 主线程完成。** 跨进程协调使用 Windows 会话内的命名对象。
+
+### 启动、唤醒与框选
+
+[`platform.launcher`](../crow_overlay_app/platform/launcher.py) 先向已有进程发送命名事件，无法唤醒时才创建进程。源码模式从 [paths.py](../crow_overlay_app/paths.py) 取得脚本绝对路径，优先使用同目录的 `pythonw.exe`，缺失时使用当前解释器。打包模式直接复用当前可执行文件，解读端追加 `--code`。两种方式都无需查询安装器 GUID，也不依赖默认安装路径。
+
+| Windows 会话内的命名事件 | 用途 |
+| --- | --- |
+| [`Local\CrowOverlayAppShow`](../crow_overlay_app/platform/hotkeys.py) | `show_app()` 唤醒翻译工具条 |
+| [`Local\CrowCodeReaderShow`](../crow_overlay_app/platform/shortcut.py) | `show_app(code=True)` 唤醒解读窗口，保留正在查看的内容 |
+| [`Local\CrowCodeReaderCapture`](../crow_overlay_app/platform/shortcut.py) | `capture_code(ticket)` 通知解读端接手本次框选 |
+| [`Local\InkwingDesktopCompanion`](../crow_overlay_app/ui/companion.py) | 持有者显示悬浮球，另一端可通知它刷新角色 |
+| [`Local\InkwingDailyCheck`](../crow_overlay_app/updates/jobs.py) | 短暂保护每日检查时间的读取和写入，避免两个进程重复预约 |
+
+命名事件只负责通知。已有解读进程从 `CaptureSwitch` 的共享映射 `Local\CrowCaptureSwitch2` 读取请求，冷启动则携带 `--capture --ticket=…`。[`open_code()`](../crow_overlay_app/ui/actions.py) 在结束当前翻译前核对请求，启动器沿用原编号，避免旧请求抢走新选区。
+
+[翻译选区](../crow_overlay_app/ui/selection.py)和[解读选区](../crow_overlay_app/ui/reader_selection.py)通过 `win32.activate_picker()` 给框选窗口的 HWND 设置 `Inkwing.SelectionPicker` 属性，结束时调用 `clear_picker()`。[orb_host.py](../crow_overlay_app/platform/orb_host.py) 通过 `win32.is_picker()` 识别前台框选窗口，普通半透明 Tk 窗口不会被误判。系统 `Win+Shift+S` 仍按 Windows 截图进程识别。
+
+### 进程内的服务生命周期
+
+`OverlayController` 保留 `SelectionController`、`OverlayWindows`、`ToolbarController`、`ResultCard`、`OverlayActions` 五个 Mixin 及原继承顺序。热键竞争、焦点切换和翻译状态机仍由原控制器处理，解读任务仍归 [CodeReaderController](../crow_overlay_app/code_reader/controller.py) 管理。
+
+翻译和解读分别显式创建一个 [`AppHost`](../crow_overlay_app/ui/host.py)。宿主接收调用方的 Tk 根窗口，负责进程内的更新、伙伴、偏好订阅以及可重复唤起的反馈和欢迎窗口。调用方保留 Tcl 解释器的所有权。
+
+1. `observe(theme, apply)` 建立一个 [`ThemeWatch`](../crow_overlay_app/ui/appearance.py)。外观、每日检查开关和后续接入的角色各自调用 `subscribe(read, changed, initial)`，保存各自的前值。只有值发生变化时才调用 `changed(value)`，订阅者可以独立退订。
+2. `start()` 启动更新调度并接入桌面伙伴。只为框选而启动的解读进程传入 `defer_companion=True`，等主窗口首次显示才调用 `attach_companion()`。
+3. `close()` 可重复调用。它先停止偏好通知，再释放伙伴、更新任务、欢迎页和反馈窗口，最后由调用方销毁 Tk 根窗口。
+
+`ThemeWatch` 共用一次异步 `RegNotifyChangeKeyValue` 注册。正常情况下 Tk 每 240 毫秒检查事件，收到通知后重新注册并采样。注册表键尚未创建或通知不可用时，每 2.5 秒重试。本地保存后可直接 `refresh()`，稍后到达的同值通知不会重复触发回调。
+
+### 桌面伙伴与独立预览
+
+[characters.py](../crow_overlay_app/config/characters.py) 集中定义 `off`、`crow`、`naiwa`。`CHARACTERS` 保存两个可见角色的未翻译名称、强调色、动画与声音参数、贴图及录音标识，供[角色选择器](../crow_overlay_app/ui/companion_picker.py)、[绘制](../crow_overlay_app/ui/orb_art.py)和[播放](../crow_overlay_app/platform/orb_sound.py)共用。
+
+启用后，只有创建伙伴事件的进程绘制悬浮球，每 240 毫秒检查桌面状态。另一进程立即关闭重复句柄，每 1.5 秒检查一次所有者是否仍在，原进程退出后可接手。关闭伙伴会取消它的定时器、释放窗口与句柄。
+
+[`Orb`](../crow_overlay_app/ui/orb.py) 通过 [`CompanionStore`](../crow_overlay_app/ui/orb_store.py) 读写偏好。`choose` 负责切换或关闭角色，`save` 负责保存当前交互状态。
+
+| 使用场景 | 存储实现 | 写入边界 |
+| --- | --- | --- |
+| 主程序内嵌悬浮球 | `RegistryStore` | 位置与声音只写 `DesktopCompanionOptions`。明确选择角色时才写 `DesktopCompanion`，避免拖动结束时覆盖另一个进程刚选的角色 |
+| 独立预览 | `PreviewStore` | 使用预览目录的 `preview.json` 保存 `skin`、`x`、`y`、`sound`。角色无效时回退到奶蛙，目录只读时仍可体验当前会话 |
+
+独立预览拥有自己的 Tk 主循环，复用宿主提供的手动更新和反馈入口，不调用 `host.start()`，不会启动每日检查或争用主程序的伙伴事件。
+
+### 菜单契约与共享更新
+
+[`Menu`](../crow_overlay_app/ui/menu.py) 处理页面栈、键盘和点击。[`menu_art`](../crow_overlay_app/ui/menu_art.py) 在布局时一次性解析文本，以同一份结果测量、绘制并生成命中区域。悬浮球的紧凑菜单复用相同规则。
+
+| 菜单行字段 | 调用约定 |
+| --- | --- |
+| `label`、`detail` | 默认传入未翻译的消息键（key）。动态内容通过 `label_args`、`detail_args` 传参，例如 `detail="新版 v{0}"` 配 `detail_args=(version,)` |
+| `literal`、`detail_literal` | 分别标记需要原样显示的主文案或说明，如模型名、历史文字或版本号。跳过翻译和格式化。子菜单返回行继承父项的 `literal` 与 `label_args` |
+| `icon` | 显式指定图标。绘制层不根据显示文案推断图标，主题色样用 `icon="swatch"` |
+
+主窗口的「更新与反馈」和悬浮球的「软件更新」共用 [`support_row(host, compact=…)`](../crow_overlay_app/ui/updater.py)。悬浮球通过 `host.update_row()` 获取紧凑版本，反馈单独连接 `host.open_feedback()`。两处调用同一进程的 `host.updates`，共享检查任务、窗口和每日开关。
+
+构建菜单只读取本地版本提示。自动检查由 [`jobs.reserve_check()`](../crow_overlay_app/updates/jobs.py) 跨进程协调，关闭每日检查或使用仅本机翻译、仅识别文字、自定义翻译器时跳过。缓存版本只用于提示，下载前需重新核实发布信息。下载和启动安装程序分别需要用户确认。
 
 ## 从框选到原位译文
 
@@ -216,6 +278,10 @@ py -3.12 -B -m tests.smoke --verify --offline
 
 | 修改范围 | 优先查看的用例 |
 | --- | --- |
+| 启动与平台 | [入口分派、源码和打包启动、过期请求、框选标记](../tests/test_launcher.py) · [自启动与已有命令保护](../tests/test_startup.py) · [Win32 句柄与命名事件](../tests/test_win32.py) |
+| 共享偏好与界面 | [主题通知](../tests/test_materials.py) · [欢迎页草稿、提交与跨进程变更](../tests/test_welcome.py) · [菜单本地化、图标与高 DPI 命中](../tests/test_menu.py) |
+| 桌面伙伴 | [所有权交接与注册表保存](../tests/test_companion.py) · [单击、双击、拖动和预览隔离](../tests/test_orb.py) · [声音资源](../tests/test_orb_sound.py) |
+| 更新与反馈 | [每日限次、用户确认与取消](../tests/test_updater.py) · [草稿复用与提交边界](../tests/test_feedback.py) |
 | 快捷键与选区 | [延迟消息、时钟回绕与框选权交接](../tests/test_capture.py) · [空闲定时器与隐藏浮条](../tests/test_overlay_performance.py) |
 | 识别与重译 | [取消识别后停止提交文字](../tests/test_workers.py) · [切换服务时避免发送过期画面](../tests/test_translator_switch.py) |
 | 在线备用 | [并行需要用户开启、首个有效结果与 MyMemory 等待顺序](../tests/test_translation_speed.py) |

@@ -4,12 +4,14 @@ import tkinter as tk
 import winreg
 from collections.abc import Callable
 from ctypes import wintypes as wt
+from typing import TypeVar
 
 from crow_overlay_app.config.settings import REGISTRY_PATH
 from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.theme import theme_name
 
 REG_NOTIFY_CHANGE_LAST_SET = 4
+T = TypeVar("T")
 _notify = win32.bind(
     "advapi32",
     "RegNotifyChangeKeyValue",
@@ -27,12 +29,37 @@ class ThemeWatch:
 
     def __init__(self, root: tk.Misc, callback: Callable[[str], None], initial: str) -> None:
         self.root = root
-        self.callback = callback
-        self.name = initial
-        self.preferences_changed: Callable[[], None] | None = None
+        self._listeners: list[Callable[[], None]] = []
+        self.subscribe(theme_name, callback, initial)
         self.key = self.event = self.timer = None
         self._arm()
         self._tick(first=True)
+
+    def subscribe(
+        self, read: Callable[[], T], changed: Callable[[T], None], initial: T
+    ) -> Callable[[], None]:
+        """Deliver only value changes. Writers may refresh before the native event arrives."""
+        previous = initial
+
+        def sample() -> None:
+            nonlocal previous
+            value = read()
+            if previous != value:
+                previous = value
+                changed(value)
+
+        def unsubscribe() -> None:
+            if sample in self._listeners:
+                self._listeners.remove(sample)
+
+        self._listeners.append(sample)
+        return unsubscribe
+
+    def refresh(self) -> None:
+        """Take one snapshot per subscription on the Tk thread."""
+        for sample in tuple(self._listeners):
+            if sample in self._listeners:
+                sample()
 
     def _arm(self) -> None:
         try:
@@ -55,12 +82,7 @@ class ThemeWatch:
             self._arm()
         self.timer = self.root.after(240 if self.event else 2500, self._tick)
         if first or changed:
-            current = theme_name()
-            if current != self.name:
-                self.name = current
-                self.callback(current)
-            if self.preferences_changed is not None:
-                self.preferences_changed()
+            self.refresh()
 
     def _release(self) -> None:
         if self.key is not None:
@@ -71,6 +93,7 @@ class ThemeWatch:
             self.event = None
 
     def close(self) -> None:
+        self._listeners.clear()
         if self.timer is not None:
             self.root.after_cancel(self.timer)
             self.timer = None

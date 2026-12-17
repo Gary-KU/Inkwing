@@ -26,13 +26,12 @@ from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.translate.workers import WorkerPool
 from crow_overlay_app.ui import projection as pr
 from crow_overlay_app.ui.actions import OverlayActions
-from crow_overlay_app.ui.appearance import watch_theme
 from crow_overlay_app.ui.card import ResultCard
+from crow_overlay_app.ui.host import AppHost
 from crow_overlay_app.ui.menu import Menu
 from crow_overlay_app.ui.selection import SelectionController
 from crow_overlay_app.ui.theme import px, theme_name, tokens
 from crow_overlay_app.ui.toolbar import ToolbarController
-from crow_overlay_app.ui.updater import Updates
 from crow_overlay_app.ui.windows import OverlayWindows
 
 IDLE_KEY_MS = 32
@@ -89,9 +88,8 @@ class OverlayController(
         self.translator_settings = None
         self.appearance = None
         self.tokens = tokens(theme_name())
-        self.theme_watch = None
         self.menu = Menu(self.root)
-        self.updates = Updates(
+        self.host = AppHost(
             root, root.quit, busy=lambda: self.session.phase != "idle" or self.menu.visible()
         )
         self.build_windows()
@@ -153,10 +151,9 @@ class OverlayController(
 
     def run(self, signal: StartupSignal | None = None, *, quiet: bool = False) -> int:
         """Own all Tk callbacks and release desktop resources even on startup failure."""
-        host = None
         try:
             self.apply_theme(self.tokens.name)
-            self.theme_watch = watch_theme(self.root, self.refresh_appearance, self.appearance)
+            self.host.observe(self.appearance, self.refresh_appearance)
             if signal is not None:
                 self.hotkeys = HotkeyCoordinator(self.captures, self.keys)
                 if not self.hotkeys.start():
@@ -172,20 +169,13 @@ class OverlayController(
                 if not quiet:
                     self.home()
                     self.root.after(6500, self.hide_home)
-                self.updates.start()
-                from crow_overlay_app.ui import companion
-
-                host = companion.attach(self.root, self.theme_watch)
+                self.host.start()
             self.workers.start()
             self.poll_keys()
             self.root.mainloop()
             return 0
         finally:
-            if host:
-                host.close()
-            self.updates.close()
-            if self.theme_watch:
-                self.theme_watch.close()
+            self.host.close()
             self.scroll_lock.close()
             self.quiet()
             if self.hotkeys:

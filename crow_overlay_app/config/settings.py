@@ -9,10 +9,12 @@ import json
 import winreg
 from collections.abc import Callable
 
+from crow_overlay_app.config.characters import CHARACTERS, OFF
+
 REGISTRY_PATH = r"Software\CrowOverlay"
 APPEARANCE = "Appearance"
 COMPANION = "DesktopCompanion"
-COMPANIONS = ("off", "crow", "naiwa")
+COMPANIONS = (OFF, *CHARACTERS)
 COMPANION_OPTIONS = "DesktopCompanionOptions"
 DISPLAY_MODE = "DisplayMode"
 TRANSLATION_ENGINE = "TranslationEngine"

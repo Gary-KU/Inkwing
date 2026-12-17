@@ -1,4 +1,4 @@
-"""Local preview artwork. Draw the badge separately from its click-through reaction."""
+"""Companion artwork. Draw the badge separately from its click-through reaction."""
 
 import io
 import math
@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+from crow_overlay_app.config.characters import CHARACTERS, CROW, NAIWA
 from crow_overlay_app.paths import ICON
 from crow_overlay_app.ui.drawing import AA
 from crow_overlay_app.ui.theme import blend
@@ -37,9 +38,10 @@ class Laugh:
     """Decode the local alpha animation on demand, synced to the original WAV."""
 
     @classmethod
-    def load(cls, folder: Path, size: int):
-        animation = folder / "naiwa-laugh.webp"
-        sound = folder / "naiwa-laugh.wav"
+    def load(cls, folder: Path, size: int) -> "Laugh | None":
+        base = folder / CHARACTERS[NAIWA].laugh
+        animation = base.with_suffix(".webp")
+        sound = base.with_suffix(".wav")
         try:
             with wave.open(str(sound), "rb") as audio:
                 duration = audio.getnframes() / audio.getframerate()
@@ -80,6 +82,11 @@ class Laugh:
 
 
 class Artwork:
+    @classmethod
+    def from_folder(cls, folder: Path, diameter: int) -> "Artwork":
+        """Share the desktop sprite source with the welcome preview."""
+        return cls(folder / CHARACTERS[NAIWA].sprite, diameter)
+
     def __init__(self, path: Path, diameter: int):
         self.diameter = diameter
         self.poses = load_poses(path)
@@ -109,7 +116,8 @@ class Artwork:
         n = self.diameter * AA
         active = state == "hover"
         ring = "#e8f6ff" if active else "#393c42"
-        accent = "#ffd666" if skin == "naiwa" else "#73f1ce"
+        character = CHARACTERS[skin]
+        accent = character.accent
         base = Image.new("RGB", (n, n), ring)
         draw = ImageDraw.Draw(base)
         draw.ellipse((0, 0, n - 1, n - 1), ring, outline="#767b83", width=AA)
@@ -117,7 +125,7 @@ class Artwork:
         inner = n - 2 * rim
         mask = Image.new("L", (inner, inner))
         ImageDraw.Draw(mask).ellipse((0, 0, inner - 1, inner - 1), fill=255)
-        if skin == "naiwa":
+        if character.sprite:
             fill = ImageOps.colorize(
                 Image.linear_gradient("L").resize(mask.size), "#fff3cc", "#ffb33b"
             )
@@ -135,7 +143,7 @@ class Artwork:
             outline=blend(accent, "#ffffff", 0.31), width=AA,
         )
         draw.arc((AA, AA, n - AA, n - AA), 219, 310, fill="#f1f3f6", width=AA // 2)
-        if skin == "crow" and pose:
+        if skin == CROW and pose:
             for k in range(2):
                 x = n * (0.78 + k * 0.055)
                 y = n * 0.49
@@ -149,7 +157,8 @@ class Artwork:
         """Keep the feet planted between the independently drawn laughing poses."""
         side = self.size
         frame = Image.new("RGBA", (side, side))
-        beat = next((s for s in (0.86, 0.58, 0.28, 0) if seconds >= s), 0)
+        calls = CHARACTERS[NAIWA].calls
+        beat = next((call[0] for call in reversed(calls) if seconds >= call[0]), 0)
         phase = min(1.0, (seconds - beat) / 0.27)
         bounce = math.sin(math.pi * phase) ** 2
         enter = max(0, 1 - seconds / 0.13) ** 2

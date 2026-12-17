@@ -75,9 +75,10 @@ class SelectionTests(unittest.TestCase):
     def test_code_reader_capture_closes_settings(self):
         with (
             patch.object(SelectionController, "stop"),
-            patch("crow_overlay_app.ui.actions.win32.notify", return_value=True),
+            patch("crow_overlay_app.ui.actions.launcher.capture_code") as capture,
         ):
             self.app.open_code(True, 12)
+        capture.assert_called_once_with(12)
         self.app.translator_settings.close.assert_called_once()
 
 

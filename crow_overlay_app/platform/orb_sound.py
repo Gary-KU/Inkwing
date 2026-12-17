@@ -9,6 +9,8 @@ from array import array
 from functools import lru_cache
 from pathlib import Path
 
+from crow_overlay_app.config.characters import CHARACTERS, CROW
+
 _RATE = 24000
 _playing = threading.Lock()
 _recording = False
@@ -40,20 +42,6 @@ def stop() -> None:
     except (ImportError, OSError, RuntimeError):
         pass
     _recording = False
-
-# Onset, duration, pitch at the beginning, crest and release, relative emphasis.
-_CALLS = {
-    "crow": (
-        (0.00, 0.282, 393, 540, 365, 0.96),
-        (0.32, 0.330, 420, 517, 316, 0.88),
-    ),
-    "naiwa": (
-        (0.00, 0.260, 321, 454, 292, 0.91),
-        (0.28, 0.267, 332, 493, 325, 1.00),
-        (0.58, 0.247, 305, 467, 310, 0.95),
-        (0.86, 0.340, 312, 429, 237, 0.86),
-    ),
-}
 
 
 def _resonate(source, output, start, low, high, bandwidth, weight, openness):
@@ -121,14 +109,15 @@ def _syllable(output, call, bird, rng):
         output[start + i] *= emphasis * taper
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=len(CHARACTERS))
 def clip(skin: str) -> bytes:
     """Synthesize a deterministic, quiet mono WAV once for each mascot."""
-    calls = _CALLS[skin]
+    character = CHARACTERS[skin]
+    calls = character.calls
     output = [0.0] * round(_RATE * sum(calls[-1][:2]))
-    rng = random.Random(387 if skin == "crow" else 863)
+    rng = random.Random(character.seed)
     for call in calls:
-        _syllable(output, call, skin == "crow", rng)
+        _syllable(output, call, skin == CROW, rng)
     gain = 3850 / max(map(abs, output))
     pcm = array("h", (round(value * gain) for value in output))
     stream = io.BytesIO()
@@ -181,7 +170,7 @@ def _play(skin: str, custom: bytes | None = None) -> None:
 
 def play(skin: str, custom: bytes | None = None) -> None:
     """Ignore repeat gestures while a mascot is talking. The caller owns consent."""
-    if skin not in _CALLS or not _playing.acquire(blocking=False):
+    if skin not in CHARACTERS or not _playing.acquire(blocking=False):
         return
     try:
         threading.Thread(target=_play, args=(skin, custom), name="inkwing-orb", daemon=True).start()

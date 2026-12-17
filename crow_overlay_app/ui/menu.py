@@ -15,6 +15,7 @@ class Menu:
     """Coordinate one popup, its submenus, and cached hover states."""
 
     include_in_capture = False
+    compact = False
 
     def __init__(self, root: tk.Misc) -> None:
         self.root = root
@@ -40,8 +41,8 @@ class Menu:
         self.theme = theme
         self.area = work_area(x, y)
         self.anchor = x, y
-        self.scale = dpi_scale(self.root)
-        self.margin = px(tokens(theme).space.sm, self.scale)
+        self.base_scale = dpi_scale(self.root)
+        self.margin = px(tokens(theme).space.sm, self.base_scale)
         win = self.win = tk.Toplevel(self.root, bg=TRANSPARENT_KEY)
         win.withdraw()
         win.overrideredirect(True)
@@ -70,6 +71,7 @@ class Menu:
         """Scale the current page to its work area before showing the window."""
         self.rows, self.title = rows, title
         self.frames = {}
+        self.scale = self.base_scale
         left, top, right, bottom = self.area
         margin = self.margin
         self.hover = None
@@ -83,7 +85,8 @@ class Menu:
             self.highlight(hover)
             width, height = self.view.photo.width(), self.view.photo.height()
         x, y = self.anchor
-        if y + height + margin > bottom and y - height - margin >= top:
+        # Compact pages sit beside the badge. Keep their vertical span next to it.
+        if not self.compact and y + height + margin > bottom and y - height - margin >= top:
             y -= height + margin
         x = max(left + margin, min(x, right - width - margin))
         y = max(top + margin, min(y, bottom - height - margin))
@@ -101,7 +104,9 @@ class Menu:
         if self.hover == index:
             return
         if index not in self.frames:
-            image, self.hits = render(self.rows, self.theme, index, self.title, self.scale)
+            image, self.hits = render(
+                self.rows, self.theme, index, self.title, self.scale, compact=self.compact
+            )
             self.frames[index] = ImageTk.PhotoImage(image, master=self.win)
         self.hover = index
         self.view.photo = self.frames[index]
@@ -148,8 +153,12 @@ class Menu:
         elif "children" in row:
             self.stack.append((self.rows, self.title, index))
             title = row["label"]
+            back = dict(kind="back", label=title, icon="prev")
+            for key in ("literal", "label_args"):
+                if key in row:
+                    back[key] = row[key]
             self.page(
-                [dict(kind="back", label=title), dict(kind="separator"), *row["children"]()], title
+                [back, dict(kind="separator"), *row["children"]()], title
             )
         elif "command" in row:
             self.close()

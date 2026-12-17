@@ -124,6 +124,10 @@ _set_style = user_api("SetWindowLongW", ct.c_long, wt.HWND, ct.c_int, ct.c_long)
 _set_pos = user_api("SetWindowPos", wt.BOOL, wt.HWND, wt.HWND, *([ct.c_int] * 4), wt.UINT)
 _set_capture = user_api("SetWindowDisplayAffinity", wt.BOOL, wt.HWND, wt.DWORD)
 _get_capture = user_api("GetWindowDisplayAffinity", wt.BOOL, wt.HWND, ct.POINTER(wt.DWORD))
+_PICKER_PROPERTY = "Inkwing.SelectionPicker"
+_set_prop = user_api("SetPropW", wt.BOOL, wt.HWND, wt.LPCWSTR, wt.HANDLE)
+_get_prop = user_api("GetPropW", wt.HANDLE, wt.HWND, wt.LPCWSTR)
+_remove_prop = user_api("RemovePropW", wt.HANDLE, wt.HWND, wt.LPCWSTR)
 _set_region = user_api("SetWindowRgn", ct.c_int, wt.HWND, wt.HRGN, wt.BOOL)
 _create_rect = _gdi("CreateRectRgn", wt.HRGN, *([ct.c_int] * 4))
 _create_round = _gdi("CreateRoundRectRgn", wt.HRGN, *([ct.c_int] * 6))
@@ -311,9 +315,20 @@ def raise_window(hwnd: int) -> None:
 
 
 def activate_picker(hwnd: int, x: int, y: int, width: int, height: int) -> None:
+    # A marker shared by Translate and Code Reader lets either companion host
+    # recognize our selectors independently of window class, theme and opacity.
+    _set_prop(hwnd, _PICKER_PROPERTY, 1)
     click_through(hwnd, False)
     place(hwnd, x, y, width, height, activate=True)
     foreground(hwnd)
+
+
+def is_picker(hwnd: int) -> bool:
+    return _get_prop(hwnd, _PICKER_PROPERTY) == 1
+
+
+def clear_picker(hwnd: int) -> None:
+    _remove_prop(hwnd, _PICKER_PROPERTY)
 
 
 def button_down() -> bool:
