@@ -21,7 +21,7 @@
 | 分步欢迎页 | [dialogs/welcome.py](../crow_overlay_app/ui/dialogs/welcome.py) 管理选择草稿，[welcome_view.py](../crow_overlay_app/ui/dialogs/welcome_view.py) 管理控件，[welcome_motion.py](../crow_overlay_app/ui/dialogs/welcome_motion.py) 管理动画 | 预览只改草稿，确认后才写入偏好 |
 | 桌面伙伴 | [manager.py](../crow_overlay_app/ui/companion/manager.py) 管理所有权，[orb.py](../crow_overlay_app/ui/companion/orb.py) 处理交互，[orb_store.py](../crow_overlay_app/ui/companion/orb_store.py) 负责存取 | 同一 Windows 会话中，翻译和解读只显示一个悬浮球。独立预览的角色和位置单独保存 |
 | 菜单、更新与反馈 | [menu.py](../crow_overlay_app/ui/core/menu.py)、[menu_art.py](../crow_overlay_app/ui/core/menu_art.py) 与 [updater.py](../crow_overlay_app/ui/dialogs/updater.py) | 显式指定图标与文本语义。主窗口和悬浮球共用更新服务，打开菜单不触发联网 |
-| 滚轮锁定和双击结束 | [wheel.py](../crow_overlay_app/platform/wheel.py) 的 `WheelLock` 与 `InlineClick` | Windows 钩子线程仅处理输入，窗口操作留给 Tk 主线程 |
+| 滚轮和选区手势 | [wheel.py](../crow_overlay_app/platform/wheel.py) 的 `WheelLock`、`SelectionDismiss` 和 `InlineClick` | Windows 钩子线程仅处理输入和投递事件，Tk 主线程核对事件归属并操作窗口 |
 | 浮条淡入淡出和自动隐藏 | [immersive.py](../crow_overlay_app/ui/core/immersive.py) 的 `Fade`、`AutoHide` 和 `near` | 调度和取消动画都在 Tk 线程上进行。选区外的磨砂由 [inline.py](../crow_overlay_app/ui/reader/inline.py) 的 `Focus` 绘制 |
 | 选区、面板和按钮 | [geometry.py](../crow_overlay_app/ui/core/geometry.py) 计算避让选区的布局，[placement.py](../crow_overlay_app/ui/overlay/placement.py) 处理多屏放置，[tool_layout.py](../crow_overlay_app/ui/core/tool_layout.py) 计算按钮矩形 | 绘制和点击使用相同的缩放边界 |
 | 设置窗口 | [ReaderSettings](../crow_overlay_app/ui/reader/settings.py) 与 [TranslatorSettings](../crow_overlay_app/ui/dialogs/translator.py) 共用 [InsetForm](../crow_overlay_app/ui/core/forms.py) | 复用表单行、密钥遮挡和截图保护。两类服务的地址、授权和凭据各自管理 |
@@ -147,7 +147,7 @@
 | 视图 | 回调协议 | 负责的工作 |
 | --- | --- | --- |
 | [`SelectionPicker`](../crow_overlay_app/ui/overlay/selection.py) | `PickerActions` | 管理全桌面画布、指针捕获和拖选矩形，松手时核对框选权 |
-| [`OverlaySurface`](../crow_overlay_app/ui/overlay/surface.py) | `SurfaceActions` | 管理译文图层、聚焦遮罩、选区边框、截图排除与滚轮锁定 |
+| [`OverlaySurface`](../crow_overlay_app/ui/overlay/surface.py) | `SurfaceActions` | 管理译文图层、聚焦遮罩、选区边框、截图偏好、滚动模式与原文窗口跟踪 |
 | [`ToolbarView`](../crow_overlay_app/ui/overlay/toolbar.py) | `ToolbarActions` | 使用只读的 `ToolbarState` 绘制浮条，按实际显示的按钮矩形处理点击和提示 |
 | [`ResultCardView`](../crow_overlay_app/ui/overlay/card.py) | `CardActions` | 管理卡片正文、复制和朗读，按需打开[本次翻译历史](../crow_overlay_app/ui/overlay/history.py) |
 
@@ -175,10 +175,26 @@ flowchart TD
     J -->|是| L["Tk 显示原文、原位译文、双语或卡片"]
 ```
 
-1. **框选与截图。** 翻译会话依次进入 `waiting`、`pick`、`run`。框选时，提示条允许鼠标穿透到选区画布。检测到其他可交互窗口遮挡时重新置顶。即使用户开启「截图时保留翻译」，[内部取图](../crow_overlay_app/ui/overlay/surface.py)也会临时将相交的浮层排除在采集之外，取图后恢复，避免实时翻译反复读到自己的译文。
+1. **框选与截图。** 翻译会话依次进入 `waiting`、`pick`、`run`。框选提示条先合成静态图再显示，允许鼠标穿透到选区画布。其他可交互窗口遮挡时，先置顶提示条，再将画布放到它正下方，避免半透明遮罩短暂盖住提示条。即使用户开启「截图时保留翻译」，[内部取图](../crow_overlay_app/ui/overlay/surface.py)也会临时将相交的浮层排除在采集之外，取图后恢复，避免实时翻译反复读到自己的译文。
 2. **识别与取消。** 提交时复制选区图像，按任务保存方向、引擎和适用的自定义配置。一个 OCR 线程和两个翻译工作线程在无任务时等待条件变量。识别和翻译各自只保留最新的待处理任务。新任务取消旧令牌，旧请求即使稍后返回，也要经过发布检查和 Tk 侧的会话检查。已经发出的 HTTP 请求无法撤回。
 3. **段落与回排。** [段落模块](../crow_overlay_app/translate/paragraph.py)参考行间距、缩进、栏位和标点合并连续正文，减少逐行请求。译文行数变化时按块回排。[原位绘制](../crow_overlay_app/ui/overlay/projection.py)参考文字周围的背景、字号和对比度，尽量保留原有分隔符。长文可在选区内翻页。图层无法放下时仍可用卡片阅读全文。照片、纹理和复杂多栏页面可能出现修补痕迹或错行。
 4. **实时更新。** 持续框选期间比较最大为 640 × 400 的灰度缩略图。最大像素差小于 22 时视为未变化，通常隔 650 毫秒再检查。等待服务恢复时，同一画面隔 1.5 秒检查重试时间。出现新画面就清除上一帧的识别快照，避免切换引擎时误发旧文字。很细微的变化可能被缩略图过滤。
+
+### 滚动、右键与切换窗口
+
+[`WheelLock.select()`](../crow_overlay_app/platform/wheel.py) 在框选层撤下后，以选区中心下方的根窗口为原文窗口。滚轮按指针所在的根窗口判断，作用范围包含选框外的同一窗口。仅处理标准纵向与横向滚轮消息 `WM_MOUSEWHEEL` 和 `WM_MOUSEHWHEEL`。键盘、滚动条和部分触控板手势可能绕过这条路径。
+
+| 「框选后滚动」 | `TranslationScrollMode` | 原文窗口收到滚轮输入时 |
+| --- | --- | --- |
+| 结束翻译并滚动 | `dismiss` | 投递一次结束请求，放行原始消息，首个滚轮动作也能滚动页面 |
+| 锁定滚动 | `lock` | 拦截滚轮消息，保留当前翻译 |
+| 允许滚动 | `allow` | 放行滚轮消息，保留当前翻译 |
+
+[`settings.scroll_mode()`](../crow_overlay_app/config/settings.py) 优先读取有效的 `REG_SZ` 模式。缺失或无效时，旧 `LockTranslationScroll` 的显式 `DWORD` 值 `1` 对应锁定、`0` 对应允许，其余情况默认 `dismiss`。读取时不改写配置，用户选择新模式时只保存新键。
+
+右键在原文窗口的选区内按下并松开才触发结束。滚动和右键共用 `SelectionDismiss`，Tk 主线程核对对象身份，重选或改模式前排队的旧事件会失效。右键点击浮条打开菜单。按 `Esc` 时依次优先关闭翻译器设置、返回上一级菜单、取消框选或结束翻译。双击原位译文仍可结束，双击卡片正文仍为复制。
+
+[`SelectionFocus`](../crow_overlay_app/platform/orb_host.py) 在框选前记住前台窗口，避免跨屏选取非活动窗口后，焦点还原被误判为切窗。进入 `run` 后，控制器在处理输入、取图前后和接收结果时核对前台窗口。切换到其他应用窗口会结束本次翻译，实时、固定位置和相机开关都不阻止结束。翻译进程自身的面板和识别出的系统截图窗口不会触发切窗结束。
 
 ## Alt+C 与 Alt+X 如何交接选区
 
@@ -207,7 +223,7 @@ sequenceDiagram
 - 共享内存共 8 字节，保存 32 位输入时间和 32 位请求编号。编号最低位区分代码与翻译，其余位标识先后。命名互斥量 `Write` 串行化写入。
 - 热键使用 Windows 消息时间 `MSG.time`。比较近期请求时考虑 32 位时钟回绕。即使较早的 `Alt+C` 消息被延迟处理，也不会因后到而抢回较新的 `Alt+X`。同一毫秒的请求按写入顺序决定。
 - Tk 线程以零超时尝试获取 `Screen`，忙时约 10 毫秒后重试。交接时撤掉旧框选和桌面提示，保留解读窗口中的源码。解读预览和最终结果出队时再次核对请求。
-- [鼠标处理](../crow_overlay_app/platform/wheel.py)将滚轮锁定与双击结束分开。允许滚动时仍可双击原位译文框结束。手势要匹配当前选区、目标窗口和系统双击阈值，旧手势不能结束新会话。双击卡片正文仍为复制。
+- 双击手势独立核对当前选区、目标窗口和系统双击阈值。旧手势不能结束新会话。
 
 ## 翻译请求会去哪里
 
@@ -318,6 +334,7 @@ py -3.12 -B -m tests.smoke --verify --offline
 | 桌面伙伴 | [所有权交接与注册表保存](../tests/test_companion.py) · [单击、双击、拖动和预览隔离](../tests/test_orb.py) · [声音资源](../tests/test_orb_sound.py) |
 | 更新与反馈 | [每日限次、用户确认与取消](../tests/test_updater.py) · [草稿复用与提交边界](../tests/test_feedback.py) |
 | 快捷键与选区 | [延迟消息、时钟回绕与框选权交接](../tests/test_capture.py) · [空闲定时器与隐藏浮条](../tests/test_overlay_performance.py) |
+| 滚动与框选交互 | [旧配置与五语菜单](../tests/test_scroll_modes.py) · [滚轮放行、右键与旧手势失效](../tests/test_selection_gestures.py) · [提示条稳定性与置顶顺序](../tests/test_picker_stability.py) |
 | 识别与重译 | [取消识别后停止提交文字](../tests/test_workers.py) · [切换服务时避免发送过期画面](../tests/test_translator_switch.py) · [失败状态与实时重试](../tests/test_translation_status.py) |
 | 翻译视图 | [浮条绘制和命中](../tests/test_toolbar.py) · [选区与双语面板](../tests/test_focus_material_perf.py) · [原位分页与排版回退](../tests/test_projection.py) · [双击结束当前译文](../tests/test_inline_click.py) |
 | 在线备用 | [并行需要用户开启、首个有效结果与 MyMemory 等待顺序](../tests/test_translation_speed.py) |

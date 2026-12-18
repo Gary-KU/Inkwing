@@ -22,7 +22,7 @@
 
 ## Get started
 
-Run the [Inkwing v1.3.9 installer][setup]. Choose **Browse** to select a writable local folder such as `D:\Apps\Inkwing`. For a new installation or a move, choose a new or empty folder. A folder containing only `Inkwing-Setup-*-x64.exe` installers also works. To update in place, keep the suggested installation folder. Select **Start Inkwing** on the last page. The installer includes Python and OCR for English and Simplified Chinese.
+Run the [Inkwing v1.3.10 installer][setup]. Choose **Browse** to select a writable local folder such as `D:\Apps\Inkwing`. For a new installation or a move, choose a new or empty folder. A folder containing only `Inkwing-Setup-*-x64.exe` installers also works. To update in place, keep the suggested installation folder. Select **Start Inkwing** on the last page. The installer includes Python and OCR for English and Simplified Chinese.
 
 The first launch walks you through five choices.
 
@@ -65,7 +65,7 @@ You should see “Keep this window open during the update.” Choose **Dual** to
 - **Upgrading** — In v1.3.1 or later, choose **Updates & feedback → Check for updates…**. On v1.3.0 or earlier, save your work, exit both apps and run the [installer][setup]. Inkwing keeps your preferences, credentials and `CrowOverlay.exe` filename. If you already have settings, Inkwing skips the welcome screen. The v1.3.0 language pack still works.
 - **Moving to a new folder** — Close Translate and Code Reader. Run the [installer][setup], choose **Browse**, select the new location and confirm the move. If the official v1.3.0 English ↔ Chinese pack is registered on your PC, setup verifies and moves it locally. No second download is needed.
 - **If setup cannot verify the pack** — A damaged or unrecognized pack blocks the move. Keep the current folder to update in place. To move later, repair the pack using the [official installer][pack] and try again.
-- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.9-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
+- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.10-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
 - **Installation** — Installation and optional sign-in launch apply only to your Windows account. The installer creates Start menu shortcuts only. You can uninstall the app and the language pack separately in **Installed apps**.
 - **Language** — Choose **Language** under **···** in Translate or **Appearance** in Code Reader. **System** uses English when your Windows display language is unsupported. Restart each app for changes to take effect. Translation direction, engine and OCR languages are independent of the interface language.
 - **Missing characters** — If Chinese text appears as boxes, add **Chinese (Simplified) Supplemental Fonts** in Windows Optional features and restart Inkwing.
@@ -89,17 +89,26 @@ Choose **Updates & feedback** from **···** in Translate or **Appearance** in 
 | **Dual** | Bilingual | Checking names, numbers and wording against the original. Drag an edge or handle to adjust the selection. |
 | **Card** | Card | Scrolling through a long passage. Double-click to copy the text. Hold <kbd>Space</kbd> while the card or toolbar has focus to see the original. |
 
+**To finish**, right-click inside the selection or press <kbd>Esc</kbd>. If the translator settings or a menu is open, Esc closes the settings or goes back one menu level first. Switching to another app window ends the translation, even in live mode, with the toolbar pinned or with the camera on.
+
 <details>
 <summary>Toolbar, scrolling, screenshots and sound</summary>
 
-Right-click the toolbar or choose **···**. Use the arrow keys to navigate, Enter to select, and Left or Esc to go back.
+Right-click the toolbar or choose **···** to open the menu. Use the arrow keys to navigate, Enter to select, and Left or Esc to go back.
+
+**Scrolling after selection** applies to the window under the center of the selection, even when the pointer moves outside the box. Upgrading preserves any explicit scroll setting from an earlier version.
+
+- **Dismiss translation and scroll** is the default. The first wheel movement ends the translation and still scrolls the source window.
+- **Lock scrolling** blocks the wheel in the source window.
+- **Allow scrolling** keeps the translation open while you scroll.
+
+These options cover standard Windows vertical and horizontal wheel messages. Scrollbars, keyboard navigation and some touchpad gestures can bypass them.
 
 | Setting | What it does |
 | --- | --- |
 | Minimal overlay | Hides the toolbar in Inline view by default. Move near the selection or the toolbar’s last position to bring it back. |
-| Pin position | Keeps the result open when you click elsewhere. Drag the bird, toolbar or card to move them together. |
-| Lock scrolling after selection | Blocks wheel scrolling over the window beneath the center of your selection by default. Keyboard navigation, scrollbars and some touchpad gestures can still move the page. |
-| Include translations in screenshots | Off by default. When the camera icon is highlighted, screen captures, recordings and screen sharing may include the translation. Menus, dialogs, Code Reader and inline notes can appear independently. Inkwing masks API keys and requests capture exclusion while you reveal a key. |
+| Pin position | Keeps the toolbar visible and the result open when you click elsewhere in the same window. Drag the bird, toolbar or card to move them together. |
+| Include translations in screenshots | Off by default. Turn on the camera to include translations in screenshots, recordings and screen sharing. Opening the Windows snipping overlay with Win + Shift + S doesn’t count as switching windows. Menus, dialogs, Code Reader and inline notes can appear independently. Inkwing requests capture exclusion while you reveal an API key. |
 | Appearance | Switch between Daylight, Midnight and Parchment without losing your place in the editor. |
 | Completion sound | Off by default. Live translation plays the sound once per selection. Errors and cancellations stay silent. Code Reader shares this setting. |
 
@@ -213,9 +222,9 @@ Inkwing’s own code is open source under the [MIT License](LICENSE). You can us
 
 The [companion media](packaging/companions/NOTICE.txt) are distributed separately from the MIT license. Third-party components and models retain their own licenses. See the [build and attribution notes](docs/build.md) and the notices bundled with the app and offline pack.
 
-[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.9/Inkwing-Setup-1.3.9-x64.exe
+[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.10/Inkwing-Setup-1.3.10-x64.exe
 [pack]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe
 [demo]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4
 [bilingual]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4
-[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.9/SHA256SUMS.txt
-[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.9
+[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.10/SHA256SUMS.txt
+[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.10

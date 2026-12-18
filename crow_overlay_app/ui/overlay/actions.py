@@ -19,6 +19,12 @@ from crow_overlay_app.ui.overlay.policy import OverlayPolicy
 from crow_overlay_app.ui.overlay.surface import OverlaySurface
 from crow_overlay_app.ui.overlay.toolbar import ToolbarView
 
+_SCROLL_LABELS = {
+    settings.SCROLL_DISMISS: "结束翻译并滚动",
+    settings.SCROLL_LOCK: "锁定滚动",
+    settings.SCROLL_ALLOW: "允许滚动",
+}
+
 
 class MenuActions(Protocol):
     @property
@@ -34,7 +40,8 @@ class MenuActions(Protocol):
     def begin(self, mode: bool) -> None: ...
     def open_code(self) -> None: ...
     def pin(self) -> None: ...
-    def toggle_option(self, key: str) -> None: ...
+    def toggle_immersive(self) -> None: ...
+    def set_scroll_mode(self, mode: str) -> None: ...
     def toggle_capture(self) -> None: ...
     def stop(self) -> None: ...
 
@@ -187,6 +194,17 @@ class OverlayMenus:
             for n in THEMES
         ]
 
+    def scroll_rows(self) -> list[dict]:
+        return [
+            dict(
+                kind="radio",
+                label=_SCROLL_LABELS[mode],
+                selected=mode == self.surface.scroll_mode,
+                command=lambda mode=mode: self.actions.set_scroll_mode(mode),
+            )
+            for mode in settings.SCROLL_MODES
+        ]
+
     def menu_rows(self) -> list[dict]:
         rows = [
             dict(label="单次翻译", icon="single", shortcut="Alt + X",
@@ -227,19 +245,18 @@ class OverlayMenus:
                     kind="check",
                     detail="自动收起浮条",
                     selected=self.toolbar.immersive,
-                    command=lambda: self.actions.toggle_option(settings.IMMERSIVE),
+                    command=self.actions.toggle_immersive,
                 ),
                 dict(
-                    label="框选后锁定滚动", icon="scroll",
-                    kind="check",
-                    selected=self.surface.scroll_enabled,
-                    command=lambda: self.actions.toggle_option(settings.LOCK_SCROLL),
+                    label="框选后滚动", icon="scroll",
+                    kind="cascade",
+                    children=self.scroll_rows,
                     detail="本次未锁定"
-                    if self.surface.scroll_enabled
+                    if self.surface.scroll_mode == settings.SCROLL_LOCK
                     and self.session.phase == "run"
                     and not self.surface.scroll_active
                     and self.policy.wheel
-                    else "",
+                    else _SCROLL_LABELS[self.surface.scroll_mode],
                 ),
                 dict(
                     label="截图时保留翻译", icon="capture",

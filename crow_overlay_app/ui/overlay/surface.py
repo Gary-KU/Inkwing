@@ -9,7 +9,7 @@ from PIL import Image, ImageTk
 
 from crow_overlay_app.config import settings, view_modes
 from crow_overlay_app.config.language import ui
-from crow_overlay_app.platform import wheel, win32
+from crow_overlay_app.platform import orb_host, wheel, win32
 from crow_overlay_app.translate.session import TranslationSession
 from crow_overlay_app.ui.core import geometry as geo
 from crow_overlay_app.ui.core.immersive import Fade
@@ -59,7 +59,8 @@ class OverlaySurface:
         self.focus_dark = None
         self.allow_shade = True
         self.scroll_lock = scroll_lock
-        self.scroll_enabled = settings.read_flag(settings.LOCK_SCROLL)
+        self.scroll_mode = settings.scroll_mode()
+        self._focus: orb_host.SelectionFocus | None = None
         self.overlay_fade = Fade(self.window)
         self.outline.bind("<Motion>", self.rim_hover)
         self.outline.bind("<ButtonPress-1>", self.rim_down)
@@ -88,25 +89,42 @@ class OverlaySurface:
         return self._adjusting is not None
 
     def release_selection(self) -> None:
+        self._focus = None
         self.scroll_lock.close()
         self._adjusting = None
         if self.outline.grab_current() == self.outline:
             self.outline.grab_release()
 
+    def prepare_selection(self) -> None:
+        """Remember the foreground window before the picker takes focus."""
+        if self.policy.dismiss_on_click:
+            self._focus = orb_host.SelectionFocus()
+
+    def left_source(self) -> bool:
+        return self._focus is not None and self._focus.left(self.scroll_lock.source)
+
     def select(self, box: win32.Rect) -> None:
+        if self._focus is None:
+            self.prepare_selection()
         self.allow_shade = True
         self.scroll_lock.select(box)
-        if self.scroll_enabled and self.policy.wheel:
-            self.scroll_lock.enable(True)
+        self.set_scroll(self.scroll_mode)
 
-    def set_scroll(self, enabled: bool) -> None:
-        self.scroll_enabled = enabled
-        if self.session.phase == "run" and self.policy.wheel:
-            self.scroll_lock.enable(enabled)
+    def set_scroll(self, mode: str) -> None:
+        self.scroll_mode = mode
+        if self.policy.wheel and self.session.region and self.session.phase == "run":
+            self.scroll_lock.watch_selection(
+                self.session.region, self.keys,
+                dismiss_scroll=mode == settings.SCROLL_DISMISS,
+                lock_scroll=mode == settings.SCROLL_LOCK,
+            )
+
+    def owns_dismiss(self, request: wheel.SelectionDismiss) -> bool:
+        return self.scroll_lock.selection is request
 
     @property
     def scroll_active(self) -> bool:
-        return self.scroll_lock.active
+        return self.scroll_lock.locked
 
     def owns(self, click: wheel.InlineClick) -> bool:
         return self.scroll_lock.gesture is click
@@ -223,6 +241,7 @@ class OverlaySurface:
         win32.click_through(handle, passthrough)
 
     def hide_layer(self) -> None:
+        self.scroll_lock.panel(0, None)
         self.scroll_lock.watch()
         self.focus_dark = None
         self.veil.withdraw()
@@ -311,6 +330,7 @@ class OverlaySurface:
             return
         if self.window.winfo_ismapped():
             self.actions.pause_for_resize()
+            self.scroll_lock.panel(0, None)
             self.window.withdraw()
         self.session.region = box
         self.shade(area, box)
@@ -444,6 +464,7 @@ class OverlaySurface:
                 self.draw_rim(self.session.region, self.focus_dark)
             self.window.lift()
         self.inline_clicks(inline)
+        self.scroll_lock.panel(win32.get_hwnd(self.window), (x, y, x + image.width, y + image.height))
         if not positions:
             bounds = (
                 min(x, self.session.region[0]),

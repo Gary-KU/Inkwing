@@ -72,6 +72,7 @@ class ToolbarView:
         self._interaction_timer: str | None = None
         self._wink_timer: str | None = None
         self._displayed_tools: ToolbarLayout | None = None
+        self._picker_frame: tuple[ToolbarLayout, str, bool] | None = None
         self.mouse_was_down = self.expanded = False
         self.hover = ""
         bar.bind("<Map>", self.toolbar_mapped, add="+")
@@ -98,6 +99,9 @@ class ToolbarView:
         self.mouse_was_down = True
 
     def reset_interaction(self) -> None:
+        if self._wink_timer is not None:
+            self.root.after_cancel(self._wink_timer)
+            self._wink_timer = None
         self.tool_hint()
         self.expanded = False
         self.hover = ""
@@ -168,6 +172,9 @@ class ToolbarView:
 
     def bird(self, blink: bool = False, *, state: ToolbarState | None = None) -> None:
         """Refresh the mascot in the current frame without redrawing the rest."""
+        # A previous result or blink can still have an eye-open callback in Tk's queue.
+        if self.session.phase in ("pick", "waiting") or self._picker_frame is not None:
+            return
         row = self._displayed_tools
         if self.session.compact or row is None or row.compact:
             return
@@ -186,7 +193,7 @@ class ToolbarView:
 
     def toolbar_mapped(self, event: tk.Event) -> None:
         """A real remap resumes input. Zero opacity still permits immersive pointer reveal."""
-        if event.widget is not self.window:
+        if event.widget is not self.window or self.session.phase in ("pick", "waiting"):
             return
         self.ensure_interaction()
         if not self.session.compact and self._wink_timer is None:
@@ -204,14 +211,39 @@ class ToolbarView:
     def wink(self) -> None:
         """Schedule a brief blink and return to the current mood."""
         self._wink_timer = None
-        if self.session.compact or not self.window.winfo_ismapped():
+        if self.session.phase in ("pick", "waiting") or self.session.compact:
+            return
+        if not self.window.winfo_ismapped():
             return
         self.bird(True)
         self.root.after(130, self.bird)
         self._wink_timer = self.root.after(4100, self.wink)
 
+    def _paint_picker(self) -> None:
+        """Keep one static image for the click-through hint, even across a remap."""
+        row = self.tool_layout(compact=False)
+        key = row, self.tokens.name, self.session.live
+        if key == self._picker_frame:
+            return
+        # Render returns shared cached artwork. Composite only on our private copy.
+        image = render(row, self.tokens.name, live=self.session.live).copy()
+        bird = mascot(self.tokens.name, False, "", row.scale)
+        x, y = row.rect("bird").center
+        image.alpha_composite(bird, (round(x - bird.width / 2), round(y - bird.height / 2)))
+        photo = ImageTk.PhotoImage(image)
+        self.canvas.delete("all")
+        self.canvas.frame = None
+        self.canvas.toolbar = photo
+        self.canvas.create_image(0, 0, image=photo, anchor="nw")
+        self._displayed_tools = row
+        self._picker_frame = key
+
     def paint(self) -> None:
         """Render and install a matching pair of toolbar artwork and input geometry."""
+        if self.session.phase in ("pick", "waiting"):
+            self._paint_picker()
+            return
+        self._picker_frame = None
         state = self.actions.toolbar_state()
         self.canvas.delete("all")
         waiting = self.session.busy or (not self.session.answer and not state.retrying)
@@ -248,8 +280,8 @@ class ToolbarView:
         self.bird(state=state)
 
     def over_toolbar(self, event: tk.Event) -> None:
-        """Update hover state outside a running translation session."""
-        if self.session.phase == "run":
+        """Only the home toolbar handles Tk hover events directly."""
+        if self.session.phase != "idle":
             return
         target = self.tool_at(event.x, event.y) if event.type != tk.EventType.Leave else ""
         if self.hover != target:

@@ -22,7 +22,7 @@ def build_overlay(
         patch.object(surface, "floating_window", side_effect=[Mock(), Mock(), Mock()]),
         patch.object(surface.tk, "Label"),
         patch.object(surface.tk, "Canvas"),
-        patch.object(surface.settings, "read_flag", return_value=False),
+        patch.object(surface.settings, "scroll_mode", return_value=surface.settings.SCROLL_DISMISS),
         patch.object(view_modes, "capture_enabled", return_value=False),
         patch.object(controller, "ToolbarView"),
         patch.object(controller, "ResultCardView"),

@@ -21,7 +21,7 @@ RESULT_MS = 25
 
 class FlowOutput(Protocol):
     def current_translation(self) -> bool: ...
-    def stop(self) -> None: ...
+    def stop(self, *, keep_settings: bool = False) -> None: ...
     def paint(self, msg: str | None = None) -> None: ...
     def display(self) -> None: ...
     def wait_view(self) -> None: ...
@@ -83,7 +83,7 @@ class TranslationFlow:
         if self.session.phase != "run" or not self.session.cached:
             return
         if not self.actions.current_translation():
-            self.actions.stop()
+            self.actions.stop(keep_settings=True)
             return
         self.invalidate()
         self.session.busy = True
@@ -117,7 +117,7 @@ class TranslationFlow:
         ):
             return
         if not self.actions.current_translation():
-            self.actions.stop()
+            self.actions.stop(keep_settings=True)
             return
         if self.surface.resizing:
             self.root.after(150, self.scan, token)
@@ -127,6 +127,9 @@ class TranslationFlow:
             if self._panel_blocks_scan(token, region):
                 return
             image = self.surface.grab_source(region)
+            if not self.actions.current_translation():
+                self.actions.stop(keep_settings=True)
+                return
             # Code Reader can open or move a window in the other process during the grab.
             if self._panel_blocks_scan(token, region):
                 return

@@ -73,6 +73,8 @@ class OverlayController:
             root, session, self.palette, policy, self, self.keys,
             (bar, self.card.window), wheel_lock if wheel_lock is not None else wheel.WheelLock(),
         )
+        for window in (bar, self.card.window, self.picker.window, self.surface.window, self.surface.rim):
+            window.bind("<Escape>", self.cancel_selection, add="+")
         self.drag = PanelDrag(
             root, session, bar, self.card.window, self.toolbar.canvas,
             bar_size=lambda: self.toolbar.tool_layout().size, gap=lambda: self.card_gap,
@@ -102,8 +104,9 @@ class OverlayController:
         self.paint()
 
     def show_picker_hint(self) -> None:
-        self.panels.position(*self.toolbar.center(38))
+        self.toolbar.reset_bar()
         self.paint()
+        self.panels.position(*self.toolbar.center(38))
 
     def hint_tool(self, x: int, y: int) -> str:
         return self.toolbar.tool_at(x, y)
@@ -253,9 +256,13 @@ class OverlayController:
 
     def dispatch_keys(self) -> None:
         if self.session.capture_ticket and not self.current_translation():
-            self.stop()
+            self.stop(keep_settings=True)
         while not self.keys.empty():
             item = self.keys.get()
+            if isinstance(item, wheel.SelectionDismiss):
+                if self.session.phase == "run" and self.surface.owns_dismiss(item):
+                    self.stop(keep_settings=True)
+                continue
             if isinstance(item, wheel.InlineClick):
                 if self.surface.owns(item):
                     self.finish_inline()
@@ -264,26 +271,34 @@ class OverlayController:
             if ticket is not None and ticket != self.captures.current():
                 continue
             if key == ESCAPE:
-                if self.translator_settings is not None:
-                    self.translator_settings.close()
-                elif self.menus.visible():
-                    self.menus.back()
-                elif (
-                    self.session.phase in ("waiting", "pick")
-                    or not crow_shortcut.cancel_code_picker()
-                ):
-                    self.stop()
+                self.cancel_selection()
             elif key in (SINGLE, LIVE):
                 self.begin(key == LIVE, ticket)
             elif key == CODE:
                 self.open_code(True, ticket)
 
-    def current_translation(self) -> bool:
-        return self.session.capture_ticket == self.captures.current()
-
-    def stop(self, idle: bool = False, keep_capture: bool = False) -> None:
-        """Dismiss the entire selection and invalidate outstanding work."""
+    def cancel_selection(self, event: tk.Event | None = None) -> str:
+        """Handle the global Escape and the focused Tk fallback in the same order."""
         if self.translator_settings is not None:
+            self.translator_settings.close()
+        elif self.menus.visible():
+            self.menus.back()
+        elif self.session.phase in ("waiting", "pick", "run"):
+            self.stop()
+        elif event is None and not crow_shortcut.cancel_code_picker():
+            self.stop()
+        return "break"
+
+    def current_translation(self) -> bool:
+        return self.session.capture_ticket == self.captures.current() and (
+            self.session.phase != "run" or not self.surface.left_source()
+        )
+
+    def stop(
+        self, idle: bool = False, keep_capture: bool = False, *, keep_settings: bool = False
+    ) -> None:
+        """Dismiss the entire selection and invalidate outstanding work."""
+        if not keep_settings and self.translator_settings is not None:
             self.translator_settings.close()
         self.surface.release_selection()
         self.toolbar.reset_interaction()
@@ -335,6 +350,7 @@ class OverlayController:
             return
         self.session.phase = "pick"
         self.flow.ensure_result_poll()
+        self.surface.prepare_selection()
         self.picker.show()
 
     def start(self, box: win32.Rect) -> None:
@@ -510,22 +526,33 @@ class OverlayController:
         self.workers.service = profile
         self.flow.activate_engine(tr.CUSTOM)
 
-    def toggle_option(self, key: str) -> None:
-        enabled = not (self.surface.scroll_enabled if key == settings.LOCK_SCROLL else self.toolbar.immersive)
+    def set_scroll_mode(self, mode: str) -> None:
+        if mode not in settings.SCROLL_MODES:
+            return
         try:
             if self.policy.persist:
-                settings.write_flag(key, enabled)
+                settings.write_choice(settings.SCROLL_MODE, mode, settings.SCROLL_MODES)
         except OSError:
-            from tkinter import messagebox
-
-            messagebox.showwarning(
-                ui("墨翎"), ui("无法保存选项，已保留原来的设置。"), parent=self.toolbar.window
-            )
+            self.option_warning()
             return
-        if key == settings.LOCK_SCROLL:
-            self.surface.set_scroll(enabled)
-        else:
-            self.toolbar.set_immersive(enabled)
+        self.surface.set_scroll(mode)
+
+    def toggle_immersive(self) -> None:
+        enabled = not self.toolbar.immersive
+        try:
+            if self.policy.persist:
+                settings.write_flag(settings.IMMERSIVE, enabled)
+        except OSError:
+            self.option_warning()
+            return
+        self.toolbar.set_immersive(enabled)
+
+    def option_warning(self) -> None:
+        from tkinter import messagebox
+
+        messagebox.showwarning(
+            ui("墨翎"), ui("无法保存选项，已保留原来的设置。"), parent=self.toolbar.window
+        )
 
     def switch_view(self, name: str) -> None:
         self.surface.allow_focus()

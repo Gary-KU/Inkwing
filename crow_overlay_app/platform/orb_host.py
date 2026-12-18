@@ -1,6 +1,7 @@
-"""Read foreground window state for the desktop companion without injecting input."""
+"""Identify foreground and clipping windows for the companion and translation surfaces."""
 
 import ctypes as ct
+import os
 from ctypes import wintypes as wt
 from functools import lru_cache
 from pathlib import Path
@@ -53,6 +54,33 @@ def is_snipping_window(hwnd: int) -> bool:
     """Recognize a Windows clipping overlay without confusing it with our picker."""
     pid = wt.DWORD()
     return bool(_owner(hwnd, ct.byref(pid))) and _snipper(pid.value)
+
+
+class SelectionFocus:
+    """Track external foreground changes without mistaking our windows for a switch."""
+
+    def __init__(self) -> None:
+        self.previous = foreground()
+        self._ignored: int | None = None
+
+    def left(self, source: int | None) -> bool:
+        active = foreground()
+        if not active:
+            return False
+        if active == source:
+            self.previous = None
+            return False
+        # The user may select an inactive window on a second monitor. Hiding
+        # the picker can hand focus back to the previously active window.
+        if active == self.previous or active == self._ignored:
+            return False
+        pid = wt.DWORD()
+        if not _owner(active, ct.byref(pid)):
+            return False
+        if pid.value == os.getpid() or capture_active(active):
+            self._ignored = active
+            return False
+        return True
 
 
 def fullscreen(hwnd: int) -> bool:

@@ -1,4 +1,4 @@
-"""Filter wheel and inline mouse input on the Win32 hook thread, without Tk."""
+"""Route selection, wheel and inline input on one Win32 hook thread, without Tk."""
 
 import ctypes as ct
 import threading
@@ -10,6 +10,7 @@ from crow_overlay_app.platform import win32
 _CALLBACK = ct.WINFUNCTYPE(ct.c_ssize_t, ct.c_int, wt.WPARAM, wt.LPARAM)
 _WHEELS = (0x020A, 0x020E)  # WM_MOUSEWHEEL and WM_MOUSEHWHEEL
 _LEFT_DOWN, _LEFT_UP = 0x0201, 0x0202
+_RIGHT_DOWN, _RIGHT_UP = 0x0204, 0x0205
 _double_time = win32.user_api("GetDoubleClickTime", wt.UINT)
 _metric = win32.user_api("GetSystemMetrics", ct.c_int, ct.c_int)
 
@@ -33,6 +34,26 @@ def window_at(point) -> int | None:
     )  # GA_ROOT includes the application's child controls.
 
 
+def _inside(box: win32.Rect, x: int, y: int) -> bool:
+    """Clicks belong to the exact half-open capture, without a hover margin."""
+    left, top, right, bottom = box
+    return left <= x < right and top <= y < bottom
+
+
+class SelectionDismiss:
+    """One close request per selection and scroll mode, identified by object identity."""
+
+    def __init__(self, box: win32.Rect, source: int, events, *, dismiss_scroll: bool):
+        self.box, self.source, self.events = box, source, events
+        self.dismiss_scroll = dismiss_scroll
+        self._queued = False
+
+    def notify(self) -> None:
+        if not self._queued:
+            self._queued = True
+            self.events.put(self)
+
+
 class InlineClick:
     """A pair of completed clicks in one displayed replacement, including its clear gaps."""
 
@@ -44,18 +65,13 @@ class InlineClick:
         self.dy = max(1, _metric(37) // 2)  # SM_CYDOUBLECLK
         self.down = self.first = None
 
-    def _inside(self, x: int, y: int) -> bool:
-        """Clicks belong to the exact half-open capture, without a hover margin."""
-        left, top, right, bottom = self.box
-        return left <= x < right and top <= y < bottom
-
     def _near(self, click, x, y):
         return abs(x - click[0]) <= self.dx and abs(y - click[1]) <= self.dy
 
     def button(self, message, point):
         x, y = point.x, point.y
         if message == _LEFT_DOWN:
-            if not self._inside(x, y) or window_at(point) not in (self.source, self.overlay):
+            if not _inside(self.box, x, y) or window_at(point) not in (self.source, self.overlay):
                 self.first = self.down = None
                 return False
             self.down = x, y, time.monotonic()
@@ -64,7 +80,7 @@ class InlineClick:
         if not click:
             return False
         # Consume the matching release, even when the pointer left the crop.
-        if not self._near(click, x, y) or not self._inside(x, y):
+        if not self._near(click, x, y) or not _inside(self.box, x, y):
             self.first = None
         elif (
             self.first
@@ -79,11 +95,7 @@ class InlineClick:
 
 
 class WheelLock:
-    """Share the selection's mouse filter between scrolling and inline clicks.
-
-    No Tk calls on the Windows message thread. Only the current replacement
-    can enqueue a close request, and wheel locking remains independently optional.
-    """
+    """Share one filter between scroll locking, selection dismissal and inline clicks."""
 
     def __init__(self):
         self.source = None
@@ -91,6 +103,32 @@ class WheelLock:
         self.active = False
         self._wheel = False
         self.gesture: InlineClick | None = None
+        self.selection: SelectionDismiss | None = None
+        self._panel: tuple[int, win32.Rect] | None = None
+
+    @property
+    def locked(self) -> bool:
+        return self.active and self._wheel
+
+    def panel(self, hwnd: int, bounds: win32.Rect | None) -> None:
+        """Publish the visible translation only, never the toolbar or its menus."""
+        self._panel = (hwnd, bounds) if bounds else None
+
+    def _target(self, point: wt.POINT, selection: SelectionDismiss | None = None) -> bool:
+        panel, gesture = self._panel, self.gesture
+        over_panel = panel and _inside(panel[1], point.x, point.y)
+        if selection and not (over_panel or _inside(selection.box, point.x, point.y)):
+            return False
+        try:
+            target = window_at(point)
+        except OSError:
+            return False
+        # Depending on Windows hit-testing a transparent glyph can resolve to
+        # either the underlying application or our own click-through window.
+        return bool(target and (
+            target == self.source or (over_panel and target == panel[0])
+            or (gesture and target == gesture.overlay and _inside(gesture.box, point.x, point.y))
+        ))
 
     def select(self, rect: win32.Rect) -> None:
         self.close()
@@ -100,6 +138,26 @@ class WheelLock:
     def enable(self, enabled: bool) -> bool:
         self._wheel = enabled
         return self._sync()
+
+    def watch_selection(
+        self, box: win32.Rect | None = None, events=None, *,
+        dismiss_scroll: bool = False, lock_scroll: bool | None = None,
+    ) -> bool:
+        """Register right-click and optionally unlocked scrolling. No box clears only these."""
+        if box is None:
+            if self.selection is None:
+                return True
+            self.selection = None
+            return self._sync()
+        if not self.source or events is None:
+            return False
+        if lock_scroll is not None:
+            self._wheel = lock_scroll
+        self.selection = SelectionDismiss(box, self.source, events, dismiss_scroll=dismiss_scroll)
+        if self._sync():
+            return True
+        self.selection = None
+        return False
 
     def watch(self, box=None, overlay=None, events=None) -> bool:
         if box is None:
@@ -116,7 +174,7 @@ class WheelLock:
         return False
 
     def _sync(self) -> bool:
-        if not self._wheel and not self.gesture:
+        if not self._wheel and not self.gesture and not self.selection:
             # Pass through immediately, even before the worker receives WM_QUIT.
             self.active = False
             thread, self.thread = self.thread, None
@@ -128,39 +186,66 @@ class WheelLock:
             return self.active
         ready = threading.Event()
         self.thread = threading.Thread(target=self._pump, args=(ready,), daemon=True)
-        self.thread.start()
+        try:
+            self.thread.start()
+        except RuntimeError:
+            self.thread = None
+            return False
         if not ready.wait(0.35):
             self.gesture = None
+            self.selection = None
             self.enable(False)
         return self.active
 
     def close(self) -> None:
+        self._panel = None
         self.gesture = None
+        self.selection = None
         self.enable(False)
         self.source = None
 
     def _pump(self, ready):
         thread = threading.current_thread()
         msg = wt.MSG()
+        pressed: SelectionDismiss | None = None
         _peek(ct.byref(msg), None, 0, 0, 0)  # Ensure the thread has a message queue.
 
         @_CALLBACK
         def filter_input(code, message, data):
+            nonlocal pressed
             if code == 0 and self.active and self.thread is thread:
                 try:
                     # The first field of MSLLHOOKSTRUCT is POINT, in desktop coordinates.
-                    if self._wheel and message in _WHEELS:
-                        if window_at(wt.POINT.from_address(data)) == self.source:
+                    selection = self.selection
+                    if message in _WHEELS:
+                        if self._wheel:
+                            if self._target(wt.POINT.from_address(data)):
+                                return 1
+                        elif selection and selection.dismiss_scroll:
+                            if self._target(wt.POINT.from_address(data)):
+                                selection.notify()  # The source still receives the scroll.
+                    elif message == _RIGHT_DOWN and selection:
+                        if self._target(wt.POINT.from_address(data), selection):
+                            pressed = selection
                             return 1
-                    gesture = self.gesture
-                    if gesture and message in (_LEFT_DOWN, _LEFT_UP):
-                        if gesture.button(message, wt.POINT.from_address(data)):
+                    elif message == _RIGHT_UP and pressed:
+                        # Consume our release even after drag-out or a mode change.
+                        owner, pressed = pressed, None
+                        if owner is selection and self._target(wt.POINT.from_address(data), owner):
+                            owner.notify()
+                        return 1
+                    elif message in (_LEFT_DOWN, _LEFT_UP):
+                        gesture = self.gesture
+                        if gesture and gesture.button(message, wt.POINT.from_address(data)):
                             return 1
                 except (ValueError, OSError):
                     pass
             return _next(None, code, message, data)
 
-        handle = _hook(win32.WH_MOUSE_LL, filter_input, _get_module(None), 0)  # WH_MOUSE_LL
+        try:
+            handle = _hook(win32.WH_MOUSE_LL, filter_input, _get_module(None), 0)
+        except OSError:
+            handle = None
         try:
             if self.thread is thread:
                 self.active = bool(handle)

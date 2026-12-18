@@ -10,7 +10,7 @@
 
 Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
-[**下载 v1.3.9**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.9/Inkwing-Setup-1.3.9-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.9/SHA256SUMS.txt)
+[**下载 v1.3.10**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.10/Inkwing-Setup-1.3.10-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.10/SHA256SUMS.txt)　·　[发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.10)
 
 [**48 秒中英双语版**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4)　·　[25 秒纯英文版](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4)
 
@@ -30,7 +30,7 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 > [!TIP]
 > **试试框选这句**　`Keep this window open during the update.`
-> 选「原位」看译文，再点「双语」核对原句。切回「原位」后双击译文框即可结束。也可随时按 <kbd>Esc</kbd> 结束翻译。
+> 选「原位」看译文，再点「双语」核对原句。切回「原位」后双击译文框即可结束。
 
 ## 安装与升级
 
@@ -90,17 +90,26 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 - **双语**　原文保持清晰，译文放在选区旁的深色磨砂面板上。拖动边线或圆点可重选。面板空间不足时，切到卡片阅读全文。
 - **卡片**　长译文可滚动，双击正文复制当前显示的文字。浮条或卡片获得焦点后，按住空格可暂看原文。
 
+**结束本次翻译**　在选区内单击右键或按 <kbd>Esc</kbd>。若翻译器设置或菜单已打开，Esc 会先关闭设置或返回上一级菜单。切换到其他应用窗口也会结束本次翻译，实时翻译、固定位置和打开相机时都一样。
+
 <details>
 <summary>浮条、滚动、截图与提示音</summary>
 
-右键或点击浮条「···」打开菜单。可用上下键选择，按 Enter 确认，左方向键或 Esc 返回。
+在浮条上单击右键或点击「···」打开菜单。可用上下键选择，按 Enter 确认，左方向键或 Esc 返回。
+
+**框选后滚动**　作用于选区中心所在的原文窗口，鼠标移出选框后在该窗口滚动仍然生效。升级时会保留你在旧版中明确选过的滚动设置。
+
+- **结束翻译并滚动**　默认选项。第一次滚动就收起译文，原文窗口同时收到这次滚动。
+- **锁定滚动**　拦截原文窗口的滚轮操作。
+- **允许滚动**　滚动原文时保留当前翻译。
+
+三种模式都以 Windows 标准纵向和横向滚轮消息为准。拖动滚动条、按键翻页和部分触控板手势可能不受影响。
 
 | 选项 | 用法 |
 | --- | --- |
 | 原位无感模式 | 默认开启。译文出现后浮条淡出，靠近选区或浮条原位置即可唤回 |
-| 固定位置 | 保持浮条可见，点击其他窗口也不会收起结果。拖动小乌鸦、浮条或卡片可整组移动 |
-| 框选后锁定滚动 | 默认开启。拦截选区中心所在窗口的鼠标滚轮，不影响其他窗口。键盘、拖动滚动条和部分触控板手势仍可能移动原文 |
-| 截图时保留翻译 | 默认关闭。相机图标高亮时，截图、录屏和共享屏幕可能包含译文。开启后单次翻译可用 Esc 或 × 收起。菜单、对话框、代码框选和行尾注释可独立出现在截图中。密钥默认遮挡，按住查看明文时会请求 Windows 排除整个设置窗口。 |
+| 固定位置 | 保持浮条可见，点击原文窗口内的其他位置也保留结果。拖动小乌鸦、浮条或卡片可整组移动 |
+| 截图时保留翻译 | 默认关闭。相机图标高亮时，截图、录屏和共享屏幕可能包含译文。按 Win + Shift + S 调出系统截图工具不算切换窗口。菜单、对话框、代码框选和行尾注释可独立出现在截图中。按住查看密钥时会请求 Windows 排除整个设置窗口 |
 | 外观 | 白昼玻璃、暗夜磨砂、暖调纸感。切换外观保留编辑内容、光标和滚动位置 |
 | 完成提示音 | 默认关闭。也可从解读窗口的外观菜单打开。实时翻译只在当前选区第一次成功时响一次，取消与出错时静音 |
 
@@ -178,7 +187,7 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 | --- | --- |
 | [bootstrap.py](crow_overlay_app/bootstrap.py) | 两个入口共用欢迎页与语言初始化流程，再分派到翻译、解读或冒烟验证 |
 | [config](crow_overlay_app/config) | 界面语言、兼容旧键的用户偏好、模型预设和伙伴角色资料 |
-| [platform](crow_overlay_app/platform) | Win32 绑定、快捷键、[进程启动与唤醒](crow_overlay_app/platform/launcher.py)、跨进程框选权、[滚轮锁定与双击手势](crow_overlay_app/platform/wheel.py)、[凭据](crow_overlay_app/platform/vault.py)和[当前用户登录启动](crow_overlay_app/platform/startup.py) |
+| [platform](crow_overlay_app/platform) | Win32 绑定、快捷键、[进程启动与唤醒](crow_overlay_app/platform/launcher.py)、跨进程框选权、[滚轮与选区手势](crow_overlay_app/platform/wheel.py)、[凭据](crow_overlay_app/platform/vault.py)和[当前用户登录启动](crow_overlay_app/platform/startup.py) |
 | [ocr](crow_overlay_app/ocr) | 管理 Tesseract，识别普通文字的行框和代码缩进 |
 | [translate](crow_overlay_app/translate) | `engine.py` 选择线路，`transport.py` 调度请求，`custom.py` 适配接口，`deployment.py` 管理 Ollama 下载，`saved.py` 管理配置，`offline.py` 连接独立模型进程 |
 | [code_reader](crow_overlay_app/code_reader) | 解读控制器、服务配置、原位授权、本地规则、流式处理和注释行映射 |

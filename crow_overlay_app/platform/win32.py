@@ -319,8 +319,9 @@ def move(hwnd: int, x: int, y: int) -> None:
     _set_pos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
 
 
-def raise_window(hwnd: int) -> None:
-    _set_pos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
+def raise_window(hwnd: int, *, behind: int = HWND_TOPMOST) -> None:
+    """Reorder without moving or activating, optionally just below another HWND."""
+    _set_pos(hwnd, behind, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
 
 
 def activate_picker(hwnd: int, x: int, y: int, width: int, height: int) -> None:

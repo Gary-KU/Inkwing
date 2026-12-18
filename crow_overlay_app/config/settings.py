@@ -20,6 +20,11 @@ DISPLAY_MODE = "DisplayMode"
 TRANSLATION_ENGINE = "TranslationEngine"
 INCLUDE_CAPTURE = "IncludeTranslationInCapture"
 LOCK_SCROLL = "LockTranslationScroll"
+SCROLL_MODE = "TranslationScrollMode"
+SCROLL_DISMISS = "dismiss"
+SCROLL_LOCK = "lock"
+SCROLL_ALLOW = "allow"
+SCROLL_MODES = (SCROLL_DISMISS, SCROLL_LOCK, SCROLL_ALLOW)
 IMMERSIVE = "ImmersiveReplace"
 CODE_HOTKEY = "CodeHotkey"
 READY_SOUND = "ReadySound"
@@ -96,6 +101,21 @@ def write_choice(name: str, value: str, choices: tuple[str, ...]) -> None:
     if value not in choices:
         raise ValueError(value)
     write_text(name, value)
+
+
+def scroll_mode() -> str:
+    """Honor explicit legacy choices without migrating keys or inheriting the old default."""
+    current = _read(SCROLL_MODE)
+    if current and current[1] == winreg.REG_SZ:
+        mode = current[0]
+        if isinstance(mode, str) and mode in SCROLL_MODES:
+            return mode
+    legacy = _read(LOCK_SCROLL)
+    if legacy == (1, winreg.REG_DWORD):
+        return SCROLL_LOCK
+    if legacy == (0, winreg.REG_DWORD):
+        return SCROLL_ALLOW
+    return SCROLL_DISMISS
 
 
 def read_object(name: str) -> dict:

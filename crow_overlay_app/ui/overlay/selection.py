@@ -57,20 +57,29 @@ class SelectionPicker:
         place(self.window, left, top, width, height)
         win32.activate_picker(win32.get_hwnd(self.window), left, top, width, height)
         self.canvas.focus_force()
+        self._show_hint()
+        self.root.after(16, self.guard_picker, self.session.epoch)
+
+    def _show_hint(self) -> None:
+        """Restore the same input policy after a short drag remaps the hint."""
         self.actions.show_picker_hint()
         win32.click_through(win32.get_hwnd(self.hint))
         self.raise_picker()
-        self.root.after(16, self.guard_picker, self.session.epoch)
 
     def has_grab(self) -> bool:
         return self.canvas.grab_current() == self.canvas
 
     def raise_picker(self) -> None:
-        # Do not reactivate the application on every check. Keep the hint above
-        # the picker but route mouse input through it to the selection canvas.
-        for window in (self.window, self.hint):
-            if window.winfo_ismapped():
-                win32.raise_window(win32.get_hwnd(window))
+        """Restore the input layer without briefly shading the visible hint."""
+        if not self.window.winfo_ismapped():
+            return
+        picker = win32.get_hwnd(self.window)
+        if self.hint.winfo_ismapped():
+            hint = win32.get_hwnd(self.hint)
+            win32.raise_window(hint)
+            win32.raise_window(picker, behind=hint)
+        else:
+            win32.raise_window(picker)
 
     def guard_picker(self, token: int) -> None:
         if self.session.phase != "pick" or token != self.session.epoch:
@@ -138,7 +147,6 @@ class SelectionPicker:
             if self.canvas.grab_current() == self.canvas:
                 self.canvas.grab_release()
             self.canvas.delete("all")
-            self.actions.show_picker_hint()
-            self.raise_picker()
+            self._show_hint()
             return
         self.actions.start((min(start_x, x), min(start_y, y), max(start_x, x), max(start_y, y)))
