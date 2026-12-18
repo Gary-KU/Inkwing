@@ -14,7 +14,7 @@ from crow_overlay_app.translate import custom, deployment, saved
 from crow_overlay_app.translate import engine as tr
 from crow_overlay_app.translate.transport import Unavailable
 from crow_overlay_app.ui.core.controls import Segmented
-from crow_overlay_app.ui.core.forms import InsetForm
+from crow_overlay_app.ui.core.forms import ProviderForm
 from crow_overlay_app.ui.core.theme import dpi_scale, tokens
 
 SAMPLE = "The file is ready."
@@ -54,7 +54,7 @@ def _run(
             results.put((action, result))
 
 
-class TranslatorSettings(InsetForm):
+class TranslatorSettings(ProviderForm):
     """One active destination. A successful test never changes the current translator."""
 
     def __init__(
@@ -99,9 +99,7 @@ class TranslatorSettings(InsetForm):
         win.configure(bg=t.bg, padx=self.px(24), pady=self.px(t.space.lg))
         win.protocol("WM_DELETE_WINDOW", self.close)
         win.bind("<Escape>", self.close)
-        self.header(win, "engine", ui("接入翻译器…").removesuffix("…")).pack(
-            fill="x", pady=(self.px(4), self.px(18))
-        )
+        self.heading = self.header(win, "engine", ui("接入翻译器…").removesuffix("…"))
         self.provider = Segmented(
             win,
             custom.KINDS,
@@ -170,16 +168,6 @@ class TranslatorSettings(InsetForm):
         self.key.trace_add("write", self.edited)
         self.choose(self.name)
         win32.titlebar(win, t.dark, t.bg, transient=True)
-        win.update_idletasks()
-        left, top, right, bottom = win32.monitor_work_area(root.winfo_pointerxy()) or (
-            0,
-            0,
-            win.winfo_screenwidth(),
-            win.winfo_screenheight(),
-        )
-        x = left + max(0, (right - left - win.winfo_reqwidth()) // 2)
-        y = top + max(0, (bottom - top - win.winfo_reqheight()) // 2)
-        win.geometry(f"+{x}+{y}")
         win.deiconify()
         win.lift()
         win.focus_force()
@@ -231,6 +219,7 @@ class TranslatorSettings(InsetForm):
         self.show_rows([*rows, self.persist_row])
         self.loading = False
         self.edited()
+        self.fit_provider(self.hint)
 
     def options(self):
         return tuple(dict.fromkeys((*self.installed, *custom.GEMMA_MODELS)))

@@ -167,6 +167,10 @@ def draw_icon(
             line(local_x + dx, local_y, local_x, local_y, local_x, local_y + dy)
         line(6, 9, 12, 9)
         line(9, 6, 9, 12)
+    elif kind == "language":
+        dot(9, 9, 7.5, solid=False)
+        draw.ellipse((*point(5.8, 1.5), *point(12.2, 16.5)), outline=color, width=stroke)
+        line(2, 9, 16, 9)
     elif kind == "live":
         line(1, 9, 5, 9, 7.5, 3, 10.5, 15, 13, 9, 17, 9)
     elif kind == "model":

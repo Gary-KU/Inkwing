@@ -58,7 +58,7 @@ def language_row(parent: tk.Misc) -> dict:
 
     preference = language.preference()
     return dict(
-        label="界面语言",
+        label="界面语言", icon="language",
         kind="cascade",
         detail=names[preference],
         detail_literal=preference != "system",

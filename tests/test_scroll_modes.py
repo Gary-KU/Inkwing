@@ -66,7 +66,8 @@ class ScrollMenuTests(TestCase):
         )
 
     def entry(self):
-        return next(row for row in self.menus.menu_rows() if row.get("label") == "框选后滚动")
+        display = next(row for row in self.menus.menu_rows() if row.get("label") == "显示与交互")
+        return next(row for row in display["children"]() if row.get("label") == "框选后滚动")
 
     def test_submenu_reflects_changes_and_routes_each_choice(self):
         entry = self.entry()

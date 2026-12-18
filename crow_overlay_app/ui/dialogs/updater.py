@@ -49,7 +49,7 @@ def support_row(host: "AppHost", *, compact: bool = False) -> dict:
 
     return dict(
         label="软件更新" if compact else "更新与反馈",
-        icon="refresh" if compact else "settings",
+        icon="refresh",
         kind="cascade",
         detail="新版 v{0}" if version else ("" if compact else f"v{__version__}"),
         detail_args=(version,) if version else (),
@@ -289,30 +289,35 @@ class UpdateDialog(InsetForm):
         self.page = release.LATEST_PAGE
         win.title(ui("墨翎  ·  软件更新"))
         win.resizable(False, False)
-        gap, margin = self.px(t.space.lg), self.px(24)
-        win.configure(bg=t.bg, padx=margin, pady=margin)
+        self._area = win32.work_area(*owner.root.winfo_pointerxy())
+        self._origin: tuple[int, int] | None = None
+        short = self._area[3] - self._area[1] < self.px(430)
+        self._padding = t.space.sm if short else t.space.md
+        gap, margin = self.px(self._padding), self.px(t.space.lg)
+        win.configure(bg=t.bg, padx=margin, pady=gap)
         win.attributes("-topmost", True)
         win.bind("<Escape>", owner.dismiss)
         win.protocol("WM_DELETE_WINDOW", owner.dismiss)
         self.header(win, "refresh", ui("软件更新"), f"Inkwing  v{__version__}").pack(
             fill="x", pady=(0, gap)
         )
-        card = self.group(win)
-        width = self.px(t.size.form_width - 32)
+        card = self.group(win, padding=self._padding)
         self.title = self.label(card, "", t.type.summary, t.ink)
-        self.title.configure(font=tk_font(t.type.summary, True, scale=self.scale), wraplength=width)
+        self.title.configure(font=tk_font(t.type.summary, True, scale=self.scale))
         self.title.pack(fill="x")
         text_area = tk.Frame(card, bg=t.paper)
-        text_area.pack(fill="x", pady=(self.px(t.space.sm), 0))
+        text_area.pack(fill="x", pady=(self.px(t.space.xs), 0))
+        # A native scrollbar must not force short status messages to its minimum height.
+        text_area.pack_propagate(False)
         self.detail = tk.Text(
-            text_area, wrap="word", height=4, width=1, bg=t.paper, fg=t.mute,
+            text_area, wrap="word", height=1, width=1, bg=t.paper, fg=t.mute,
             selectbackground=t.primary, selectforeground=t.on_primary,
             bd=0, highlightthickness=0, padx=0, pady=0, spacing3=self.px(2),
             font=self.text_font(t.type.body), cursor="arrow",
         )
         self.scroll = ttk.Scrollbar(text_area, orient="vertical", command=self.detail.yview)
         self.detail.configure(yscrollcommand=self._scroll)
-        self.detail.pack(side="left", fill="x", expand=True)
+        self.detail.pack(side="left", fill="both", expand=True)
         self.progress = tk.Frame(card, bg=t.paper)
         self.percent = self.label(self.progress, "0%", t.type.small, t.accent)
         self.percent.configure(width=5, anchor="e")
@@ -322,8 +327,8 @@ class UpdateDialog(InsetForm):
         self.track = tk.Label(self.progress, bg=t.paper, width=1, bd=0, padx=0, pady=0)
         self.track.pack(fill="x", expand=True)
         self.track.bind("<Configure>", lambda event: self._paint_progress(event.width))
-        self.rule = tk.Frame(card, bg=t.line, height=1, width=width)
-        self.rule.pack(fill="x", pady=(gap, self.px(t.space.md)))
+        self.rule = tk.Frame(card, bg=t.line, height=1)
+        self.rule.pack(fill="x", pady=(gap, self.px(t.space.xs)))
         daily = tk.Frame(card, bg=t.paper)
         daily.pack(fill="x")
         self.switch = self.button(daily, "", owner.toggle)
@@ -339,20 +344,48 @@ class UpdateDialog(InsetForm):
             t.type.small,
             t.mute,
         )
-        self.hint.configure(wraplength=width - self.px(60))
         self.hint.pack(anchor="w", pady=(self.px(t.space.xs), 0))
         bar = tk.Frame(win, bg=t.bg)
         bar.pack(fill="x", pady=(gap, 0))
-        self.button(bar, ui("发布页"), self.browse, accent=True).pack(side="left")
+        self.release_link = self.button(bar, ui("发布页"), self.browse, accent=True)
+        self.release_link.pack(side="left", anchor="w")
         self.action = self.button(bar, ui("重新检查"), lambda: None, primary=True, width=112)
         self.cancel = self.button(bar, ui("取消"), owner.dismiss, width=64)
         self.cancel.pack(side="right", padx=(0, self.px(t.space.sm)))
         win32.titlebar(win, t.dark, t.bg, transient=True)
+
+    def _fit(self) -> None:
+        """Center the first state, then keep the user's position unless it would clip."""
+        win, t = self.win, self.theme
+        if win.winfo_ismapped():
+            rect = win32.window_rect(win)
+            self._origin = rect[:2]
+            self._area = win32.monitor_work_area(rect) or self._area
+        left, top, right, bottom = self._area
+        # Reserve the native frame and title bar outside the Tk client area.
+        width = min(self.px(400), right - left - self.px(32))
+        inner = width - 2 * self.px(t.space.lg)
+        content = inner - 2 * self.px(self._padding)
+        self.title.configure(wraplength=content)
+        self.hint.configure(wraplength=content - self.switch.winfo_reqwidth() - self.px(t.space.md))
+        controls = self.release_link.winfo_reqwidth() + self.cancel.winfo_reqwidth()
+        if self.action.winfo_manager():
+            controls += self.action.winfo_reqwidth() + self.px(t.space.sm)
+        self.release_link.pack_configure(side="top" if controls > inner else "left")
         win.update_idletasks()
-        left, top, right, bottom = win32.work_area(*owner.root.winfo_pointerxy())
-        x = left + max(0, (right - left - win.winfo_reqwidth()) // 2)
-        y = top + max(0, (bottom - top - win.winfo_reqheight()) // 2)
-        win.geometry(f"+{x}+{y}")
+        rows = int(self.detail["height"])
+        row_height = self.detail.winfo_reqheight() // rows
+        fixed = win.winfo_reqheight() - self.detail.master.winfo_reqheight()
+        room = bottom - top - self.px(48) - fixed
+        visible = max(1, min(rows, room // row_height))
+        if visible != rows:
+            self.detail.configure(height=visible)
+        self.detail.master.configure(height=visible * row_height)
+        height = fixed + visible * row_height
+        max_x, max_y = right - width - self.px(16), bottom - height - self.px(40)
+        x, y = self._origin or ((left + max_x) // 2, (top + max_y) // 2)
+        self._origin = x, y = max(left, min(x, max_x)), max(top, min(y, max_y))
+        win.geometry(f"{width}x{height}+{x}+{y}")
 
     def _scroll(self, start: str, end: str) -> None:
         """Only expose a scroll control when the release notes overflow."""
@@ -371,7 +404,7 @@ class UpdateDialog(InsetForm):
 
     def display(
         self, title: str, body: str, button: str = "", callback: Callable[[], None] | None = None,
-        *, lines: int = 2, color: str | None = None,
+        *, lines: int = 2, color: str | None = None, cancel: str = "", progress: bool = False,
     ) -> None:
         self.title.configure(text=title, fg=color or self.theme.ink)
         self.detail.configure(
@@ -383,13 +416,16 @@ class UpdateDialog(InsetForm):
         self.detail.yview_moveto(0)
         self.detail.configure(state="disabled")
         self.progress.pack_forget()
+        if progress:
+            self.progress.pack(fill="x", before=self.rule, pady=(self.px(8), 0))
         self.action.pack_forget()
         if button and callback:
             self.action.command = callback
             self.action.configure(text=button)
             self.action.pack(side="right", before=self.cancel)
-        self.cancel.configure(text=ui("取消") if not button else ui("关闭"))
+        self.cancel.configure(text=cancel or (ui("取消") if not button else ui("关闭")))
         self.cancel.pack_configure(padx=(0, self.px(8) if button else 0))
+        self._fit()
 
     def checking(self) -> None:
         self.page = release.LATEST_PAGE
@@ -398,9 +434,9 @@ class UpdateDialog(InsetForm):
     def checked(self, item: release.Release | None) -> None:
         if item is None:
             self.display(
-                ui("已是最新版本"), ui("当前没有更新的正式版。"), lines=1, color=self.theme.note
+                ui("已是最新版本"), ui("当前没有更新的正式版。"), lines=1, color=self.theme.note,
+                cancel=ui("关闭"),
             )
-            self.cancel.configure(text=ui("关闭"))
             return
         self.page = item.page
         self.display(
@@ -408,17 +444,16 @@ class UpdateDialog(InsetForm):
             item.notes[:4000] or ui("请在发布页查看详情。"),
             ui("下载 {0:.1f} MB", item.size / 1_000_000),
             lambda: self.owner._begin(item),
-            lines=6,
+            lines=6, cancel=ui("稍后"),
         )
-        self.cancel.configure(text=ui("稍后"))
 
     def downloading(self, item: release.Release) -> None:
         self.display(
             ui("正在下载 v{0}", item.version),
             ui("完成后将核对文件大小和 SHA-256。可随时取消。"),
+            progress=True,
         )
         self.show_progress(0, item.size)
-        self.progress.pack(fill="x", before=self.rule, pady=(self.px(8), 0))
 
     def show_progress(self, received: int, size: int) -> None:
         """Render a bounded download percentage from the existing Tk poll."""
@@ -455,10 +490,10 @@ class UpdateDialog(InsetForm):
             ),
             ui("退出并打开安装包"),
             self.owner.install,
-            lines=3,
+            lines=5,
             color=self.theme.note,
+            cancel=ui("取消"),
         )
-        self.cancel.configure(text=ui("取消"))
 
     def failed(self, code: str) -> None:
         reason = {

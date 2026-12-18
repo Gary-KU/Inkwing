@@ -5,7 +5,7 @@ import tkinter as tk
 from PIL import ImageTk
 
 from crow_overlay_app.platform import orb_host, win32
-from crow_overlay_app.ui.core.menu_art import render
+from crow_overlay_app.ui.core.menu_art import pages, render
 from crow_overlay_app.ui.core.theme import TRANSPARENT_KEY, dpi_scale, px, tokens
 
 work_area = win32.work_area
@@ -21,6 +21,10 @@ class Menu:
         self.root = root
         self.win = None
         self.stack: list[tuple[list[dict], str, int]] = []
+        self._above: bool | None = None
+        self._all_rows: list[dict] = []
+        self._pages: list[list[dict]] = []
+        self._number = 0
 
     def visible(self) -> bool:
         return self.win is not None
@@ -33,6 +37,9 @@ class Menu:
                 win.grab_release()
             win.destroy()
         self.stack.clear()
+        self._all_rows = []
+        self._pages = []
+        self.rows = []
         self.frames = {}
 
     def open(self, rows: list[dict], theme: str, x: int, y: int) -> str:
@@ -41,6 +48,7 @@ class Menu:
         self.theme = theme
         self.area = work_area(x, y)
         self.anchor = x, y
+        self._above = None
         self.base_scale = dpi_scale(self.root)
         self.margin = px(tokens(theme).space.sm, self.base_scale)
         win = self.win = tk.Toplevel(self.root, bg=TRANSPARENT_KEY)
@@ -54,7 +62,8 @@ class Menu:
         win.bind("<Button-1>", self.click)
         win.bind("<Button-3>", lambda event: self.back())
         win.bind("<Escape>", lambda event: self.back())
-        for key in ("Up", "Down", "Left", "Right", "Return", "space", "BackSpace"):
+        win.bind("<MouseWheel>", self.wheel)
+        for key in ("Up", "Down", "Left", "Right", "Return", "space", "BackSpace", "Prior", "Next"):
             win.bind("<" + key + ">", self.key)
         win.bind("<FocusOut>", lambda event: self.root.after_idle(self.check_focus, win))
         self.page(rows)
@@ -73,8 +82,37 @@ class Menu:
         self.close()
 
     def page(self, rows: list[dict], title: str = "", hover: int = -1) -> None:
-        """Scale the current page to its work area before showing the window."""
-        self.rows, self.title = rows, title
+        """Keep the display scale on short monitors by paging long lists."""
+        self._all_rows, self.title = rows, title
+        left, top, right, bottom = self.area
+        size = tokens(self.theme).size
+        room = int((right - left - 2 * self.margin) / self.base_scale)
+        self._width = max(size.menu_width, room)
+        available = int((bottom - top - 2 * self.margin) / self.base_scale)
+        limit = min(size.menu_max_height, max(160, int(available * 0.80)))
+        self._pages = pages(
+            rows, self.theme, self.base_scale, self._width, limit, compact=self.compact
+        )
+        self._number = 0
+        if hover >= 0:
+            for number, page in enumerate(self._pages):
+                index = next((i for i, row in enumerate(page) if row is rows[hover]), None)
+                if index is not None:
+                    self._number, hover = number, index
+                    break
+        self._show(hover)
+
+    def turn(self, step: int) -> str:
+        if 0 <= self._number + step < len(self._pages):
+            self._number += step
+            self._show(-1)
+        return "break"
+
+    def wheel(self, event: tk.Event) -> str:
+        return self.turn(-1 if event.delta > 0 else 1)
+
+    def _show(self, hover: int) -> None:
+        self.rows = self._pages[self._number]
         self.frames = {}
         self.scale = self.base_scale
         left, top, right, bottom = self.area
@@ -90,8 +128,12 @@ class Menu:
             self.highlight(hover)
             width, height = self.view.photo.width(), self.view.photo.height()
         x, y = self.anchor
-        # Compact pages sit beside the badge. Keep their vertical span next to it.
-        if not self.compact and y + height + margin > bottom and y - height - margin >= top:
+        # Keep child pages on the same side of the click, even when much shorter.
+        if self._above is None:
+            self._above = (
+                not self.compact and y + height + margin > bottom and y - top >= height + margin
+            )
+        if self._above:
             y -= height + margin
         x = max(left + margin, min(x, right - width - margin))
         y = max(top + margin, min(y, bottom - height - margin))
@@ -110,7 +152,8 @@ class Menu:
             return
         if index not in self.frames:
             image, self.hits = render(
-                self.rows, self.theme, index, self.title, self.scale, compact=self.compact
+                self.rows, self.theme, index, self.title, self.scale, compact=self.compact,
+                max_width=self._width,
             )
             self.frames[index] = ImageTk.PhotoImage(image, master=self.win)
         self.hover = index
@@ -155,8 +198,12 @@ class Menu:
         row = self.rows[index]
         if row.get("kind") == "back":
             self.back()
+        elif row.get("kind") == "page":
+            self.turn(row["step"])
         elif "children" in row:
-            self.stack.append((self.rows, self.title, index))
+            parent = self._all_rows or self.rows
+            position = next(i for i, entry in enumerate(parent) if entry is row)
+            self.stack.append((parent, self.title, position))
             title = row["label"]
             back = dict(kind="back", label=title, icon="prev")
             for key in ("literal", "label_args"):
@@ -179,6 +226,8 @@ class Menu:
 
     def key(self, event: tk.Event) -> str:
         """Move between enabled rows with wrapping and keyboard activation."""
+        if event.keysym in ("Prior", "Next"):
+            return self.turn(1 if event.keysym == "Next" else -1)
         if event.keysym in ("Left", "BackSpace"):
             return self.back()
         if event.keysym in ("Return", "space"):

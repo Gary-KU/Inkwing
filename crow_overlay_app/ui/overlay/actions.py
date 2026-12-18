@@ -205,7 +205,7 @@ class OverlayMenus:
             for mode in settings.SCROLL_MODES
         ]
 
-    def menu_rows(self) -> list[dict]:
+    def start_rows(self) -> list[dict]:
         rows = [
             dict(label="单次翻译", icon="single", shortcut="Alt + X",
                  command=lambda: self.actions.begin(False)),
@@ -214,82 +214,73 @@ class OverlayMenus:
         ]
         if self.actions.code_ready:
             rows.append(dict(label="代码解读", icon="code", command=self.actions.open_code))
+        return rows
+
+    def display_rows(self) -> list[dict]:
+        """Keep view choices and the behavior of a visible result together."""
+        rows = [*self.view_rows(), dict(kind="separator")]
         if self.session.phase == "run":
-            rows.append(
-                dict(label="固定位置", icon="pin", kind="check",
-                     selected=self.session.locked, command=self.actions.pin)
-            )
-        rows.extend(
-            [
-                dict(kind="separator"),
-                dict(
-                    label="翻译引擎", icon="engine",
-                    kind="cascade",
-                    detail=self.session.engine,
-                    children=self.engine_rows,
-                ),
-                dict(
-                    label="翻译方向", icon="swap",
-                    kind="cascade",
-                    detail=OPTIONS[self.session.direction][0],
-                    children=self.language_rows,
-                ),
-                dict(
-                    label="显示模式", icon="display",
-                    kind="cascade",
-                    detail=self.session.view_mode,
-                    children=self.view_rows,
-                ),
-                dict(
-                    label="原位无感模式", icon="eye",
-                    kind="check",
-                    detail="自动收起浮条",
-                    selected=self.toolbar.immersive,
-                    command=self.actions.toggle_immersive,
-                ),
-                dict(
-                    label="框选后滚动", icon="scroll",
-                    kind="cascade",
-                    children=self.scroll_rows,
-                    detail="本次未锁定"
-                    if self.surface.scroll_mode == settings.SCROLL_LOCK
-                    and self.session.phase == "run"
-                    and not self.surface.scroll_active
-                    and self.policy.wheel
-                    else _SCROLL_LABELS[self.surface.scroll_mode],
-                ),
-                dict(
-                    label="截图时保留翻译", icon="capture",
-                    kind="check",
-                    selected=self.surface.capture_enabled,
-                    command=self.actions.toggle_capture,
-                ),
-                sound_row(self.toolbar.window),
-                language_row(self.toolbar.window),
-                support_row(self.host),
-                dict(kind="separator"),
-                dict(
-                    label="复制译文", icon="copy",
-                    disabled=not self.session.answer,
-                    command=lambda: (
-                        self.card.copy_text(self.session.answer) if self.session.answer else None
-                    ),
-                ),
-                dict(label="最近翻译", icon="history", command=self.card.recent),
-                dict(
-                    label="外观", icon="appearance", kind="cascade",
-                    detail=self.actions.appearance, children=self.style_rows
-                ),
-                dict(kind="separator"),
-                dict(
-                    label="结束本次", icon="close",
-                    shortcut="Esc",
-                    command=self.actions.stop,
-                    disabled=self.session.phase != "run",
-                ),
-                dict(label="退出墨翎", icon="quit", kind="danger", command=self.root.quit),
-            ]
+            rows.append(dict(
+                label="固定位置", icon="pin", kind="check",
+                selected=self.session.locked, command=self.actions.pin,
+            ))
+        lock_failed = (
+            self.surface.scroll_mode == settings.SCROLL_LOCK
+            and self.session.phase == "run" and not self.surface.scroll_active and self.policy.wheel
         )
+        rows.extend([
+            dict(
+                label="原位无感模式", icon="eye", kind="check", detail="自动收起浮条",
+                selected=self.toolbar.immersive, command=self.actions.toggle_immersive,
+            ),
+            dict(
+                label="框选后滚动", icon="scroll", kind="cascade", children=self.scroll_rows,
+                detail="本次未锁定" if lock_failed else _SCROLL_LABELS[self.surface.scroll_mode],
+            ),
+            dict(
+                label="截图时保留翻译", icon="capture", kind="check",
+                selected=self.surface.capture_enabled, command=self.actions.toggle_capture,
+            ),
+        ])
+        return rows
+
+    def preference_rows(self) -> list[dict]:
+        return [
+            *self.style_rows(),
+            dict(kind="separator"),
+            language_row(self.toolbar.window),
+            sound_row(self.toolbar.window),
+        ]
+
+    def menu_rows(self) -> list[dict]:
+        """Prioritize launching a capture when idle and acting on the result when active."""
+        active = self.session.phase == "run"
+        if active:
+            rows = [
+                dict(label="复制译文", icon="copy", disabled=not self.session.answer,
+                     command=lambda: self.card.copy_text(self.session.answer)),
+                dict(label="翻译与解读", icon="single", kind="cascade", children=self.start_rows),
+            ]
+        else:
+            rows = self.start_rows()
+        rows.extend([
+            dict(label="最近翻译", icon="history", command=self.card.recent),
+            dict(kind="separator"),
+            dict(label="翻译引擎", icon="engine", kind="cascade",
+                 detail=self.session.engine, children=self.engine_rows),
+            dict(label="翻译方向", icon="swap", kind="cascade",
+                 detail=OPTIONS[self.session.direction][0], children=self.language_rows),
+            dict(label="显示与交互", icon="display", kind="cascade",
+                 detail=self.session.view_mode, children=self.display_rows),
+            dict(kind="separator"),
+            dict(label="偏好设置", icon="settings", kind="cascade",
+                 detail=self.actions.appearance, children=self.preference_rows),
+            support_row(self.host),
+            dict(kind="separator"),
+        ])
+        if active:
+            rows.append(dict(label="结束本次", icon="close", shortcut="Esc", command=self.actions.stop))
+        rows.append(dict(label="退出墨翎", icon="quit", kind="danger", command=self.root.quit))
         return rows
 
     def open_options(self, event: tk.Event) -> str:

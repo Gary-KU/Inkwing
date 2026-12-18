@@ -46,7 +46,7 @@ class Radii:
     notice: int = 12
     panel: int = 14
     card: int = 16
-    menu: int = 16
+    menu: int = 12
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,10 +64,12 @@ class Dimensions:
     card_gap: int = 9
     card_width: int = 472
     card_height: int = 248
-    menu_width: int = 288
-    menu_row: int = 34
-    menu_back: int = 38
-    menu_separator: int = 11
+    menu_width: int = 196
+    menu_max_width: int = 312
+    menu_max_height: int = 384
+    menu_row: int = 30
+    menu_back: int = 31
+    menu_separator: int = 7
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,5 +363,8 @@ font.cache_clear = _cached_font.cache_clear
 
 def menu_font(label: str, size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     """Language names need their own script even in a different display language."""
+    # Microsoft YaHei lacks the bidirectional arrow in English menu labels.
+    if "↔" in label and label.replace("↔", "").isascii():
+        return font(size, bold, face="segoeuib.ttf" if bold else "segoeui.ttf")
     locale = next((code for code, name in language.NAMES.items() if label == name), None)
     return font(size, bold, locale=locale)

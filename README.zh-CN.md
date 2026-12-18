@@ -10,7 +10,7 @@
 
 Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
-[**下载 v1.3.10**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.10/Inkwing-Setup-1.3.10-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.10/SHA256SUMS.txt)　·　[发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.10)
+[**下载 v1.3.11**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.11/Inkwing-Setup-1.3.11-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.11/SHA256SUMS.txt)　·　[发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.11)
 
 [**48 秒中英双语版**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4)　·　[25 秒纯英文版](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4)
 
@@ -67,7 +67,7 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 **安装与校验**　两个安装包均未签名，可用 PowerShell 的 `Get-FileHash` 对照上方 SHA-256 校验值。墨翎不创建桌面快捷方式。主程序和离线包可从「已安装的应用」分别卸载。
 
-**界面语言**　在翻译浮条「···」或解读窗口的「外观」菜单打开「界面语言」。跟随系统时，若墨翎暂不支持当前显示语言，就会使用英文。修改后，两个程序分别在下次启动时生效。切换界面语言不会改变翻译方向、引擎或 OCR 识别语言。
+**界面语言**　在翻译浮条选择「··· → 偏好设置 → 界面语言」，或在解读窗口选择「外观 → 界面语言」。跟随系统时，若墨翎暂不支持当前显示语言，就会使用英文。修改后，两个程序分别在下次启动时生效。切换界面语言不会改变翻译方向、引擎或 OCR 识别语言。
 
 如果英文版 Windows 上的中文显示为方框，请在系统的「可选功能」里添加简体中文补充字体，然后重启墨翎。
 
@@ -95,7 +95,9 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 <details>
 <summary>浮条、滚动、截图与提示音</summary>
 
-在浮条上单击右键或点击「···」打开菜单。可用上下键选择，按 Enter 确认，左方向键或 Esc 返回。
+在浮条上单击右键或点击「···」打开菜单。有译文时，点「翻译与解读」可重新框选或打开代码解读。「显示与交互」里有三种视图、固定位置、原位无感模式、滚动和截图选项。主题、界面语言和提示音在「偏好设置」中，「更新与反馈」留在首层。
+
+可用上下键选择，按 Enter 确认，左方向键或 Esc 返回。短屏上若菜单分页，可在菜单上滚动或按 Page Up、Page Down 翻页。
 
 **框选后滚动**　作用于选区中心所在的原文窗口，鼠标移出选框后在该窗口滚动仍然生效。升级时会保留你在旧版中明确选过的滚动设置。
 

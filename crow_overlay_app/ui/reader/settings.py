@@ -25,19 +25,20 @@ from crow_overlay_app.config.providers import (
 )
 from crow_overlay_app.platform import win32
 from crow_overlay_app.ui.core.controls import Segmented
-from crow_overlay_app.ui.core.forms import InsetForm
+from crow_overlay_app.ui.core.forms import ProviderForm
 from crow_overlay_app.ui.core.theme import dpi_scale, tokens
 
 if TYPE_CHECKING:
     from crow_overlay_app.ui.reader.window import CodeReaderWindow
 
 
-class ReaderSettings(InsetForm):
+class ReaderSettings(ProviderForm):
     """Provider controls share one segmented selector and an inset form."""
 
     def __init__(self, reader: "CodeReaderWindow") -> None:
         self.reader = reader
         self.win = win = tk.Toplevel(reader.root, class_="InkwingReaderSettings")
+        win.withdraw()
         reader.settings = win
         self.theme = style_tokens = tokens(reader.theme)
         self.scale = dpi_scale(reader.root)
@@ -62,9 +63,7 @@ class ReaderSettings(InsetForm):
         win.protocol("WM_DELETE_WINDOW", self.close)
         if getattr(reader, "mark", None):
             win.iconphoto(False, reader.mark)
-        self.header(win, "model", ui("模型设置…").removesuffix("…")).pack(
-            fill="x", pady=(self.px(4), self.px(18))
-        )
+        self.heading = self.header(win, "model", ui("模型设置…").removesuffix("…"))
         self.provider = Segmented(
             win,
             tuple(PRESETS),
@@ -120,6 +119,7 @@ class ReaderSettings(InsetForm):
         )
         self.choose(profiles.identify(reader.service))
         win32.titlebar(win, style_tokens.dark, style_tokens.bg, transient=True)
+        win.deiconify()
         win.after(100, self.poll)
 
     def footnotes(self) -> None:
@@ -156,6 +156,7 @@ class ReaderSettings(InsetForm):
         if self.name in REMEMBERABLE or self.name == CODEX and self.model.get() in FAST_MODELS:
             rows.append(self.memory)
         self.show_rows(rows)
+        self.fit_provider(self.info)
 
     def open_keys(self) -> None:
         """Open only the key-management page associated with the selected preset."""
@@ -193,7 +194,8 @@ class ReaderSettings(InsetForm):
         self.strength.set_values(labels, old)
         if self.name == CODEX:
             self.remember.set(profiles.fast_enabled(self.model.get()))
-            self.layout_rows()
+            if not self._choosing:
+                self.layout_rows()
 
     def describe_effort(self, selected: str) -> None:
         effort = self.allowed[self.strength.current()]
@@ -210,6 +212,8 @@ class ReaderSettings(InsetForm):
         """Display the selected provider without applying it or contacting its API."""
         if self.name == name:
             return
+        # Model traces may run while the provider labels and action buttons are changing.
+        self._choosing = True
         self.name = name
         self.provider.set(name)
         self.mask_key()
@@ -267,6 +271,7 @@ class ReaderSettings(InsetForm):
             self.remember.set(self.saved or (name == LOCAL and selected is not None))
         if name == CUSTOM:
             self.message.configure(text=ui("支持基础地址或完整接口，密钥仅在本次运行中使用。"))
+        self._choosing = False
         self.layout_rows()
         if name == LOCAL:
             self.combo.focus_set()

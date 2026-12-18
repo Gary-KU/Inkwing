@@ -288,3 +288,59 @@ class InsetForm:
         if not self._revealing and self.win.winfo_exists():
             if win32.flush() >= 0:
                 win32.set_capture(win32.get_hwnd(self.win), include=True)
+
+
+class ProviderForm(InsetForm):
+    """Size model and translation settings to the active monitor without scaling type."""
+
+    _spacing: int | None = None
+    _origin: tuple[int, int] | None = None
+
+    def fit_provider(self, hint: tk.Label) -> None:
+        """Keep the selector stationary unless the new set of rows would clip."""
+        win = self.win
+        if win.winfo_ismapped():
+            rect = win32.window_rect(win)
+            self._origin = rect[:2]
+            area = win32.monitor_work_area(rect)
+        else:
+            area = None
+        left, top, right, bottom = area or win32.work_area(*win.winfo_pointerxy())
+        available = (bottom - top) / self.scale
+        if available < 365:
+            gap = 2
+        elif available < 440:
+            gap = 6
+        elif available < 540:
+            gap = 8
+        else:
+            gap = self.theme.space.lg
+        if self._spacing != gap:
+            self._spacing = gap
+            short = gap < self.theme.space.lg
+            win.configure(pady=self.px(gap))
+            # On very short screens the native title bar already identifies the dialog.
+            if available < 440:
+                self.heading.pack_forget()
+            else:
+                self.heading.pack(
+                    before=self.provider, fill="x",
+                    pady=(0, self.px(gap)) if short else (self.px(4), self.px(18)),
+                )
+            self.form.master.pack_configure(
+                pady=(self.px(gap), 0) if short else (self.px(14), self.px(4))
+            )
+            height = self.theme.size.form_row
+            if short:
+                height = max(self.theme.size.button_height + 2, 32 + gap)
+            for row in self.rows:
+                row.configure(height=self.px(height))
+            hint.pack_configure(pady=(self.px(gap / 2), 0))
+            self.message.pack_configure(pady=(self.px(min(4, gap / 2)), 0))
+            self.apply.master.pack_configure(pady=(self.px(gap), 0))
+        win.update_idletasks()
+        max_x = right - win.winfo_reqwidth() - self.px(16)
+        max_y = bottom - win.winfo_reqheight() - self.px(40)
+        x, y = self._origin or ((left + max_x) // 2, (top + max_y) // 2)
+        self._origin = x, y = max(left, min(x, max_x)), max(top, min(y, max_y))
+        win.geometry(f"+{x}+{y}")
