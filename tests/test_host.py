@@ -5,12 +5,12 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock, call, patch
 
-from crow_overlay_app.config import language, settings
-from crow_overlay_app.ui.core import appearance, menu_art, theme
-from crow_overlay_app.ui import host
-from crow_overlay_app.ui.companion.orb import Orb
-from crow_overlay_app.ui.companion.orb_store import RegistryStore
-from crow_overlay_app.updates import jobs
+from inkwing.config import language, settings
+from inkwing.ui.core import appearance, menu_art, theme
+from inkwing.ui import host
+from inkwing.ui.companion.orb import Orb
+from inkwing.ui.companion.orb_store import RegistryStore
+from inkwing.updates import jobs
 
 
 class HostTests(TestCase):

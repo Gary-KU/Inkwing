@@ -6,7 +6,7 @@ from graphlib import TopologicalSorter
 from importlib.util import resolve_name
 from pathlib import Path
 
-from crow_overlay_app.ui.overlay.controller import OverlayController
+from inkwing.ui.overlay.controller import OverlayController
 
 
 class Imports(ast.NodeVisitor):
@@ -38,7 +38,7 @@ class BoundaryTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         files = {
             ".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__"): path
-            for path in (root / "crow_overlay_app").rglob("*.py")
+            for path in (root / "inkwing").rglob("*.py")
         }
         cls.graph = {}
         for name, path in files.items():
@@ -52,13 +52,13 @@ class BoundaryTests(unittest.TestCase):
 
     def test_shared_controls_do_not_import_feature_packages(self) -> None:
         for source, targets in self.graph.items():
-            if source.startswith("crow_overlay_app.ui.core."):
+            if source.startswith("inkwing.ui.core."):
                 for target in targets:
-                    if target.startswith("crow_overlay_app.ui."):
-                        self.assertTrue(target.startswith("crow_overlay_app.ui.core"), (source, target))
+                    if target.startswith("inkwing.ui."):
+                        self.assertTrue(target.startswith("inkwing.ui.core"), (source, target))
 
     def test_overlay_views_are_peers(self) -> None:
-        views = {f"crow_overlay_app.ui.overlay.{name}" for name in (
+        views = {f"inkwing.ui.overlay.{name}" for name in (
             "selection", "surface", "toolbar", "card"
         )}
         self.assertTrue(views.issubset(self.graph[OverlayController.__module__]))

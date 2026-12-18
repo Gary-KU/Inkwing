@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from crow_overlay_app.platform import shortcut, win32
+from inkwing.platform import shortcut, win32
 
 
 class Win32Tests(unittest.TestCase):

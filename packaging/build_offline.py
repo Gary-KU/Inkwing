@@ -18,7 +18,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "crow_overlay_app/translate/offline_worker.py"
+SOURCE = ROOT / "inkwing/translate/offline_worker.py"
 REQUIREMENTS = ROOT / "packaging/requirements-offline.txt"
 MODELS = {
     "en_zh": "433e7c4f034d87fbe2353161e05f18646d7999452f801a4e1f0378522b9850ab",

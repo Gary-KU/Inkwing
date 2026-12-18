@@ -4,8 +4,8 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import settings, view_modes
-from crow_overlay_app.platform import hotkeys, orb_host, shortcut, wheel
+from inkwing.config import settings, view_modes
+from inkwing.platform import hotkeys, orb_host, shortcut, wheel
 from tests.overlay_fixture import build_overlay
 
 BOX = (-40, 130, 260, 190)

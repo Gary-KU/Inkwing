@@ -4,12 +4,12 @@ import unittest
 from threading import Event
 from unittest.mock import Mock, call, patch
 
-from crow_overlay_app.config import view_modes
-from crow_overlay_app.translate import custom, saved
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate.session import TranslationSession
+from inkwing.config import view_modes
+from inkwing.translate import custom, saved
+from inkwing.translate import engine as tr
+from inkwing.translate.session import TranslationSession
 from tests.overlay_fixture import build_overlay
-from crow_overlay_app.ui.dialogs.translator import TranslatorSettings
+from inkwing.ui.dialogs.translator import TranslatorSettings
 from PIL import Image
 
 PROFILE = custom.service(custom.OLLAMA, "", custom.GEMMA_MODELS[0])
@@ -72,7 +72,7 @@ class SelectionTests(unittest.TestCase):
         app.translator_settings.close.assert_called_once()
 
     def test_code_reader_capture_closes_settings(self):
-        with patch("crow_overlay_app.ui.overlay.controller.launcher.capture_code") as capture:
+        with patch("inkwing.ui.overlay.controller.launcher.capture_code") as capture:
             self.app.open_code(True, 12)
         capture.assert_called_once_with(12)
         self.app.translator_settings.close.assert_called_once()
@@ -134,7 +134,7 @@ class SettingsTests(unittest.TestCase):
 
         self.dialog.cancel = None
         self.dialog.win = Mock()
-        with patch("crow_overlay_app.ui.dialogs.translator.messagebox.askokcancel", dismiss):
+        with patch("inkwing.ui.dialogs.translator.messagebox.askokcancel", dismiss):
             self.dialog.start("download")
         self.assertIsNone(self.dialog.cancel)
         self.dialog.accept()

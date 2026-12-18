@@ -2,8 +2,8 @@
 
 import unittest
 
-from crow_overlay_app.ui.overlay import projection as pr
-from crow_overlay_app.ui.core import theme
+from inkwing.ui.overlay import projection as pr
+from inkwing.ui.core import theme
 from PIL import Image, ImageChops, ImageDraw, ImageOps, ImageStat
 
 

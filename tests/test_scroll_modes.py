@@ -5,12 +5,12 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import language, settings, view_modes
-from crow_overlay_app.translate import engine
-from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.ui.core import menu_art, theme
-from crow_overlay_app.ui.overlay.actions import OverlayMenus
-from crow_overlay_app.ui.overlay.policy import OverlayPolicy
+from inkwing.config import language, settings, view_modes
+from inkwing.translate import engine
+from inkwing.translate.session import TranslationSession
+from inkwing.ui.core import menu_art, theme
+from inkwing.ui.overlay.actions import OverlayMenus
+from inkwing.ui.overlay.policy import OverlayPolicy
 
 
 class ScrollPreferenceTests(TestCase):

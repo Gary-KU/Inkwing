@@ -5,9 +5,9 @@ from ctypes import wintypes as wt
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import settings
-from crow_overlay_app.platform import wheel
-from crow_overlay_app.ui.core import immersive
+from inkwing.config import settings
+from inkwing.platform import wheel
+from inkwing.ui.core import immersive
 
 
 class WheelAndImmersionTests(TestCase):

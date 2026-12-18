@@ -3,9 +3,9 @@
 from unittest import TestCase
 from unittest.mock import Mock, call, patch
 
-from crow_overlay_app.config import settings
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate.quality import translate_english
+from inkwing.config import settings
+from inkwing.translate import engine as tr
+from inkwing.translate.quality import translate_english
 
 
 class QualityTests(TestCase):

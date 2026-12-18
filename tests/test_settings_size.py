@@ -6,13 +6,13 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.code_reader import profiles
-from crow_overlay_app.config import language, providers, settings
-from crow_overlay_app.platform import win32
-from crow_overlay_app.translate import custom
-from crow_overlay_app.ui.core import controls, theme
-from crow_overlay_app.ui.dialogs import translator
-from crow_overlay_app.ui.reader import settings as reader
+from inkwing.code_reader import profiles
+from inkwing.config import language, providers, settings
+from inkwing.platform import win32
+from inkwing.translate import custom
+from inkwing.ui.core import controls, theme
+from inkwing.ui.dialogs import translator
+from inkwing.ui.reader import settings as reader
 
 
 class SettingsSizeTests(TestCase):

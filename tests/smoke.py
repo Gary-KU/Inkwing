@@ -7,21 +7,21 @@ from ctypes import wintypes as wt
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-from crow_overlay_app.config.view_modes import CARD, DUAL, REPLACE
-from crow_overlay_app.ocr.tesseract import shutdown
-from crow_overlay_app.ocr.translation import read
-from crow_overlay_app.platform import shortcut as crow_shortcut
-from crow_overlay_app.platform import wheel, win32
-from crow_overlay_app.platform.hotkeys import LIVE, SINGLE
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate import offline
-from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.translate.workers import WorkerPool
-from crow_overlay_app.ui.core.theme import THEMES, tokens
-from crow_overlay_app.ui.overlay import projection as pr
-from crow_overlay_app.ui.overlay.controller import OverlayController
-from crow_overlay_app.ui.overlay.policy import OverlayPolicy
-from crow_overlay_app.ui.overlay.runtime import run
+from inkwing.config.view_modes import CARD, DUAL, REPLACE
+from inkwing.ocr.tesseract import shutdown
+from inkwing.ocr.translation import read
+from inkwing.platform import shortcut as crow_shortcut
+from inkwing.platform import wheel, win32
+from inkwing.platform.hotkeys import LIVE, SINGLE
+from inkwing.translate import engine as tr
+from inkwing.translate import offline
+from inkwing.translate.session import TranslationSession
+from inkwing.translate.workers import WorkerPool
+from inkwing.ui.core.theme import THEMES, tokens
+from inkwing.ui.overlay import projection as pr
+from inkwing.ui.overlay.controller import OverlayController
+from inkwing.ui.overlay.policy import OverlayPolicy
+from inkwing.ui.overlay.runtime import run
 
 
 class SmokeOverlay:

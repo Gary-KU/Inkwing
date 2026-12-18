@@ -4,8 +4,8 @@ import ctypes as ct
 from unittest import TestCase
 from unittest.mock import patch
 
-from crow_overlay_app.platform import vault
-from crow_overlay_app.translate import custom, saved
+from inkwing.platform import vault
+from inkwing.translate import custom, saved
 
 _TARGET = "CrowOverlay/Translation/v1"
 

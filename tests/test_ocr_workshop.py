@@ -3,8 +3,8 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from crow_overlay_app.ocr import tesseract, translation
-from crow_overlay_app.translate import paragraph
+from inkwing.ocr import tesseract, translation
+from inkwing.translate import paragraph
 from PIL import Image, ImageDraw, ImageOps
 
 

@@ -16,7 +16,7 @@ def check_imports() -> None:
     import tkinter as tk
     import winreg
 
-    import crow_overlay_app as package
+    import inkwing as package
     import requests
     from PIL import ImageFont, ImageTk
 
@@ -60,7 +60,7 @@ class SignInTests(unittest.TestCase):
     """Exercise only an in-memory winreg mock, never the user's actual startup list."""
 
     def setUp(self):
-        from crow_overlay_app.platform import startup
+        from inkwing.platform import startup
 
         self.startup = startup
         self.reg = self.enterContext(patch.object(startup, "winreg"))

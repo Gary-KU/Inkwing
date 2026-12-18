@@ -4,10 +4,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import settings
-from crow_overlay_app.platform import win32
-from crow_overlay_app.platform.hotkeys import LIVE, SINGLE
-from crow_overlay_app.ui.overlay import toolbar
+from inkwing.config import settings
+from inkwing.platform import win32
+from inkwing.platform.hotkeys import LIVE, SINGLE
+from inkwing.ui.overlay import toolbar
 from tests.overlay_fixture import build_overlay
 
 

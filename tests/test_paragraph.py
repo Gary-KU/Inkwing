@@ -3,9 +3,9 @@
 from unittest import TestCase
 from unittest.mock import Mock
 
-from crow_overlay_app.translate import paragraph
-from crow_overlay_app.ui.overlay import projection as pr
-from crow_overlay_app.ui.core import theme
+from inkwing.translate import paragraph
+from inkwing.ui.overlay import projection as pr
+from inkwing.ui.core import theme
 from PIL import Image, ImageChops, ImageDraw
 
 

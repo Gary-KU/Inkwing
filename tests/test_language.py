@@ -6,11 +6,11 @@ from string import Formatter
 from unittest import TestCase
 from unittest.mock import patch
 
-from crow_overlay_app.config import language, providers, settings
-from crow_overlay_app.config.english import MESSAGES
-from crow_overlay_app.platform import win32
-from crow_overlay_app.translate import custom, engine
-from crow_overlay_app.ui.core import menu_art, preferences, theme
+from inkwing.config import language, providers, settings
+from inkwing.config.english import MESSAGES
+from inkwing.platform import win32
+from inkwing.translate import custom, engine
+from inkwing.ui.core import menu_art, preferences, theme
 
 
 class TestLanguage(TestCase):
@@ -138,7 +138,7 @@ class TestLanguage(TestCase):
             self.assertEqual(set(messages), set(MESSAGES), code)
             for key, text in messages.items():
                 self.assertEqual(fields(key), fields(text), (code, key))
-        root = Path(__file__).resolve().parents[1] / "crow_overlay_app"
+        root = Path(__file__).resolve().parents[1] / "inkwing"
         for path in root.rglob("*.py"):
             mod = ast.parse(path.read_bytes())
             for node in ast.walk(mod):

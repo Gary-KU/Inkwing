@@ -4,9 +4,9 @@ from threading import Event
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import settings
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate import transport
+from inkwing.config import settings
+from inkwing.translate import engine as tr
+from inkwing.translate import transport
 from tests.overlay_fixture import build_overlay
 
 

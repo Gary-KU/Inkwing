@@ -10,7 +10,7 @@ import tkinter
 import urllib.request
 from pathlib import Path
 
-from crow_overlay_app.paths import TEMP_SUBDIR
+from inkwing.paths import TEMP_SUBDIR
 
 src = Path(__file__).resolve().parent
 local = Path(os.environ["LOCALAPPDATA"])
@@ -102,8 +102,8 @@ def install(tmp):
         src / "requirements.txt",
     )
     shutil.copytree(
-        src / "crow_overlay_app",
-        bin_dir / "crow_overlay_app",
+        src / "inkwing",
+        bin_dir / "inkwing",
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )

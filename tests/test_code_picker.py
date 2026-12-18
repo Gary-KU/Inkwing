@@ -6,11 +6,11 @@ from unittest.mock import Mock, call, patch
 
 from PIL import ImageDraw
 
-from crow_overlay_app.code_reader.controller import CodeReaderController
-from crow_overlay_app.config import language
-from crow_overlay_app.ui.core.picker_art import code_hint, corner_grip
-from crow_overlay_app.ui.core.theme import THEMES, px, tokens
-from crow_overlay_app.ui.reader import selection
+from inkwing.code_reader.controller import CodeReaderController
+from inkwing.config import language
+from inkwing.ui.core.picker_art import code_hint, corner_grip
+from inkwing.ui.core.theme import THEMES, px, tokens
+from inkwing.ui.reader import selection
 
 
 class PickerArtTests(TestCase):

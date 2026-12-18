@@ -184,7 +184,7 @@ Open **Translation engine → Add translator…**. Choose a service and click **
 
 ## Development and verification
 
-Inkwing is a Python 3.12 desktop app built with Tk, Pillow and Windows 11 APIs. You can inspect the [translation routes](crow_overlay_app/translate/engine.py), [custom service requests](crow_overlay_app/translate/custom.py) and [code explanation logic](crow_overlay_app/code_reader/engine.py) directly.
+Inkwing is a Python 3.12 desktop app built with Tk, Pillow and Windows 11 APIs. You can inspect the [translation routes](inkwing/translate/engine.py), [custom service requests](inkwing/translate/custom.py) and [code explanation logic](inkwing/code_reader/engine.py) directly.
 
 [Architecture and benchmarks (Chinese)](docs/architecture.md)　·　[Build instructions](docs/build.md)　·　[Releases](https://github.com/Gary-KU/Inkwing/releases)
 
@@ -193,19 +193,19 @@ Inkwing is a Python 3.12 desktop app built with Tk, Pillow and Windows 11 APIs. 
 
 | Module or directory | Responsibility |
 | --- | --- |
-| [bootstrap.py](crow_overlay_app/bootstrap.py) | Both entry scripts share welcome and language setup, then dispatch to Translate, Code Reader or verification |
-| [config](crow_overlay_app/config) | Interface languages, compatible preferences, provider presets and companion metadata |
-| [platform](crow_overlay_app/platform) | Win32 bindings, hotkeys, [process launch and wake events](crow_overlay_app/platform/launcher.py), capture ownership, [wheel and double-click handling](crow_overlay_app/platform/wheel.py), [credentials](crow_overlay_app/platform/vault.py) and [sign-in launch](crow_overlay_app/platform/startup.py) |
-| [ocr](crow_overlay_app/ocr) | Tesseract lifecycle, text line bounds and code indentation |
-| [translate](crow_overlay_app/translate) | Routing in `engine.py`, scheduling in `transport.py`, adapters in `custom.py`, Ollama downloads in `deployment.py`, opt-in profiles in `saved.py`, worker process access in `offline.py` |
-| [code_reader](crow_overlay_app/code_reader) | Reader controller, provider profiles, inline consent, local hints, streaming and line mapping |
-| [updates](crow_overlay_app/updates) | Stable release checks, daily schedule, cancellable downloads and installer verification |
-| [ui/host.py](crow_overlay_app/ui/host.py) | One `AppHost` per running app process coordinates preference subscriptions, updates, dialogs and the desktop companion |
-| [ui/core](crow_overlay_app/ui/core) | Theme tokens, drawing, controls, [shared forms](crow_overlay_app/ui/core/forms.py), menus, [panel geometry](crow_overlay_app/ui/core/geometry.py), [toolbar layout](crow_overlay_app/ui/core/tool_layout.py) and [auto-hide](crow_overlay_app/ui/core/immersive.py) |
-| [ui/overlay](crow_overlay_app/ui/overlay) | [OverlayController](crow_overlay_app/ui/overlay/controller.py) connects the picker, overlay, toolbar and result card to one translation session. [TranslationFlow](crow_overlay_app/ui/overlay/flow.py) handles scans, worker results and retries |
-| [ui/reader](crow_overlay_app/ui/reader) | [Window assembly](crow_overlay_app/ui/reader/window.py), [actions](crow_overlay_app/ui/reader/actions.py), editor, [model settings](crow_overlay_app/ui/reader/settings.py), code selection and [inline toolbar](crow_overlay_app/ui/reader/hud.py) |
-| [ui/dialogs](crow_overlay_app/ui/dialogs) | [Guided setup](crow_overlay_app/ui/dialogs/welcome.py), theme and companion pickers, [translator settings](crow_overlay_app/ui/dialogs/translator.py), updates and feedback |
-| [ui/companion](crow_overlay_app/ui/companion) | [Ownership across processes](crow_overlay_app/ui/companion/manager.py), desktop interactions, artwork and [separate storage for the app and preview](crow_overlay_app/ui/companion/orb_store.py) |
+| [bootstrap.py](inkwing/bootstrap.py) | Both entry scripts share welcome and language setup, then dispatch to Translate, Code Reader or verification |
+| [config](inkwing/config) | Interface languages, compatible preferences, provider presets and companion metadata |
+| [platform](inkwing/platform) | Win32 bindings, hotkeys, [process launch and wake events](inkwing/platform/launcher.py), capture ownership, [wheel and double-click handling](inkwing/platform/wheel.py), [credentials](inkwing/platform/vault.py) and [sign-in launch](inkwing/platform/startup.py) |
+| [ocr](inkwing/ocr) | Tesseract lifecycle, text line bounds and code indentation |
+| [translate](inkwing/translate) | Routing in `engine.py`, scheduling in `transport.py`, adapters in `custom.py`, Ollama downloads in `deployment.py`, opt-in profiles in `saved.py`, worker process access in `offline.py` |
+| [code_reader](inkwing/code_reader) | Reader controller, provider profiles, inline consent, local hints, streaming and line mapping |
+| [updates](inkwing/updates) | Stable release checks, daily schedule, cancellable downloads and installer verification |
+| [ui/host.py](inkwing/ui/host.py) | One `AppHost` per running app process coordinates preference subscriptions, updates, dialogs and the desktop companion |
+| [ui/core](inkwing/ui/core) | Theme tokens, drawing, controls, [shared forms](inkwing/ui/core/forms.py), menus, [panel geometry](inkwing/ui/core/geometry.py), [toolbar layout](inkwing/ui/core/tool_layout.py) and [auto-hide](inkwing/ui/core/immersive.py) |
+| [ui/overlay](inkwing/ui/overlay) | [OverlayController](inkwing/ui/overlay/controller.py) connects the picker, overlay, toolbar and result card to one translation session. [TranslationFlow](inkwing/ui/overlay/flow.py) handles scans, worker results and retries |
+| [ui/reader](inkwing/ui/reader) | [Window assembly](inkwing/ui/reader/window.py), [actions](inkwing/ui/reader/actions.py), editor, [model settings](inkwing/ui/reader/settings.py), code selection and [inline toolbar](inkwing/ui/reader/hud.py) |
+| [ui/dialogs](inkwing/ui/dialogs) | [Guided setup](inkwing/ui/dialogs/welcome.py), theme and companion pickers, [translator settings](inkwing/ui/dialogs/translator.py), updates and feedback |
+| [ui/companion](inkwing/ui/companion) | [Ownership across processes](inkwing/ui/companion/manager.py), desktop interactions, artwork and [separate storage for the app and preview](inkwing/ui/companion/orb_store.py) |
 | [tests](tests) · [packaging](packaging) | Unit tests, window checks, benchmarks, and builds for the main app and offline pack |
 
 </details>

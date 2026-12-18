@@ -7,7 +7,7 @@ from ctypes import wintypes as wt
 from unittest import TestCase
 from unittest.mock import patch
 
-from crow_overlay_app.platform import wheel
+from inkwing.platform import wheel
 
 
 class SelectionGestureTests(TestCase):

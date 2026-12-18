@@ -2,7 +2,7 @@
 
 import unittest
 
-from crow_overlay_app.translate.interface_terms import translate_labels
+from inkwing.translate.interface_terms import translate_labels
 
 
 class InterfaceTermsTests(unittest.TestCase):

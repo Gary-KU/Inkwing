@@ -7,7 +7,7 @@ from array import array
 from pathlib import Path
 from unittest.mock import patch
 
-from crow_overlay_app.platform import orb_sound
+from inkwing.platform import orb_sound
 
 
 class OrbSoundTests(unittest.TestCase):

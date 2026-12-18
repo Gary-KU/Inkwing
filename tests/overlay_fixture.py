@@ -3,11 +3,11 @@
 from queue import SimpleQueue
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import view_modes
-from crow_overlay_app.platform import shortcut, wheel
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.ui.overlay import controller, surface
+from inkwing.config import view_modes
+from inkwing.platform import shortcut, wheel
+from inkwing.translate import engine as tr
+from inkwing.translate.session import TranslationSession
+from inkwing.ui.overlay import controller, surface
 
 
 def build_overlay(

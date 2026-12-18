@@ -18,7 +18,7 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 **墨翎**在当前窗口上方显示临时图层。读 PDF、看终端报错，或在编辑器里读一段陌生代码，都可以直接框选。关闭图层，文档、源码和光标还在原处。
 
-[**MIT 开源**](LICENSE) · [查看源码](crow_overlay_app) · [比较翻译引擎](#翻译引擎)
+[**MIT 开源**](LICENSE) · [查看源码](inkwing) · [比较翻译引擎](#翻译引擎)
 
 **翻译方式由你决定。** 既能离线中英互译，也能使用在线服务、接入本机模型或自建 HTTPS 接口。在线服务的可用性因地区和网络而异。
 
@@ -187,19 +187,19 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 | 模块或目录 | 职责 |
 | --- | --- |
-| [bootstrap.py](crow_overlay_app/bootstrap.py) | 两个入口共用欢迎页与语言初始化流程，再分派到翻译、解读或冒烟验证 |
-| [config](crow_overlay_app/config) | 界面语言、兼容旧键的用户偏好、模型预设和伙伴角色资料 |
-| [platform](crow_overlay_app/platform) | Win32 绑定、快捷键、[进程启动与唤醒](crow_overlay_app/platform/launcher.py)、跨进程框选权、[滚轮与选区手势](crow_overlay_app/platform/wheel.py)、[凭据](crow_overlay_app/platform/vault.py)和[当前用户登录启动](crow_overlay_app/platform/startup.py) |
-| [ocr](crow_overlay_app/ocr) | 管理 Tesseract，识别普通文字的行框和代码缩进 |
-| [translate](crow_overlay_app/translate) | `engine.py` 选择线路，`transport.py` 调度请求，`custom.py` 适配接口，`deployment.py` 管理 Ollama 下载，`saved.py` 管理配置，`offline.py` 连接独立模型进程 |
-| [code_reader](crow_overlay_app/code_reader) | 解读控制器、服务配置、原位授权、本地规则、流式处理和注释行映射 |
-| [updates](crow_overlay_app/updates) | 正式版查询、每日检查、可取消下载与安装包校验 |
-| [ui/host.py](crow_overlay_app/ui/host.py) | 每个主程序进程一个 `AppHost`，协调偏好订阅、更新、对话框和桌面伙伴 |
-| [ui/core](crow_overlay_app/ui/core) | 主题、绘制、公共控件、[共享表单](crow_overlay_app/ui/core/forms.py)、菜单、[面板几何计算](crow_overlay_app/ui/core/geometry.py)、[浮条布局](crow_overlay_app/ui/core/tool_layout.py)和[自动隐藏](crow_overlay_app/ui/core/immersive.py) |
-| [ui/overlay](crow_overlay_app/ui/overlay) | [OverlayController](crow_overlay_app/ui/overlay/controller.py) 让框选层、译文图层、浮条和卡片共用同一翻译会话。[TranslationFlow](crow_overlay_app/ui/overlay/flow.py) 管理画面扫描、后台结果和重试 |
-| [ui/reader](crow_overlay_app/ui/reader) | [窗口装配](crow_overlay_app/ui/reader/window.py)、[交互绑定](crow_overlay_app/ui/reader/actions.py)、编辑器、[模型设置](crow_overlay_app/ui/reader/settings.py)、代码框选和[原位提示浮条](crow_overlay_app/ui/reader/hud.py) |
-| [ui/dialogs](crow_overlay_app/ui/dialogs) | [分步引导](crow_overlay_app/ui/dialogs/welcome.py)、外观与伙伴选择器、[翻译器设置](crow_overlay_app/ui/dialogs/translator.py)、更新和使用反馈 |
-| [ui/companion](crow_overlay_app/ui/companion) | [跨进程所有权](crow_overlay_app/ui/companion/manager.py)、桌面交互与角色绘制，[分开保存内嵌和预览偏好](crow_overlay_app/ui/companion/orb_store.py) |
+| [bootstrap.py](inkwing/bootstrap.py) | 两个入口共用欢迎页与语言初始化流程，再分派到翻译、解读或冒烟验证 |
+| [config](inkwing/config) | 界面语言、兼容旧键的用户偏好、模型预设和伙伴角色资料 |
+| [platform](inkwing/platform) | Win32 绑定、快捷键、[进程启动与唤醒](inkwing/platform/launcher.py)、跨进程框选权、[滚轮与选区手势](inkwing/platform/wheel.py)、[凭据](inkwing/platform/vault.py)和[当前用户登录启动](inkwing/platform/startup.py) |
+| [ocr](inkwing/ocr) | 管理 Tesseract，识别普通文字的行框和代码缩进 |
+| [translate](inkwing/translate) | `engine.py` 选择线路，`transport.py` 调度请求，`custom.py` 适配接口，`deployment.py` 管理 Ollama 下载，`saved.py` 管理配置，`offline.py` 连接独立模型进程 |
+| [code_reader](inkwing/code_reader) | 解读控制器、服务配置、原位授权、本地规则、流式处理和注释行映射 |
+| [updates](inkwing/updates) | 正式版查询、每日检查、可取消下载与安装包校验 |
+| [ui/host.py](inkwing/ui/host.py) | 每个主程序进程一个 `AppHost`，协调偏好订阅、更新、对话框和桌面伙伴 |
+| [ui/core](inkwing/ui/core) | 主题、绘制、公共控件、[共享表单](inkwing/ui/core/forms.py)、菜单、[面板几何计算](inkwing/ui/core/geometry.py)、[浮条布局](inkwing/ui/core/tool_layout.py)和[自动隐藏](inkwing/ui/core/immersive.py) |
+| [ui/overlay](inkwing/ui/overlay) | [OverlayController](inkwing/ui/overlay/controller.py) 让框选层、译文图层、浮条和卡片共用同一翻译会话。[TranslationFlow](inkwing/ui/overlay/flow.py) 管理画面扫描、后台结果和重试 |
+| [ui/reader](inkwing/ui/reader) | [窗口装配](inkwing/ui/reader/window.py)、[交互绑定](inkwing/ui/reader/actions.py)、编辑器、[模型设置](inkwing/ui/reader/settings.py)、代码框选和[原位提示浮条](inkwing/ui/reader/hud.py) |
+| [ui/dialogs](inkwing/ui/dialogs) | [分步引导](inkwing/ui/dialogs/welcome.py)、外观与伙伴选择器、[翻译器设置](inkwing/ui/dialogs/translator.py)、更新和使用反馈 |
+| [ui/companion](inkwing/ui/companion) | [跨进程所有权](inkwing/ui/companion/manager.py)、桌面交互与角色绘制，[分开保存内嵌和预览偏好](inkwing/ui/companion/orb_store.py) |
 | [tests](tests) · [packaging](packaging) | 单元测试、离线窗口验证、基准脚本与主程序和可选组件的构建脚本 |
 
 Windows 11 x64、Python 3.12（含 Tk）及 OCR 运行库准备就绪后，在项目根目录运行。后两条命令会短暂显示示例窗口，验证单次和实时模式，无需访问在线翻译服务。

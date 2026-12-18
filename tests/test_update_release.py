@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import requests
-from crow_overlay_app.updates import release as updates
+from inkwing.updates import release as updates
 
 _DATA = b"test installer" * 5000
 _DIGEST = hashlib.sha256(_DATA).hexdigest()

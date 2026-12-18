@@ -6,8 +6,8 @@ from queue import Empty
 from threading import Event
 from unittest.mock import Mock
 
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate.workers import WorkerPool
+from inkwing.translate import engine as tr
+from inkwing.translate.workers import WorkerPool
 from PIL import Image
 
 

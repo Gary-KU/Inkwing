@@ -6,15 +6,15 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from crow_overlay_app.code_reader import controller
-from crow_overlay_app.code_reader.controller import CodeReaderController
-from crow_overlay_app.config.providers import CLI_DEFAULT, PRESETS
-from crow_overlay_app.platform import shortcut, sound, win32
-from crow_overlay_app.ui.core.theme import THEMES, tokens
-from crow_overlay_app.ui.reader import actions
-from crow_overlay_app.ui.reader import window as reader
-from crow_overlay_app.ui.reader.editor import CodeEditorPane
-from crow_overlay_app.ui.reader.window import CodeReaderWindow
+from inkwing.code_reader import controller
+from inkwing.code_reader.controller import CodeReaderController
+from inkwing.config.providers import CLI_DEFAULT, PRESETS
+from inkwing.platform import shortcut, sound, win32
+from inkwing.ui.core.theme import THEMES, tokens
+from inkwing.ui.reader import actions
+from inkwing.ui.reader import window as reader
+from inkwing.ui.reader.editor import CodeEditorPane
+from inkwing.ui.reader.window import CodeReaderWindow
 
 
 class PollTests(unittest.TestCase):

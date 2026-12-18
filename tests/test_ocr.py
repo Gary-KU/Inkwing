@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
-from crow_overlay_app.ocr import code, tesseract, translation
-from crow_overlay_app.ocr.tesseract import Segmentation
+from inkwing.ocr import code, tesseract, translation
+from inkwing.ocr.tesseract import Segmentation
 from PIL import Image, ImageDraw, ImageFont
 
 

@@ -3,8 +3,8 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.platform import win32
-from crow_overlay_app.ui.core import motion
+from inkwing.platform import win32
+from inkwing.ui.core import motion
 
 
 class MotionTests(unittest.TestCase):

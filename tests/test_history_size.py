@@ -6,10 +6,10 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import language
-from crow_overlay_app.platform import win32
-from crow_overlay_app.ui.core import controls, theme
-from crow_overlay_app.ui.overlay import history
+from inkwing.config import language
+from inkwing.platform import win32
+from inkwing.ui.core import controls, theme
+from inkwing.ui.overlay import history
 
 
 class _HiddenPanel(tk.Toplevel):

@@ -6,9 +6,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import TestCase
 from unittest.mock import patch
 
-from crow_overlay_app.translate import custom
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate.workers import WorkerPool
+from inkwing.translate import custom
+from inkwing.translate import engine as tr
+from inkwing.translate.workers import WorkerPool
 from PIL import Image
 
 

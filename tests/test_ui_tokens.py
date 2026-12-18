@@ -7,11 +7,11 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
-from crow_overlay_app.code_reader import profiles
-from crow_overlay_app.config import providers, settings
-from crow_overlay_app.ui.core import drawing, theme
-from crow_overlay_app.ui.core.controls import Segmented, retint, surface
-from crow_overlay_app.ui.reader.settings import ReaderSettings
+from inkwing.code_reader import profiles
+from inkwing.config import providers, settings
+from inkwing.ui.core import drawing, theme
+from inkwing.ui.core.controls import Segmented, retint, surface
+from inkwing.ui.reader.settings import ReaderSettings
 from PIL import Image, ImageDraw
 
 
@@ -89,7 +89,7 @@ class ComponentTests(TestCase):
 
     @patch.object(settings, "winreg")
     @patch.object(profiles, "vault")
-    @patch("crow_overlay_app.ui.reader.settings.win32.titlebar")
+    @patch("inkwing.ui.reader.settings.win32.titlebar")
     def test_grouped_settings_reset_key_on_provider_change(self, titlebar, vault, registry):
         registry.QueryValueEx.side_effect = FileNotFoundError
         vault.read_key.return_value = "dummy"

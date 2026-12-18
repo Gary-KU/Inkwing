@@ -5,8 +5,8 @@ from threading import Event
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate import transport
+from inkwing.translate import engine as tr
+from inkwing.translate import transport
 
 
 class ProviderStatusTests(TestCase):

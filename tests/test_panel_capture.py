@@ -6,11 +6,11 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, call, patch
 
-from crow_overlay_app.platform import shortcut, win32
-from crow_overlay_app.ui.core.forms import InsetForm
-from crow_overlay_app.ui.core.theme import THEMES, tokens
-from crow_overlay_app.ui.overlay.history import History
-from crow_overlay_app.ui.overlay.surface import OverlaySurface
+from inkwing.platform import shortcut, win32
+from inkwing.ui.core.forms import InsetForm
+from inkwing.ui.core.theme import THEMES, tokens
+from inkwing.ui.overlay.history import History
+from inkwing.ui.overlay.surface import OverlaySurface
 
 
 class CapturePolicyTests(TestCase):

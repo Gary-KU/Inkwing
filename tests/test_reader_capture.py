@@ -6,9 +6,9 @@ from unittest.mock import Mock, call, patch
 
 from PIL import Image, ImageDraw
 
-from crow_overlay_app.config import language
-from crow_overlay_app.ui.core.theme import THEMES, font, px, tokens
-from crow_overlay_app.ui.reader import hud, inline
+from inkwing.config import language
+from inkwing.ui.core.theme import THEMES, font, px, tokens
+from inkwing.ui.reader import hud, inline
 
 
 class ReaderCaptureTests(TestCase):
@@ -182,7 +182,7 @@ class ReaderHudTests(TestCase):
             tool.assert_called_once_with(42)
 
     def test_stationary_pointer_at_small_selection_end_does_not_pin_controls(self):
-        with patch("crow_overlay_app.ui.core.immersive.time.monotonic", return_value=10) as clock:
+        with patch("inkwing.ui.core.immersive.time.monotonic", return_value=10) as clock:
             auto = hud.InlineHUD(Mock()).auto_hide
             args = ((0, 0, 80, 40), (0, 48, 230, 86), 80, 40)
             self.assertTrue(auto.visible(*args))

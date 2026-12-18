@@ -8,11 +8,11 @@ from unittest.mock import Mock, call, patch
 
 from PIL import Image
 
-from crow_overlay_app.config import view_modes
-from crow_overlay_app.platform import win32
-from crow_overlay_app.translate import engine
-from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.ui.overlay.flow import TranslationFlow
+from inkwing.config import view_modes
+from inkwing.platform import win32
+from inkwing.translate import engine
+from inkwing.translate.session import TranslationSession
+from inkwing.ui.overlay.flow import TranslationFlow
 
 
 class PanelWindowTests(TestCase):

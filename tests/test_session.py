@@ -3,8 +3,8 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.platform import hotkeys, win32
-from crow_overlay_app.translate.session import TranslationSession
+from inkwing.platform import hotkeys, win32
+from inkwing.translate.session import TranslationSession
 from tests.overlay_fixture import build_overlay
 
 

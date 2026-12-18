@@ -7,8 +7,8 @@ import threading
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.translate import deployment
-from crow_overlay_app.translate.transport import Unavailable
+from inkwing.translate import deployment
+from inkwing.translate.transport import Unavailable
 
 
 class PullTests(TestCase):

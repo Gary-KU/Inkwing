@@ -6,9 +6,9 @@ from ctypes import wintypes as wt
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import view_modes
-from crow_overlay_app.platform import wheel
-from crow_overlay_app.translate.session import TranslationSession
+from inkwing.config import view_modes
+from inkwing.platform import wheel
+from inkwing.translate.session import TranslationSession
 from tests.overlay_fixture import build_overlay
 
 

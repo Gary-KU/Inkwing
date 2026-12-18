@@ -5,9 +5,9 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from crow_overlay_app.config import settings, view_modes
-from crow_overlay_app.ui.core import theme
-from crow_overlay_app.ui.overlay import material, projection as pr
+from inkwing.config import settings, view_modes
+from inkwing.ui.core import theme
+from inkwing.ui.overlay import material, projection as pr
 
 
 class ProjectionTests(unittest.TestCase):

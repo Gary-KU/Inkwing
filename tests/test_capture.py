@@ -5,8 +5,8 @@ import unittest
 import uuid
 from unittest.mock import MagicMock, patch
 
-from crow_overlay_app.code_reader.controller import CodeReaderController
-from crow_overlay_app.platform import hotkeys, launcher, shortcut
+from inkwing.code_reader.controller import CodeReaderController
+from inkwing.platform import hotkeys, launcher, shortcut
 from tests.overlay_fixture import build_overlay
 
 

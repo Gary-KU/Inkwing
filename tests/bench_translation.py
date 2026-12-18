@@ -17,11 +17,11 @@ from time import perf_counter
 from unittest.mock import patch
 
 import requests
-from crow_overlay_app.ocr import tesseract
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate import offline
-from crow_overlay_app.translate.workers import WorkerPool
-from crow_overlay_app.ui.overlay import projection
+from inkwing.ocr import tesseract
+from inkwing.translate import engine as tr
+from inkwing.translate import offline
+from inkwing.translate.workers import WorkerPool
+from inkwing.ui.overlay import projection
 from PIL import Image, ImageDraw, ImageFont
 
 LABELS = (

@@ -5,15 +5,15 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from crow_overlay_app.config import settings
-from crow_overlay_app.paths import COMPANION_ASSETS
-from crow_overlay_app.platform import launcher, win32
-from crow_overlay_app.ui.companion import manager as companion, orb
-from crow_overlay_app.ui.companion.orb_art import Artwork, Laugh
-from crow_overlay_app.ui.companion.orb_store import RegistryStore
-from crow_overlay_app.ui.host import AppHost
-from crow_overlay_app.ui.core.appearance import ThemeWatch
-from crow_overlay_app.config.characters import CHARACTERS
+from inkwing.config import settings
+from inkwing.paths import COMPANION_ASSETS
+from inkwing.platform import launcher, win32
+from inkwing.ui.companion import manager as companion, orb
+from inkwing.ui.companion.orb_art import Artwork, Laugh
+from inkwing.ui.companion.orb_store import RegistryStore
+from inkwing.ui.host import AppHost
+from inkwing.ui.core.appearance import ThemeWatch
+from inkwing.config.characters import CHARACTERS
 
 
 class CompanionTests(unittest.TestCase):

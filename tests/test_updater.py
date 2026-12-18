@@ -8,13 +8,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from crow_overlay_app import __version__
-from crow_overlay_app.config import settings
-from crow_overlay_app.platform import win32
-from crow_overlay_app.translate import engine
-from crow_overlay_app.ui.dialogs import updater
-from crow_overlay_app.ui.host import AppHost
-from crow_overlay_app.updates import jobs, release
+from inkwing import __version__
+from inkwing.config import settings
+from inkwing.platform import win32
+from inkwing.translate import engine
+from inkwing.ui.dialogs import updater
+from inkwing.ui.host import AppHost
+from inkwing.updates import jobs, release
 
 _CONTENT = b"Not an executable"
 _NEW = release.Release(

@@ -7,14 +7,14 @@ from unittest.mock import Mock, patch
 
 from PIL import Image
 
-from crow_overlay_app.config import view_modes
-from crow_overlay_app.platform.wheel import WheelLock
-from crow_overlay_app.translate.engine import AUTO
-from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.ui.core.theme import THEMES, tokens
-from crow_overlay_app.ui.overlay import surface
-from crow_overlay_app.ui.overlay.policy import OverlayPolicy
-from crow_overlay_app.ui.reader import inline
+from inkwing.config import view_modes
+from inkwing.platform.wheel import WheelLock
+from inkwing.translate.engine import AUTO
+from inkwing.translate.session import TranslationSession
+from inkwing.ui.core.theme import THEMES, tokens
+from inkwing.ui.overlay import surface
+from inkwing.ui.overlay.policy import OverlayPolicy
+from inkwing.ui.reader import inline
 
 
 def reference_width(

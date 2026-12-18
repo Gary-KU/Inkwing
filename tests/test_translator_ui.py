@@ -8,9 +8,9 @@ from tkinter import ttk
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.translate import custom
-from crow_overlay_app.ui.dialogs import translator
-from crow_overlay_app.ui.core.theme import THEMES
+from inkwing.translate import custom
+from inkwing.ui.dialogs import translator
+from inkwing.ui.core.theme import THEMES
 
 
 class TranslatorUITests(TestCase):

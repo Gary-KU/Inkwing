@@ -6,17 +6,17 @@ import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
-from crow_overlay_app.code_reader import engine, profiles
-from crow_overlay_app.code_reader.annotations import annotate
-from crow_overlay_app.code_reader.controller import CodeReaderController
-from crow_overlay_app.code_reader.engine import _parse, explain, validate_service
-from crow_overlay_app.code_reader.quick import preview as local_preview
-from crow_overlay_app.config import providers, settings
-from crow_overlay_app.ocr.code import recognize_layout
-from crow_overlay_app.ui.reader.editor import CodeEditorPane
-from crow_overlay_app.ui.reader.inline import changed, frost_color, moved, render, surroundings
-from crow_overlay_app.ui.core.menu_art import render as menu_image
-from crow_overlay_app.ui.core.theme import THEMES
+from inkwing.code_reader import engine, profiles
+from inkwing.code_reader.annotations import annotate
+from inkwing.code_reader.controller import CodeReaderController
+from inkwing.code_reader.engine import _parse, explain, validate_service
+from inkwing.code_reader.quick import preview as local_preview
+from inkwing.config import providers, settings
+from inkwing.ocr.code import recognize_layout
+from inkwing.ui.reader.editor import CodeEditorPane
+from inkwing.ui.reader.inline import changed, frost_color, moved, render, surroundings
+from inkwing.ui.core.menu_art import render as menu_image
+from inkwing.ui.core.theme import THEMES
 from PIL import Image, ImageDraw, ImageFont
 
 
@@ -293,10 +293,10 @@ class CodeTests(unittest.TestCase):
         self.assertEqual(source.get.call_count, 900)
         self.assertFalse(pane._jobs)
 
-    @patch("crow_overlay_app.code_reader.controller.profiles.fast_enabled", return_value=False)
-    @patch("crow_overlay_app.code_reader.controller.explain")
+    @patch("inkwing.code_reader.controller.profiles.fast_enabled", return_value=False)
+    @patch("inkwing.code_reader.controller.explain")
     def test_offline_controller_cache_and_stale_preview(self, backend, fast):
-        self.enterContext(patch("crow_overlay_app.platform.sound.notify_ready"))
+        self.enterContext(patch("inkwing.platform.sound.notify_ready"))
         window = MagicMock()
         window.settings = window.service = None
         window.effort, window.model_name = "low", "example"

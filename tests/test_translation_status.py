@@ -6,15 +6,15 @@ from threading import Event
 from unittest.mock import Mock, patch
 
 import requests
-from crow_overlay_app.config import view_modes
-from crow_overlay_app.config import language
-from crow_overlay_app.translate import engine as tr
-from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.translate.workers import WorkerPool, WorkerResult
-from crow_overlay_app.ui.overlay.card import ResultCardView
-from crow_overlay_app.ui.overlay.flow import FlowOutput, TranslationFlow
-from crow_overlay_app.ui.overlay.surface import OverlaySurface
-from crow_overlay_app.ui.overlay.toolbar import ToolbarView
+from inkwing.config import view_modes
+from inkwing.config import language
+from inkwing.translate import engine as tr
+from inkwing.translate.session import TranslationSession
+from inkwing.translate.workers import WorkerPool, WorkerResult
+from inkwing.ui.overlay.card import ResultCardView
+from inkwing.ui.overlay.flow import FlowOutput, TranslationFlow
+from inkwing.ui.overlay.surface import OverlaySurface
+from inkwing.ui.overlay.toolbar import ToolbarView
 from PIL import Image
 
 LINES = (((0, 0, 80, 16), "reading"),)
@@ -102,7 +102,7 @@ class LiveStatusTests(unittest.TestCase):
             self.flow.workers.results.put(result)
         self.flow.poll()
 
-    @patch("crow_overlay_app.ui.overlay.flow.time.monotonic")
+    @patch("inkwing.ui.overlay.flow.time.monotonic")
     def test_live_retry_preserves_the_same_error_until_recovery(self, clock):
         flow = self.flow
         clock.return_value = 10

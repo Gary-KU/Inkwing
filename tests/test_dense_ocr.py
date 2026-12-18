@@ -3,8 +3,8 @@
 import unittest
 from unittest.mock import patch
 
-from crow_overlay_app.ocr import tesseract, translation
-from crow_overlay_app.ocr.tesseract import Segmentation
+from inkwing.ocr import tesseract, translation
+from inkwing.ocr.tesseract import Segmentation
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 

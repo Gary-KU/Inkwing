@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import MagicMock
 
-from crow_overlay_app.translate import engine as tr
+from inkwing.translate import engine as tr
 
 
 class TranslationTests(unittest.TestCase):

@@ -6,9 +6,9 @@ from unittest import TestCase
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from crow_overlay_app.config import language
-from crow_overlay_app.ui.dialogs import feedback
-from crow_overlay_app.ui.host import AppHost
+from inkwing.config import language
+from inkwing.ui.dialogs import feedback
+from inkwing.ui.host import AppHost
 
 
 class FeedbackTests(TestCase):

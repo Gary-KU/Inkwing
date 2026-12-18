@@ -3,8 +3,8 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from crow_overlay_app.config import greetings
-from crow_overlay_app.platform import win32
+from inkwing.config import greetings
+from inkwing.platform import win32
 
 
 class GreetingTests(TestCase):

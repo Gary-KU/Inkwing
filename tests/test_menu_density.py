@@ -4,12 +4,12 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import language, settings
-from crow_overlay_app.ui.core import menu, menu_art, theme
-from crow_overlay_app.ui.core.drawing import AA
-from crow_overlay_app.ui.dialogs import updater
-from crow_overlay_app.ui.overlay import actions
-from crow_overlay_app.ui.reader.actions import ReaderActions
+from inkwing.config import language, settings
+from inkwing.ui.core import menu, menu_art, theme
+from inkwing.ui.core.drawing import AA
+from inkwing.ui.dialogs import updater
+from inkwing.ui.overlay import actions
+from inkwing.ui.reader.actions import ReaderActions
 from tests.overlay_fixture import build_overlay
 
 

@@ -6,11 +6,11 @@ import wave
 from array import array
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import settings
-from crow_overlay_app.platform import sound
-from crow_overlay_app.translate.session import TranslationSession
+from inkwing.config import settings
+from inkwing.platform import sound
+from inkwing.translate.session import TranslationSession
 from tests.overlay_fixture import build_overlay
-from crow_overlay_app.ui.core.preferences import sound_row
+from inkwing.ui.core.preferences import sound_row
 
 
 class SoundTests(unittest.TestCase):

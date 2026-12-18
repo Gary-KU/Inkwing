@@ -6,12 +6,12 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
-from crow_overlay_app.code_reader import profiles
-from crow_overlay_app.config import language, providers, settings, view_modes
-from crow_overlay_app.platform import shortcut, vault
-from crow_overlay_app.translate import engine as translation
-from crow_overlay_app.ui.core import theme
-from crow_overlay_app.ui.reader.settings import ReaderSettings
+from inkwing.code_reader import profiles
+from inkwing.config import language, providers, settings, view_modes
+from inkwing.platform import shortcut, vault
+from inkwing.translate import engine as translation
+from inkwing.ui.core import theme
+from inkwing.ui.reader.settings import ReaderSettings
 
 
 class SettingsTests(TestCase):
@@ -161,7 +161,7 @@ class SettingsTests(TestCase):
             profiles.store_profile(providers.DEEPSEEK, service, True, False)
         self.assertFalse(self.vault.mock_calls)
 
-    @patch("crow_overlay_app.ui.reader.settings.os.startfile")
+    @patch("inkwing.ui.reader.settings.os.startfile")
     def test_key_links_only_open_the_selected_provider(self, start):
         for name, host in (
             (providers.DEEPSEEK, "platform.deepseek.com"),

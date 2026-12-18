@@ -6,11 +6,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import language, settings
-from crow_overlay_app.platform import hotkeys, startup, win32
-from crow_overlay_app.ui.dialogs import welcome, welcome_art, welcome_view
-from crow_overlay_app.ui.host import AppHost
-from crow_overlay_app.updates import jobs
+from inkwing.config import language, settings
+from inkwing.platform import hotkeys, startup, win32
+from inkwing.ui.dialogs import welcome, welcome_art, welcome_view
+from inkwing.ui.host import AppHost
+from inkwing.updates import jobs
 
 
 class WelcomeTests(unittest.TestCase):

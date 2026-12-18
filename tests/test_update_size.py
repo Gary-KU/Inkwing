@@ -4,11 +4,11 @@ import tkinter as tk
 import unittest
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.config import language
-from crow_overlay_app.platform import win32
-from crow_overlay_app.ui.core import controls
-from crow_overlay_app.ui.dialogs import updater
-from crow_overlay_app.updates import jobs, release
+from inkwing.config import language
+from inkwing.platform import win32
+from inkwing.ui.core import controls
+from inkwing.ui.dialogs import updater
+from inkwing.updates import jobs, release
 
 
 OFFER = release.Release("99.1.2", "New release\n" * 50, 215_000_000, "a" * 64)

@@ -6,8 +6,8 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import requests
-from crow_overlay_app.translate import custom
-from crow_overlay_app.translate.transport import QUOTA, RATE_LIMIT, Unavailable
+from inkwing.translate import custom
+from inkwing.translate.transport import QUOTA, RATE_LIMIT, Unavailable
 
 
 def response(data, status=200):

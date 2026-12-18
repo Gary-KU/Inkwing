@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
-from crow_overlay_app import bootstrap, paths
-from crow_overlay_app.platform import hotkeys, launcher, orb_host, shortcut, win32
+from inkwing import bootstrap, paths
+from inkwing.platform import hotkeys, launcher, orb_host, shortcut, win32
 from tests.overlay_fixture import build_overlay
 
 
@@ -24,8 +24,8 @@ class EntryTests(unittest.TestCase):
 
     def test_welcome_precedes_language_and_dispatch_without_consuming_options(self):
         for args, reader, entry in (
-            (["--startup"], False, "crow_overlay_app.ui.overlay.runtime"),
-            (["--code", "--capture", "--ticket=13"], True, "crow_overlay_app.ui.reader.window"),
+            (["--startup"], False, "inkwing.ui.overlay.runtime"),
+            (["--code", "--capture", "--ticket=13"], True, "inkwing.ui.reader.window"),
             (["--verify", "--offline", "--single"], False, "tests.smoke"),
             (["--test", "--offline"], False, "tests.smoke"),
         ):
@@ -35,8 +35,8 @@ class EntryTests(unittest.TestCase):
             with (
                 self.subTest(args=args),
                 patch.object(sys, "argv", ["Inkwing", *args]),
-                patch("crow_overlay_app.ui.dialogs.welcome.before_launch", steps.before),
-                patch("crow_overlay_app.config.language.initialize", steps.language),
+                patch("inkwing.ui.dialogs.welcome.before_launch", steps.before),
+                patch("inkwing.config.language.initialize", steps.language),
                 patch(entry + ".main", steps.run),
             ):
                 self.assertEqual(bootstrap.launch(), 9)
@@ -48,9 +48,9 @@ class EntryTests(unittest.TestCase):
 
     def test_cancelled_welcome_does_not_launch_a_reader(self):
         with (
-            patch("crow_overlay_app.ui.dialogs.welcome.before_launch", return_value=False),
-            patch("crow_overlay_app.config.language.initialize") as initialize,
-            patch("crow_overlay_app.ui.reader.window.main") as reader,
+            patch("inkwing.ui.dialogs.welcome.before_launch", return_value=False),
+            patch("inkwing.config.language.initialize") as initialize,
+            patch("inkwing.ui.reader.window.main") as reader,
         ):
             self.assertEqual(bootstrap.launch(reader=True), 0)
             initialize.assert_not_called()

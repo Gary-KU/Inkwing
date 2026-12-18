@@ -6,12 +6,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from crow_overlay_app.config import settings
-from crow_overlay_app.config.characters import CHARACTERS, NAIWA
-from crow_overlay_app.platform import launcher, orb_host, orb_sound, win32
-from crow_overlay_app.ui.companion import orb, preview
-from crow_overlay_app.ui.companion.orb_art import pose_at
-from crow_overlay_app.ui.companion.orb_store import PreviewStore, RegistryStore
+from inkwing.config import settings
+from inkwing.config.characters import CHARACTERS, NAIWA
+from inkwing.platform import launcher, orb_host, orb_sound, win32
+from inkwing.ui.companion import orb, preview
+from inkwing.ui.companion.orb_art import pose_at
+from inkwing.ui.companion.orb_store import PreviewStore, RegistryStore
 
 
 class OrbTests(unittest.TestCase):

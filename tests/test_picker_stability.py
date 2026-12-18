@@ -4,13 +4,13 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, call, patch
 
-from crow_overlay_app.config.view_modes import REPLACE
-from crow_overlay_app.platform import win32
-from crow_overlay_app.translate.engine import AUTO
-from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.ui.core.theme import THEMES, tokens
-from crow_overlay_app.ui.core.tool_layout import layout
-from crow_overlay_app.ui.overlay import selection, toolbar
+from inkwing.config.view_modes import REPLACE
+from inkwing.platform import win32
+from inkwing.translate.engine import AUTO
+from inkwing.translate.session import TranslationSession
+from inkwing.ui.core.theme import THEMES, tokens
+from inkwing.ui.core.tool_layout import layout
+from inkwing.ui.overlay import selection, toolbar
 
 
 class HintTests(TestCase):

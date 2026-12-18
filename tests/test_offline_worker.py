@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crow_overlay_app.translate import offline_worker as worker
+from inkwing.translate import offline_worker as worker
 
 
 class OfflineWorkerTests(TestCase):

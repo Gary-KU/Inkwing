@@ -5,13 +5,13 @@ from unittest.mock import Mock, patch
 
 from PIL import ImageChops
 
-from crow_overlay_app.translate.engine import AUTO
-from crow_overlay_app.translate.session import TranslationSession
-from crow_overlay_app.ui.core.theme import THEMES, tokens
-from crow_overlay_app.ui.core.tool_layout import layout
-from crow_overlay_app.ui.core.toolbar_art import render, tooltip
-from crow_overlay_app.ui.overlay import toolbar
-from crow_overlay_app.config.view_modes import MODES, REPLACE
+from inkwing.translate.engine import AUTO
+from inkwing.translate.session import TranslationSession
+from inkwing.ui.core.theme import THEMES, tokens
+from inkwing.ui.core.tool_layout import layout
+from inkwing.ui.core.toolbar_art import render, tooltip
+from inkwing.ui.overlay import toolbar
+from inkwing.config.view_modes import MODES, REPLACE
 
 
 class ToolbarTests(unittest.TestCase):
