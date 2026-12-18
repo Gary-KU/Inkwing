@@ -1,6 +1,6 @@
 """Render bilingual panels, interleaved translations and progress images without Tk."""
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from functools import lru_cache
 from statistics import median
 from typing import NamedTuple
@@ -19,6 +19,7 @@ from inkwing.ui.core.theme import (
     px,
     tokens,
 )
+from inkwing.ui.overlay.wrapping import wrap as _wrap
 
 
 class TextLayout(NamedTuple):
@@ -58,35 +59,15 @@ def colors(im: Image.Image, rect: Box) -> tuple[tuple[int, int, int], str, str]:
     return background, palette.ink, palette.accent
 
 
-def _wrap(text: str, font: FreeTypeFont, width: int) -> Iterator[str]:
-    for part in text.splitlines():
-        while part:
-            low, high = 0, min(len(part), width // 2 + 1)
-            while low < high:
-                middle = (low + high + 1) // 2
-                if font.getlength(part[:middle]) <= width:
-                    low = middle
-                else:
-                    high = middle - 1
-            split = max(1, low)
-            if 1 < split < len(part) and part[split] in "，。；：、！？）】”":
-                split -= 1
-            elif split < len(part) and part[split].isascii() and part[split].isalnum():
-                space = part.rfind(" ", 0, split + 1)
-                if space > split // 2:
-                    split = space
-            yield part[:split].rstrip()
-            part = part[split:].lstrip()
-
-
 def fit(text: str, width: int, height: int, maximum: int) -> TextLayout | None:
     """Try larger sizes first and measure ink, including descenders and punctuation."""
     if len(text) > 2000 or width < 9 or height < 8:
         return None
+    breaks = {}
     for size in range(maximum, 9, -1):
         font = theme.font(size, locale="zh")
         lines = []
-        for line in _wrap(text, font, width):
+        for line in _wrap(text, font, width, breaks=breaks):
             lines.append(line)
             if len(lines) > height // max(1, size - 3) + 1:
                 break

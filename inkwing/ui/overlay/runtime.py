@@ -45,8 +45,8 @@ def run(app: OverlayController, signal: StartupSignal | None = None, *, quiet: b
         app.card.quiet()
         if app.hotkeys:
             app.hotkeys.close()
-        if app.translator_settings is not None:
-            app.translator_settings.close()
+        if app.settings_dialog is not None:
+            app.settings_dialog.close()
         app.workers.close()
         app.captures.release()
         # The app owns the Tcl interpreter. Drop delayed UI work before teardown.

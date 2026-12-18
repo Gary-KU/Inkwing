@@ -155,6 +155,21 @@ def _prepare_layout(
     return scale, mode, dense
 
 
+# Bilingual OCR often reads an uppercase I as a pipe. Require both a clause
+# boundary and a finite verb. Leave field separators and command pipelines alone.
+_PRONOUN = re.compile(
+    r"(^|[.?!] +|, +(?:so|but|and) +)\| +"
+    r"(?=(?:am|was|will|would|have|had|did|do|ran|used|kept|found|tried|tested|"
+    r"compared|froze|made|think|want|need|wrote|built|saw|started|chose|got|can|could)(?: [a-zA-Z0-9]|$))"
+)
+
+
+def _prose(text: str) -> str:
+    if "|" in text and not re.search(r"[^\s]\s*\|\s*\d|[{};=\\<>]|(?:\||^)\s*\w+\s*\|", text):
+        text = _PRONOUN.sub(r"\1I ", text)
+    return re.sub(r"^。 +(?=[A-Z][a-z]+ )", "• ", text)
+
+
 def _attempt(gray: Image.Image, scale: float, mode: Segmentation) -> tuple[list[_Line], float]:
     size = tuple(max(1, round(side * scale)) for side in gray.size)
     image = gray.resize(size, Image.Resampling.LANCZOS)
@@ -180,7 +195,7 @@ def _attempt(gray: Image.Image, scale: float, mode: Segmentation) -> tuple[list[
             max(w.y + w.height for w in row),
         )
         rect = tuple(round((edge - PADDING) / scale) for edge in bounds)
-        result.append((rect, _AI_COMPOUND.sub("AI", text)))
+        result.append((rect, _prose(_AI_COMPOUND.sub("AI", text))))
     return result, sum(scores) / len(scores) if result else 0.0
 
 

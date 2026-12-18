@@ -33,6 +33,7 @@ LAST_UPDATE = "LastUpdateCheck"
 AVAILABLE_UPDATE = "AvailableUpdate"
 EARLY_MOZHI = "EarlyMozhi"
 OFFLINE_FIRST = "OfflineTranslationFirst"
+TECH_ONLINE = "TechnicalTextOnlineFirst"
 CODE_PROFILE = "CodeProfile"
 INLINE_CAPTURE = "InlineCapture"
 REASONING_PREFIX = "Reasoning."
@@ -62,7 +63,7 @@ def read_flag(name: str) -> bool:
         return item is None or item[1] != winreg.REG_DWORD or item[0] != 0
     if name == INCLUDE_CAPTURE:
         return item is not None and item[0] == 1
-    if name in (CODE_HOTKEY, READY_SOUND, EARLY_MOZHI, OFFLINE_FIRST):
+    if name in (CODE_HOTKEY, READY_SOUND, EARLY_MOZHI, OFFLINE_FIRST, TECH_ONLINE):
         return item is not None and item[1] == winreg.REG_DWORD and item[0] == 1
     raise ValueError(name)
 
@@ -77,6 +78,7 @@ def write_flag(name: str, enabled: bool) -> None:
         AUTO_UPDATES,
         EARLY_MOZHI,
         OFFLINE_FIRST,
+        TECH_ONLINE,
     ):
         raise ValueError(name)
     _write(name, winreg.REG_DWORD, int(bool(enabled)))

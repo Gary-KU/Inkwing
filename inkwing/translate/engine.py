@@ -17,7 +17,8 @@ from inkwing.translate.interface_terms import (
     translate_labels,
 )
 from inkwing.translate.offline import OfflineClient, language_pair
-from inkwing.translate.quality import translate_english
+from inkwing.translate.quality import technical_english, translate_english
+from inkwing.translate.terms import Plan, TermIndex, slots_intact
 from inkwing.translate.transport import (
     LIMITS,
     QUOTA,
@@ -69,6 +70,11 @@ def chunks(text: str, limit: int) -> Iterator[str]:
             if text[i - 1] in " \n。！？；，.?!;,":
                 cut = i
                 break
+        # A marker may straddle the provider's byte cap in unspaced text.
+        start = text.rfind("[", max(0, cut - 8), cut)
+        if start > 0 and (marker := re.compile(r"\[T\d{1,6}\]").match(text, start)):
+            if marker.end() > cut:
+                cut = start
         yield text[:cut]
         text = text[cut:]
     if text:
@@ -172,6 +178,9 @@ class Translator:
                 value = "".join(parts)
             if not isinstance(value, str) or not value.strip():
                 raise Unavailable("未返回译文")
+            if not slots_intact(text, value):
+                # Never retain a damaged reply in the per-route LRU cache.
+                raise Unavailable("未能保留术语，请换个引擎")
             return value.strip()
 
     def _plan(self, engine: str, failure: Unavailable | None = None) -> dict[str, list[Route]]:
@@ -271,6 +280,9 @@ class Translator:
         active: Callable[[], bool] = lambda: True,
         *,
         service: custom.Service | None = None,
+        terms: TermIndex | None = None,
+        technical: bool | None = None,
+        allow_tech_online: bool = True,
     ) -> tuple[str, str]:
         """Try only the selected providers, checking cancellation before each segment."""
         if engine == OCR_ONLY:
@@ -285,65 +297,129 @@ class Translator:
             )
         if not active():
             raise InterruptedError
+        if engine == CUSTOM and service is None:
+            raise Unavailable("请先配置自定义翻译器")
+        prepared = terms.prepare(text, target) if terms is not None else None
+        if prepared and prepared.complete:
+            return prepared.restore(prepared.query), "本地词条"
+
+        def restore(value: str) -> str:
+            if prepared is None:
+                return value
+            if not prepared.valid(value):
+                raise Unavailable("未能保留术语，请换个引擎")
+            return prepared.restore(value)
+
+        query = prepared.query if prepared else text
         if engine == CUSTOM:
             # A fixed user endpoint never joins the built-in failover chain.
             # Even identical text must not reuse a previous endpoint's reply.
-            if service is None:
-                raise Unavailable("请先配置自定义翻译器")
+            assert service is not None
 
             def send(
                 name: str, current: Callable[[], bool], _progress: Callable[[], None]
             ) -> Reply:
-                value = custom.translate(service, text, source, target, current)
+                value = custom.translate(service, query, source, target, current)
                 return value, (name, service.url)
 
             value, _ = self._custom_transport.first_success(
                 (service.kind,), send, active, overlap=False, budget=65.0
             )
-            return value, service.kind
+            return restore(value), service.kind
         automatic = engine == AUTO
-        if automatic or engine == OFFLINE_PACK:
+        if prepared is None and (automatic or engine == OFFLINE_PACK):
             local = translate_labels(text, source, target)
             if local is not None:
                 return local, "本地词条"
 
-        use_local = engine == OFFLINE_PACK or (
-            automatic and self._offline is not None and settings.read_flag(settings.OFFLINE_FIRST)
+        paired = automatic and self._offline is not None
+        pair = language_pair(text, source, target)
+        technical = technical_english(text) if technical is None else technical
+        prefer_web = (
+            paired and pair == "en_zh" and technical
+            and allow_tech_online and settings.read_flag(settings.TECH_ONLINE)
         )
-        key = text, source, target, engine, "local-first" if use_local else "online"
+        use_local = engine == OFFLINE_PACK or (
+            paired and not prefer_web and settings.read_flag(settings.OFFLINE_FIRST)
+        )
+        policy = "tech-online" if prefer_web else "local-first" if use_local else "online"
+        # Store the unexpanded translation, never a previous dictionary's replacement.
+        key = (query, source, target, engine, policy, "masked" if prepared else "raw",
+               "technical" if technical else "standard")
         with self._lock:
-            if key in self._accepted:
+            cached = self._accepted.get(key)
+            if cached is not None:
                 self._accepted.move_to_end(key)
-                return self._accepted[key]
+        if cached is not None:
+            return restore(cached[0]), cached[1]
+
+        def on_device() -> tuple[str, str]:
+            if not active():
+                raise InterruptedError
+            if self._offline is None:
+                raise Unavailable("请安装中英离线包")
+            if pair is None:
+                raise Unavailable("本机仅支持中英互译")
+            if pair == "en_zh" and (greeting := offline_greeting(query)):
+                return greeting, "本地词条"
+
+            def convert(payload: str) -> str:
+                return self._offline.translate(payload, pair, active)
+
+            if pair == "en_zh":
+                value = translate_english(
+                    prepared.local_query() if prepared else query, convert, technical=technical
+                )
+            else:
+                value = convert(query)
+            if not active():
+                raise InterruptedError
+            if prepared and not prepared.valid(value):
+                value = prepared.retry_local(convert)
+            return value, "本机翻译"
+
         if use_local:
-            pair = language_pair(text, source, target)
             try:
-                if self._offline is None:
-                    raise Unavailable("请安装中英离线包")
-                if pair is None:
-                    raise Unavailable("本机仅支持中英互译")
-                if pair == "en_zh" and (greeting := offline_greeting(text)):
-                    return greeting, "本地词条"
-                if pair == "en_zh":
-                    value = translate_english(
-                        text, lambda payload: self._offline.translate(payload, pair, active)
-                    )
-                else:
-                    value = self._offline.translate(text, pair, active)
+                raw, provider = on_device()
+                translated = restore(raw)
             except Unavailable:
                 if engine == OFFLINE_PACK:
                     raise
             else:
-                if not active():
-                    raise InterruptedError
-                return self._remember(key, (value, "本机翻译"))
+                self._remember(key, (raw, provider))
+                return translated, provider
         if not active():
             raise InterruptedError
+        try:
+            raw, provider = self._online(engine, query, source, target, active, prepared)
+        except Unavailable:
+            if not prefer_web:
+                raise
+            # A transient outage must not pin the offline fallback in the web cache.
+            raw, provider = on_device()
+            return restore(raw), provider
+        translated = restore(raw)
+        self._remember(key, (raw, provider))
+        return translated, provider
+
+    def _online(
+        self,
+        engine: str,
+        text: str,
+        source: str,
+        target: str,
+        active: Callable[[], bool],
+        prepared: Plan | None,
+    ) -> tuple[str, str]:
+        automatic = engine == AUTO
         plan = self._plan(engine)
         overlap = automatic and GOOGLE in plan and MOZHI in plan and early_fallback_enabled()
 
         def attempt(name: str, current: Callable[[], bool], progress: Callable[[], None]) -> Reply:
-            return self._attempt(plan[name], text, source, target, current, progress, automatic)
+            answer = self._attempt(plan[name], text, source, target, current, progress, automatic)
+            if prepared and not prepared.valid(answer[0]):
+                raise Unavailable("未能保留术语，请换个引擎")
+            return answer
 
         try:
             value, route = self._transport.first_success(
@@ -357,7 +433,7 @@ class Translator:
             raise InterruptedError
         with self._lock:
             self.last[engine] = route
-        return self._remember(key, (value, route[0]))
+        return value, route[0]
 
     def _remember(self, key: tuple[str, ...], answer: tuple[str, str]) -> tuple[str, str]:
         with self._lock:

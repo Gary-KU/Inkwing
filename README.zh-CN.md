@@ -10,7 +10,7 @@
 
 Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
-[**下载 v1.3.11**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.11/Inkwing-Setup-1.3.11-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.11/SHA256SUMS.txt)　·　[发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.11)
+[**下载 v1.3.12**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.12/Inkwing-Setup-1.3.12-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.12/SHA256SUMS.txt)　·　[发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.12)
 
 [**48 秒中英双语版**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4)　·　[25 秒纯英文版](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4)
 
@@ -95,7 +95,7 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 <details>
 <summary>浮条、滚动、截图与提示音</summary>
 
-在浮条上单击右键或点击「···」打开菜单。有译文时，点「翻译与解读」可重新框选或打开代码解读。「显示与交互」里有三种视图、固定位置、原位无感模式、滚动和截图选项。主题、界面语言和提示音在「偏好设置」中，「更新与反馈」留在首层。
+在浮条上单击右键或点击「···」打开菜单。有译文时，点「翻译与解读」可重新框选或打开代码解读。「显示与交互」里有三种视图、固定位置、原位无感模式、滚动和截图选项。主题、界面语言、提示音和[术语扩展](#术语扩展)在「偏好设置」中，「更新与反馈」留在首层。
 
 可用上下键选择，按 Enter 确认，左方向键或 Esc 返回。短屏上若菜单分页，可在菜单上滚动或按 Page Up、Page Down 翻页。
 
@@ -117,6 +117,16 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 </details>
 
+## 术语扩展
+
+打开浮条 **「···」→「偏好设置」→「术语扩展」**，为产品名、地点和行业术语指定译法。内置 7 套英译简中词库，默认启用「品牌与地名」和「商务英语」。还可按需开启「软件开发」「电子工程」「嵌入式开发」「人工智能」或「学术科研」。
+
+1. 在「卡片」视图切到「原文」，按住 <kbd>Shift</kbd> 拖选词语，再右键点击选中的文字。
+2. 产品名可选「保留原文」，有固定译法就选「指定译法…」。如果选中的是译文，点「加入个人词典…」再补上原文。
+3. 选择「所有领域」或指定词库，保存后从下次翻译生效。相同原词优先采用个人词典中的设置。限定领域的词条只在对应词库开启时生效。
+
+要使用别人分享的词库，点「导入词库…」选择 [UTF-8 JSON 文件](packaging/glossaries/README.md)。导出个人词典会包含全部个人词条，且不保留领域限制。分享前请移除敏感内容。
+
 ## 翻译引擎
 
 从浮条 **「···」→「翻译引擎」** 选择。单次和实时翻译共用这项设置。已有选区时切换服务会重译当前内容，先确认文字适合交给新服务。
@@ -129,9 +139,10 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 | 仅识别文字（离线） | 只在本机提取文字，无需翻译模型 |
 | 自定义翻译器 | 仅交给你指定的服务。配置缺失、超时或报错时不会转给内置引擎 |
 
-旧版两种自动模式的注册表值都兼容。现在菜单中只有「自动切换」，三家服务都可能收到文字。它有两项可选设置。
+旧版两种自动模式的注册表值都兼容。现在菜单中只有「自动切换」，三家服务都可能收到文字。下列设置只影响自动切换。
 
 - **本机优先**　安装离线包后可开启。优先在本机处理中英文，失败时仍可能联网。
+- **技术长文优先在线**　默认关闭。选择「自动切换」并安装离线包后，可在「偏好设置」开启。英译中时，识别为技术长文的内容会优先交给在线服务，即使开启了「本机优先」。在线翻译失败时再尝试已安装的离线包。短文本和固定引擎的处理方式不变。准确度与耗时因文本和服务而异。
 - **慢时并行发送**　默认关闭。开启后，第一条主线路约 550 毫秒没有结果时，Google 与 Mozhi 可能同时收到相同文字，采用先返回的有效译文。MyMemory 仍排在最后。
 
 ### 接入翻译器
@@ -178,8 +189,9 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
 - **截图留在电脑上。** Tesseract 在本机识别。内置在线翻译、自定义翻译和解读服务会按各自设置接收文字。实时模式会在画面变化时发起新请求。已发出的内容无法撤回，服务可能继续处理或计费。
 - **需要文字留在本机时**，请在框选前选「仅本机翻译」或「仅识别文字」。翻译选项不控制代码解读。自定义翻译远端必须用 HTTPS，仅本机回环地址允许 HTTP，拒绝自动跳转。Ollama 使用 `127.0.0.1:11434`，请自行核实本地服务是否向外转发。
+- **词库隐私**　个人词条、导入的词库和启用设置以明文保存在 `%LOCALAPPDATA%\Inkwing\glossary.json`。匹配在本机完成。完全命中的短语可直接在本机处理，部分命中时用编号占位符替换命中的词，再把上下文交给翻译器，收到结果后在本机还原。墨翎不会上传整份词库，未命中的文字仍可能包含敏感信息。
 - **会话数据**　最近 20 条翻译和最近 12 项解读缓存分别留在各自进程的内存中，退出相应进程后清空。切换翻译和解读时以最新框选为准，旧结果不会覆盖新选区。
-- **识别与网络**　小字号、混排和纹理背景可能导致错字或修补痕迹。请核对代码、单位和数字。限流、额度用尽和超时会分别提示。单次翻译可重试，实时翻译会等待线路恢复。
+- **识别与网络**　英文代词 `I` 被识别成竖线时，墨翎会结合上下文纠偏。原位和双语排版尽量让专名、版本号、分数、百分比和带单位的数值完整显示在一行。选区过窄仍可能拆词。小字号、混排和纹理背景可能导致错字或修补痕迹。请核对代码、单位和数字。限流、额度用尽和超时会分别提示。单次翻译可重试，实时翻译会等待线路恢复。
 
 ## 开发与验证
 
@@ -191,14 +203,14 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 | [config](inkwing/config) | 界面语言、兼容旧键的用户偏好、模型预设和伙伴角色资料 |
 | [platform](inkwing/platform) | Win32 绑定、快捷键、[进程启动与唤醒](inkwing/platform/launcher.py)、跨进程框选权、[滚轮与选区手势](inkwing/platform/wheel.py)、[凭据](inkwing/platform/vault.py)和[当前用户登录启动](inkwing/platform/startup.py) |
 | [ocr](inkwing/ocr) | 管理 Tesseract，识别普通文字的行框和代码缩进 |
-| [translate](inkwing/translate) | `engine.py` 选择线路，`transport.py` 调度请求，`custom.py` 适配接口，`deployment.py` 管理 Ollama 下载，`saved.py` 管理配置，`offline.py` 连接独立模型进程 |
+| [translate](inkwing/translate) | `engine.py` 选择线路，`transport.py` 调度请求，`glossary.py` 管理词库，`terms.py` 匹配与还原词条，`custom.py` 适配接口，`deployment.py` 管理 Ollama 下载，`saved.py` 管理配置，`offline.py` 连接独立模型进程 |
 | [code_reader](inkwing/code_reader) | 解读控制器、服务配置、原位授权、本地规则、流式处理和注释行映射 |
 | [updates](inkwing/updates) | 正式版查询、每日检查、可取消下载与安装包校验 |
 | [ui/host.py](inkwing/ui/host.py) | 每个主程序进程一个 `AppHost`，协调偏好订阅、更新、对话框和桌面伙伴 |
 | [ui/core](inkwing/ui/core) | 主题、绘制、公共控件、[共享表单](inkwing/ui/core/forms.py)、菜单、[面板几何计算](inkwing/ui/core/geometry.py)、[浮条布局](inkwing/ui/core/tool_layout.py)和[自动隐藏](inkwing/ui/core/immersive.py) |
 | [ui/overlay](inkwing/ui/overlay) | [OverlayController](inkwing/ui/overlay/controller.py) 让框选层、译文图层、浮条和卡片共用同一翻译会话。[TranslationFlow](inkwing/ui/overlay/flow.py) 管理画面扫描、后台结果和重试 |
 | [ui/reader](inkwing/ui/reader) | [窗口装配](inkwing/ui/reader/window.py)、[交互绑定](inkwing/ui/reader/actions.py)、编辑器、[模型设置](inkwing/ui/reader/settings.py)、代码框选和[原位提示浮条](inkwing/ui/reader/hud.py) |
-| [ui/dialogs](inkwing/ui/dialogs) | [分步引导](inkwing/ui/dialogs/welcome.py)、外观与伙伴选择器、[翻译器设置](inkwing/ui/dialogs/translator.py)、更新和使用反馈 |
+| [ui/dialogs](inkwing/ui/dialogs) | [分步引导](inkwing/ui/dialogs/welcome.py)、外观与伙伴选择器、[翻译器设置](inkwing/ui/dialogs/translator.py)、[术语扩展](inkwing/ui/dialogs/glossary.py)、更新和使用反馈 |
 | [ui/companion](inkwing/ui/companion) | [跨进程所有权](inkwing/ui/companion/manager.py)、桌面交互与角色绘制，[分开保存内嵌和预览偏好](inkwing/ui/companion/orb_store.py) |
 | [tests](tests) · [packaging](packaging) | 单元测试、离线窗口验证、基准脚本与主程序和可选组件的构建脚本 |
 

@@ -33,6 +33,8 @@ class MenuActions(Protocol):
     def code_ready(self) -> bool: ...
     def change_engine(self, name: str) -> None: ...
     def open_translator(self) -> None: ...
+    def open_glossary(self, *, source: str = "", target: str = "", keep: bool = False) -> None: ...
+    def set_tech_online(self, enabled: bool) -> None: ...
     def switch_view(self, name: str) -> None: ...
     def choose(self, index: int) -> None: ...
     def choose_theme(self, name: str) -> None: ...
@@ -77,6 +79,18 @@ class OverlayMenus:
 
     def view_menu(self) -> None:
         self.menu.open(self.view_rows(), self.actions.appearance, *self.card.button_anchor(1))
+
+    def term_menu(self, event: tk.Event, text: str, *, source: bool) -> str:
+        """Keep the selected side even if the card changes before the command runs."""
+        edit = self.actions.open_glossary
+        if source:
+            rows = [
+                dict(label="保留原文", icon="eye", command=lambda: edit(source=text, keep=True)),
+                dict(label="指定译法…", icon="language", command=lambda: edit(source=text)),
+            ]
+        else:
+            rows = [dict(label="加入个人词典…", icon="paste", command=lambda: edit(target=text))]
+        return self.menu.open(rows, self.actions.appearance, event.x_root, event.y_root)
 
     def engine_rows(self) -> list[dict]:
         available = offline.installed()
@@ -245,12 +259,21 @@ class OverlayMenus:
         return rows
 
     def preference_rows(self) -> list[dict]:
-        return [
+        rows = [
             *self.style_rows(),
             dict(kind="separator"),
             language_row(self.toolbar.window),
             sound_row(self.toolbar.window),
+            dict(kind="separator"),
+            dict(label="术语扩展", icon="paste", command=self.actions.open_glossary),
         ]
+        if self.session.engine == tr.AUTO and offline.installed():
+            enabled = settings.read_flag(settings.TECH_ONLINE)
+            rows.append(dict(
+                label="技术长文优先在线", kind="check", detail="仅自动切换",
+                selected=enabled, command=lambda: self.actions.set_tech_online(not enabled),
+            ))
+        return rows
 
     def menu_rows(self) -> list[dict]:
         """Prioritize launching a capture when idle and acting on the result when active."""

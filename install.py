@@ -111,6 +111,11 @@ def install(tmp):
     for name in ("__init__.py", "smoke.py"):
         shutil.copyfile(src / "tests" / name, bin_dir / "tests" / name)
     (bin_dir / "packaging").mkdir(exist_ok=True)
+    shutil.copytree(
+        src / "packaging" / "glossaries",
+        bin_dir / "packaging" / "glossaries",
+        dirs_exist_ok=True,
+    )
     shutil.copyfile(src / "packaging" / "crow.ico", bin_dir / "packaging" / "crow.ico")
     shutil.copytree(
         src / "packaging" / "companions",

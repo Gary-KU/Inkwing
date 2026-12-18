@@ -24,6 +24,7 @@ from inkwing.translate import custom
 from inkwing.translate.session import TranslationSession
 from inkwing.translate.workers import WorkerPool
 from inkwing.ui.core.theme import px, save_theme, theme_name, tokens
+from inkwing.ui.dialogs.glossary import GlossaryDialog
 from inkwing.ui.dialogs.translator import TranslatorSettings
 from inkwing.ui.host import AppHost
 from inkwing.ui.overlay.actions import OverlayMenus
@@ -60,6 +61,7 @@ class OverlayController:
         self._escape_active = False
         self.result_listener: Callable[[str, str], None] | None = None
         self.translator_settings: TranslatorSettings | None = None
+        self.glossary_dialog: GlossaryDialog | None = None
         self.code_ready = CODE_ENTRY.is_file() or getattr(sys, "frozen", False)
         self.palette = tokens(theme_name())
         self.host = AppHost(
@@ -133,7 +135,7 @@ class OverlayController:
         self.panels.place_card(width, height, self.card_gap)
 
     def can_focus_card(self) -> bool:
-        return self.policy.focus and not self.menus.visible()
+        return self.policy.focus and not self.menus.visible() and self.settings_dialog is None
 
     def wait_view(self) -> None:
         self.session.compact = self.session.engine != tr.OCR_ONLY
@@ -182,7 +184,7 @@ class OverlayController:
             and not self.session.locked
             and self.policy.dismiss_on_click
             and not self.menus.visible()
-            and self.translator_settings is None
+            and self.settings_dialog is None
             and not self.card.history_visible()
         ):
             self.stop()
@@ -195,6 +197,9 @@ class OverlayController:
 
     def view_menu(self) -> None:
         self.menus.view_menu()
+
+    def term_menu(self, event: tk.Event, text: str, *, source: bool) -> str:
+        return self.menus.term_menu(event, text, source=source)
 
     def engine_popup(self) -> None:
         self.menus.engine_popup()
@@ -279,8 +284,8 @@ class OverlayController:
 
     def cancel_selection(self, event: tk.Event | None = None) -> str:
         """Handle the global Escape and the focused Tk fallback in the same order."""
-        if self.translator_settings is not None:
-            self.translator_settings.close()
+        if self.settings_dialog is not None:
+            self.settings_dialog.close()
         elif self.menus.visible():
             self.menus.back()
         elif self.session.phase in ("waiting", "pick", "run"):
@@ -298,8 +303,8 @@ class OverlayController:
         self, idle: bool = False, keep_capture: bool = False, *, keep_settings: bool = False
     ) -> None:
         """Dismiss the entire selection and invalidate outstanding work."""
-        if not keep_settings and self.translator_settings is not None:
-            self.translator_settings.close()
+        if not keep_settings and self.settings_dialog is not None:
+            self.settings_dialog.close()
         self.surface.release_selection()
         self.toolbar.reset_interaction()
         self.menus.close()
@@ -382,7 +387,7 @@ class OverlayController:
             and not self.drag.active
             and not self.surface.resizing
             and not self.menus.visible()
-            and self.translator_settings is None
+            and self.settings_dialog is None
             and not self.card.history_visible()
         ):
             self.stop()
@@ -423,8 +428,8 @@ class OverlayController:
                 return
             self.stop()
         else:
-            if self.translator_settings is not None:
-                self.translator_settings.close()
+            if self.settings_dialog is not None:
+                self.settings_dialog.close()
             if self.session.phase == "run" and self.session.view_mode == view_modes.DUAL:
                 # Keep live translations running without shading the code reader.
                 self.surface.suppress_shade()
@@ -505,9 +510,35 @@ class OverlayController:
             return
         self.flow.activate_engine(name)
 
+    @property
+    def settings_dialog(self) -> TranslatorSettings | GlossaryDialog | None:
+        """Keep a single settings owner so a second request cannot discard an edit."""
+        return self.glossary_dialog or self.translator_settings
+
+    def open_glossary(self, *, source: str = "", target: str = "", keep: bool = False) -> None:
+        if self.settings_dialog is not None:
+            self.settings_dialog.present()
+            return
+        self.glossary_dialog = GlossaryDialog(
+            self.root, self.appearance, self.workers.glossary,
+            on_apply=self.workers.set_glossary, on_close=self.glossary_closed,
+            source=source, target=target, keep=keep,
+        )
+
+    def glossary_closed(self) -> None:
+        self.glossary_dialog = None
+
+    def set_tech_online(self, enabled: bool) -> None:
+        """Apply only to future automatic requests, never resend the active selection."""
+        try:
+            if self.policy.persist:
+                settings.write_flag(settings.TECH_ONLINE, enabled)
+        except OSError:
+            self.option_warning()
+
     def open_translator(self) -> None:
-        if self.translator_settings is not None:
-            self.translator_settings.present()
+        if self.settings_dialog is not None:
+            self.settings_dialog.present()
             return
         self.translator_settings = TranslatorSettings(
             self.root, self.appearance,

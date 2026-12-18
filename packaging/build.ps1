@@ -11,6 +11,12 @@ $Python = (Resolve-Path -LiteralPath $Python).Path
 $RuntimeSource = (Resolve-Path -LiteralPath $RuntimeSource).Path
 $Icon = Join-Path $PSScriptRoot 'crow.ico'
 $Companions = Join-Path $PSScriptRoot 'companions'
+$Glossaries = Join-Path $PSScriptRoot 'glossaries'
+foreach ($Pack in @('names','business','software','electronics','embedded','ai','research')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Glossaries "$Pack.json") -PathType Leaf)) {
+        throw "Missing glossary $Pack"
+    }
+}
 foreach ($Asset in @('naiwa.png','naiwa-laugh.webp','naiwa-laugh.wav')) {
     if (-not (Test-Path -LiteralPath (Join-Path $Companions $Asset) -PathType Leaf)) {
         throw "Missing desktop companion asset $Asset"
@@ -31,7 +37,7 @@ $Build = Join-Path $Output 'build'
 New-Item -ItemType Directory -Path $Build | Out-Null
 & $Python -B -m PyInstaller --log-level WARN --onedir --windowed --name CrowOverlay `
     --icon $Icon --version-file (Join-Path $PSScriptRoot "version.txt") --add-data "$Icon;packaging" --paths $Project `
-    --add-data "$Companions;packaging/companions" `
+    --add-data "$Companions;packaging/companions" --add-data "$Glossaries;packaging/glossaries" `
     --hidden-import tests.smoke --hidden-import concurrent.futures.thread --hidden-import PIL.WebPImagePlugin `
     --distpath (Join-Path $Output 'dist') --workpath $Build --specpath $Build `
     (Join-Path $Project 'crow_overlay.pyw')

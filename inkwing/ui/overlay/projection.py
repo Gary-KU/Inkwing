@@ -1,7 +1,7 @@
 """Repair source pixels and paginate inline translations in capture-relative coordinates."""
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from statistics import median
 from typing import NamedTuple
 
@@ -12,6 +12,7 @@ from inkwing.ui.core import theme
 from inkwing.ui.core.drawing import Box
 from inkwing.ui.core.theme import TRANSPARENT_KEY
 from inkwing.ui.overlay import material
+from inkwing.ui.overlay.wrapping import wrap as _prose_lines
 
 type TextBlocks = Sequence[tuple[Box, str]]
 type RGB = tuple[int, int, int]
@@ -251,35 +252,6 @@ def _replacement(
     return True
 
 
-def _prose_lines(text: str, font: FreeTypeFont, width: int) -> Iterator[str]:
-    # CJK glyphs are full-em in YaHei. Avoid repeated full-string FreeType
-    # measurements for each binary search on each line of a long paragraph.
-    widths = {}
-    for part in text.splitlines():
-        start = 0
-        while start < len(part):
-            used = end = space = 0
-            for ch in part[start:]:
-                if ch not in widths:
-                    widths[ch] = font.size if "\u4e00" <= ch <= "\u9fff" else font.getlength(ch)
-                if used + widths[ch] > width and end:
-                    break
-                used += widths[ch]
-                end += 1
-                if ch.isspace():
-                    space = end
-            until = start + end
-            if until < len(part) and end > 1:
-                if part[until] in "，。；：、！？）】”":
-                    until -= 1
-                elif space > end // 2 and part[until].isascii() and part[until].isalnum():
-                    until = start + space
-            line = part[start:until].strip()
-            if line:
-                yield line
-            start = until
-
-
 def _layout_prose(
     text: str, width: int, height: int, typical: float
 ) -> tuple[FreeTypeFont, int, int, list[str]]:
@@ -287,10 +259,11 @@ def _layout_prose(
     # Keep Chinese prose close to the original x-height, with room for strokes.
     minimum = min(12, max(9, min(height, width) - 1))
     maximum = max(minimum, min(20, round(typical * 1.35), height - 1, width - 1))
+    breaks = {}
     for size in range(maximum, minimum - 1, -1):
         font = theme.font(size, locale="zh")
         step = size + max(2, round(size * 0.19))
-        lines = list(_prose_lines(text, font, width))
+        lines = list(_prose_lines(text, font, width, breaks=breaks))
         rows = max(1, (height + step - size) // step)
         if len(lines) <= rows:
             break
@@ -298,18 +271,28 @@ def _layout_prose(
 
 
 def _write_page(image: Image.Image, spec: PageSpec, page: int) -> None:
-    (x, y, _, bottom), ink, font, step, rows, lines = spec
+    (x, y, right, bottom), ink, font, step, rows, lines = spec
     start = min(page, (len(lines) - 1) // rows) * rows
     draw = ImageDraw.Draw(image)
     visible = lines[start : start + rows]
     margin = min(3, max(0, (bottom - y - font.size - (len(visible) - 1) * step) // 2))
     for index, line in enumerate(visible):
-        ink_left, ink_top, _, ink_bottom = font.getbbox(line)
+        left, asc, end, desc = font.getbbox(line)
+        width, height = end - left, desc - asc
         top = y + margin + index * step
-        baseline = min(
-            bottom - ink_bottom, max(y - ink_top, top + (font.size - ink_top - ink_bottom) // 2)
-        )
-        draw.text((x - ink_left, baseline), line, font=font, fill=ink)
+        # Advance width excludes overhang. Keep even a single oversized glyph
+        # inside the paragraph and clear of the next row in a tiny capture.
+        slot = top - (step - font.size) // 2
+        low, high = max(y, slot), min(bottom, slot + step)
+        w, h = min(width, right - x), min(height, high - low)
+        row = max(low, min(high - h, top + (font.size - h) // 2))
+        if (w, h) == (width, height):
+            draw.text((x - left, row - asc), line, font=font, fill=ink)
+        elif w > 0 and h > 0:
+            mask = Image.new("L", (width, height))
+            ImageDraw.Draw(mask).text((-left, -asc), line, font=font, fill=255)
+            mask = mask.resize((w, h), Image.Resampling.LANCZOS)
+            image.paste(ink, (x, row, x + w, row + h), mask)
 
 
 def _padded_rects(im: Image.Image, blocks: TextBlocks) -> list[Box]:

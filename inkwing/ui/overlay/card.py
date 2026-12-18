@@ -29,6 +29,7 @@ class CardActions(Protocol):
     def release(self, event: tk.Event) -> str | None: ...
     def compare(self) -> None: ...
     def view_menu(self) -> None: ...
+    def term_menu(self, event: tk.Event, text: str, *, source: bool) -> str: ...
     def engine_popup(self) -> None: ...
     def stop(self) -> None: ...
     def pin(self) -> None: ...
@@ -164,15 +165,40 @@ class ResultCardView:
         for widget in (self._preview, self._panel):
             widget.bind("<Configure>", self._clip_panel)
         self._body.bind("<Double-Button-1>", lambda _: self.copy_text())
+        self._body.bind("<Button-3>", self._selected_menu)
         self.window.bind("<Button-3>", lambda _: self.actions.stop())
         self.window.bind("<KeyPress-space>", lambda _: self.actions.peek(True))
         self.window.bind("<KeyRelease-space>", lambda _: self.actions.peek(False))
         self.window.bind("<FocusOut>", lambda _: self.actions.peek(False))
 
+    def _selected_menu(self, event: tk.Event) -> str | None:
+        """Only intercept clicks on a selected glyph. Other right-clicks still dismiss."""
+        body = self._body
+        index = body.index(f"@{event.x},{event.y}")
+        if "sel" not in body.tag_names(index):
+            return None
+        # Tk maps padding and empty line tails to the nearest character.
+        box = body.bbox(index)
+        if not box:
+            return None
+        x, y, width, height = box
+        if not (x <= event.x < x + width and y <= event.y < y + height):
+            return None
+        text = body.get("sel.first", "sel.last").strip()
+        if not text:
+            return None
+        source = not self.session.show or not self.session.answer or self.session.engine == tr.OCR_ONLY
+        return self.actions.term_menu(event, text, source=source)
+
     def _drag(self, event: tk.Event) -> str | None:
         """Leave a Shift drag to the Text class for the whole selection gesture."""
         if event.type == tk.EventType.ButtonPress:
             self._selecting = self.is_body(event.widget) and bool(event.state & 1)
+            if self._selecting:
+                # Start a fresh native selection. Shift-click normally extends the old anchor.
+                self._body.tk.call("tk::TextButton1", self._body, event.x, event.y)
+                self._body.tag_remove("sel", "1.0", "end")
+                return "break"
         if self._selecting:
             return None
         if event.type == tk.EventType.ButtonPress:

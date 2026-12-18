@@ -11,7 +11,9 @@ import requests
 from PIL import Image
 
 from inkwing.config import settings
-from inkwing.translate import custom, offline, paragraph
+from inkwing.translate import custom, glossary, offline, paragraph
+from inkwing.translate.quality import technical_english
+from inkwing.translate.terms import TermIndex
 from inkwing.translate import engine as tr
 
 OPTIONS = (
@@ -47,6 +49,8 @@ class _Task:
     engine: str
     token: CancellationToken
     service: custom.Service | None = None
+    terms: TermIndex | None = None
+    allow_tech_online: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +98,8 @@ class WorkerPool:
         self._translator = (
             translator if translator is not None else tr.Translator(offline=self._offline)
         )
+        self.glossary = glossary.load() if translator is None else glossary.State((), frozenset(), ())
+        self._terms = TermIndex(self.glossary.active()) if translator is None else None
         self._recognize = recognize
         self.service: custom.Service | None = None
         self._ready = Condition()
@@ -103,6 +109,11 @@ class WorkerPool:
         self._pending: _Task | None = None
         self._network: tuple[_Task, Lines] | None = None
         self._ocr: Thread | None = None
+
+    def set_glossary(self, state: glossary.State) -> None:
+        """Replace the immutable index for future selections on the owner thread."""
+        self._terms = TermIndex(state.active())
+        self.glossary = state
 
     def start(self) -> None:
         """Start explicitly. Two sockets allow a replacement while one request times out."""
@@ -158,6 +169,8 @@ class WorkerPool:
                 engine,
                 token,
                 self.service if engine == tr.CUSTOM else None,
+                self._terms,
+                engine == tr.AUTO and self._offline is not None and settings.read_flag(settings.TECH_ONLINE),
             )
             self._ready.notify_all()
 
@@ -278,6 +291,11 @@ class WorkerPool:
 
     def _translate(self, task: _Task, lines: Lines) -> None:
         used = []
+        # Snapshot once per selection. The last short batch belongs to the same article.
+        index = task.terms
+        technical = task.engine in (tr.AUTO, tr.OFFLINE_PACK) and technical_english(
+            " ".join(t for _, t in lines)
+        )
 
         def convert(text: str) -> str:
             if not task.token.active():
@@ -287,6 +305,11 @@ class WorkerPool:
                 *OPTIONS[task.direction][1:],
                 task.engine,
                 task.token.active,
+                **({
+                    "terms": index,
+                    "technical": technical,
+                    "allow_tech_online": task.allow_tech_online,
+                } if index is not None else {}),
                 **({"service": task.service} if task.engine == tr.CUSTOM else {}),
             )
             if provider not in used:
