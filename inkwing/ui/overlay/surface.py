@@ -60,6 +60,8 @@ class OverlaySurface:
         self.allow_shade = True
         self.scroll_lock = scroll_lock
         self.scroll_mode = settings.scroll_mode()
+        self.wait_scroll_mode = settings.scroll_mode(waiting=True)
+        self._applied_scroll: str | None = None
         self._focus: orb_host.SelectionFocus | None = None
         self.overlay_fade = Fade(self.window)
         self.outline.bind("<Motion>", self.rim_hover)
@@ -90,6 +92,7 @@ class OverlaySurface:
 
     def release_selection(self) -> None:
         self._focus = None
+        self._applied_scroll = None
         self.scroll_lock.close()
         self._adjusting = None
         if self.outline.grab_current() == self.outline:
@@ -108,16 +111,39 @@ class OverlaySurface:
             self.prepare_selection()
         self.allow_shade = True
         self.scroll_lock.select(box)
-        self.set_scroll(self.scroll_mode)
+        self._applied_scroll = None
+        self.refresh_scroll(preserve=False)
 
-    def set_scroll(self, mode: str) -> None:
-        self.scroll_mode = mode
-        if self.policy.wheel and self.session.region and self.session.phase == "run":
+    @property
+    def effective_scroll_mode(self) -> str:
+        return self.scroll_mode if self.session.result_ready else self.wait_scroll_mode
+
+    def set_scroll(self, mode: str, *, waiting: bool = False) -> None:
+        if waiting:
+            self.wait_scroll_mode = mode
+        else:
+            self.scroll_mode = mode
+        self.refresh_scroll(preserve=False)
+
+    def refresh_scroll(self, *, preserve: bool = True) -> None:
+        mode = self.effective_scroll_mode
+        if (
+            self.policy.wheel and self.session.region and self.session.phase == "run"
+            and mode != self._applied_scroll
+        ):
+            keep_owner = preserve and self._applied_scroll is not None
+            self._applied_scroll = mode
             self.scroll_lock.watch_selection(
                 self.session.region, self.keys,
                 dismiss_scroll=mode == settings.SCROLL_DISMISS,
                 lock_scroll=mode == settings.SCROLL_LOCK,
+                keep_scroll=mode == settings.SCROLL_ALLOW,
+                preserve=keep_owner,
             )
+
+    def reset_scroll_notice(self) -> None:
+        if self.scroll_lock.selection is not None:
+            self.scroll_lock.selection.scrolled = False
 
     def owns_dismiss(self, request: wheel.SelectionDismiss) -> bool:
         return self.scroll_lock.selection is request
@@ -146,6 +172,7 @@ class OverlaySurface:
         self.rim.withdraw()
 
     def wait(self) -> None:
+        self.refresh_scroll()
         self.hide_layer()
         if self.session.compact and self.session.view_mode == view_modes.DUAL:
             self.focus_dark = True

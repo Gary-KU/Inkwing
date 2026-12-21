@@ -20,11 +20,12 @@ from inkwing.platform.hotkeys import (
     StartupSignal,
 )
 from inkwing.translate import engine as tr
-from inkwing.translate import custom
+from inkwing.translate import custom, refine_pack
 from inkwing.translate.session import TranslationSession
 from inkwing.translate.workers import WorkerPool
 from inkwing.ui.core.theme import px, save_theme, theme_name, tokens
 from inkwing.ui.dialogs.glossary import GlossaryDialog
+from inkwing.ui.dialogs.refine_setup import RefineSetup
 from inkwing.ui.dialogs.translator import TranslatorSettings
 from inkwing.ui.host import AppHost
 from inkwing.ui.overlay.actions import OverlayMenus
@@ -62,6 +63,8 @@ class OverlayController:
         self.result_listener: Callable[[str, str], None] | None = None
         self.translator_settings: TranslatorSettings | None = None
         self.glossary_dialog: GlossaryDialog | None = None
+        self.refine_setup: RefineSetup | None = None
+        self._restore_home_after_settings = False
         self.code_ready = CODE_ENTRY.is_file() or getattr(sys, "frozen", False)
         self.palette = tokens(theme_name())
         self.host = AppHost(
@@ -138,10 +141,9 @@ class OverlayController:
         return self.policy.focus and not self.menus.visible() and self.settings_dialog is None
 
     def wait_view(self) -> None:
-        self.session.compact = self.session.engine != tr.OCR_ONLY
+        self.session.compact = True
         self.surface.wait()
-        if self.session.compact:
-            self.card.hide()
+        self.card.hide()
         self.panels.dock_bar()
 
     def show_failure(self, note: str) -> None:
@@ -212,6 +214,9 @@ class OverlayController:
 
     def on_result(self, text: str, note: str) -> None:
         """One quiet cue per successful command, or the first result of a live selection."""
+        if text and not note:
+            self.session.result_ready = True
+        self.surface.refresh_scroll()
         if self.result_listener is not None:
             self.result_listener(text, note)
             return
@@ -268,6 +273,13 @@ class OverlayController:
                 if self.session.phase == "run" and self.surface.owns_dismiss(item):
                     self.stop(keep_settings=True)
                 continue
+            if isinstance(item, wheel.SelectionScrolled):
+                if (
+                    self.session.phase == "run" and self.surface.owns_dismiss(item.owner)
+                    and self.surface.effective_scroll_mode == settings.SCROLL_ALLOW
+                ):
+                    self.flow.source_scrolled()
+                continue
             if isinstance(item, wheel.InlineClick):
                 if self.surface.owns(item):
                     self.finish_inline()
@@ -309,6 +321,10 @@ class OverlayController:
         self.toolbar.reset_interaction()
         self.menus.close()
         self.session.compact = False
+        self.session.ocr_card = False
+        self.session.refined = False
+        self.session.source_moved = False
+        self.session.result_ready = False
         self.session.layers = None
         if self.drag.active:
             self.release(None)
@@ -453,6 +469,8 @@ class OverlayController:
             self.turn_page(-1 if tool == "prev" else 1)
         elif tool == "capture":
             self.toggle_capture()
+        elif tool == "refine":
+            self.refine_current()
         elif tool == "copy" and self.session.answer:
             self.card.copy_text(self.session.answer)
         elif tool == "close":
@@ -511,14 +529,107 @@ class OverlayController:
         self.flow.activate_engine(name)
 
     @property
-    def settings_dialog(self) -> TranslatorSettings | GlossaryDialog | None:
+    def settings_dialog(self) -> TranslatorSettings | GlossaryDialog | RefineSetup | None:
         """Keep a single settings owner so a second request cannot discard an edit."""
-        return self.glossary_dialog or self.translator_settings
+        return self.glossary_dialog or self.translator_settings or self.refine_setup
+
+    def refine_feedback(self, note: str) -> None:
+        self.toolbar.notice("refine", ui(note))
+
+    def scroll_feedback(self) -> None:
+        self.toolbar.notice(view_modes.CARD, ui("页面已滚动，点击卡片查看结果"))
+
+    def _suspend_results(self) -> None:
+        self._restore_home_after_settings = self.panels.suspend()
+
+    def _show_results_after_settings(self, *, home: bool = False) -> None:
+        if self.settings_dialog is not None:
+            return
+        if self.session.phase == "run":
+            if self.session.answer or self.flow.pending_note():
+                self.display()
+            else:
+                self.wait_view()
+                self.paint()
+        elif home and self.session.phase == "idle":
+            self.home()
+
+    def _restore_results(self) -> None:
+        self.panels.suspended = False
+        epoch = self.session.epoch
+        home = self._restore_home_after_settings
+        self._restore_home_after_settings = False
+
+        def restore() -> None:
+            if self.session.epoch == epoch:
+                self._show_results_after_settings(home=home)
+
+        self.root.after_idle(restore)
+
+    def _model_setup(self, ready: Callable[[], None]) -> None:
+        self._suspend_results()
+        self.refine_setup = RefineSetup(
+            self.root, self.appearance, on_ready=ready, on_close=self.refine_setup_closed
+        )
+
+    def refine_current(self) -> None:
+        """Reuse the exact selection, even across the initial download dialog."""
+        self.toolbar.consume_click()
+        if self.session.refining:
+            self.flow.refine()
+            return
+        if self.settings_dialog is not None:
+            self.settings_dialog.present()
+            return
+        if refine_pack.installed():
+            if self.session.cached is not None:
+                self.flow.refine()
+            else:
+                if self.session.phase == "run":
+                    self.refine_feedback("等待识别完成再精译")
+                else:
+                    from tkinter import messagebox
+
+                    messagebox.showinfo(ui("本机长文精译"), ui("本机精译已就绪，框选后点击 ✦。"),
+                                        parent=self.toolbar.window)
+            return
+        ticket = self.session.epoch
+        snapshot = self.session.cached
+
+        def ready() -> None:
+            if self.session.accepts(ticket) and self.session.cached is not None:
+                if snapshot is None or self.session.cached is snapshot:
+                    self._show_results_after_settings()
+                    self.flow.refine()
+                else:
+                    self.refine_feedback("本机精译已就绪")
+
+        self._model_setup(ready)
+
+    def refine_setup_closed(self) -> None:
+        self.refine_setup = None
+        self._restore_results()
+
+    def set_auto_refine(self, enabled: bool) -> None:
+        """Apply the opt-in to future single selections and honor first-use consent."""
+        if not self.policy.persist:
+            return
+        if enabled and not refine_pack.installed():
+            if self.settings_dialog is not None:
+                self.settings_dialog.present()
+            else:
+                self._model_setup(lambda: self.set_auto_refine(True))
+            return
+        try:
+            settings.write_flag(settings.AUTO_REFINE, enabled)
+        except OSError:
+            self.option_warning()
 
     def open_glossary(self, *, source: str = "", target: str = "", keep: bool = False) -> None:
         if self.settings_dialog is not None:
             self.settings_dialog.present()
             return
+        self._suspend_results()
         self.glossary_dialog = GlossaryDialog(
             self.root, self.appearance, self.workers.glossary,
             on_apply=self.workers.set_glossary, on_close=self.glossary_closed,
@@ -527,6 +638,18 @@ class OverlayController:
 
     def glossary_closed(self) -> None:
         self.glossary_dialog = None
+        self._restore_results()
+
+    def set_custom_refinement(self, enabled: bool) -> None:
+        """Opt the configured LLM into future technical selections only."""
+        profile = self.workers.service
+        if enabled and (profile is None or profile.kind not in custom.LLM_KINDS):
+            return
+        try:
+            if self.policy.persist:
+                settings.write_flag(settings.TECH_CUSTOM_FIRST, enabled)
+        except OSError:
+            self.option_warning()
 
     def set_tech_online(self, enabled: bool) -> None:
         """Apply only to future automatic requests, never resend the active selection."""
@@ -540,6 +663,7 @@ class OverlayController:
         if self.settings_dialog is not None:
             self.settings_dialog.present()
             return
+        self._suspend_results()
         self.translator_settings = TranslatorSettings(
             self.root, self.appearance,
             service=self.workers.service,
@@ -552,21 +676,23 @@ class OverlayController:
 
     def translator_closed(self) -> None:
         self.translator_settings = None
+        self._restore_results()
 
     def use_service(self, profile: custom.Service) -> None:
         self.workers.service = profile
         self.flow.activate_engine(tr.CUSTOM)
 
-    def set_scroll_mode(self, mode: str) -> None:
+    def set_scroll_mode(self, mode: str, *, waiting: bool = False) -> None:
         if mode not in settings.SCROLL_MODES:
             return
         try:
             if self.policy.persist:
-                settings.write_choice(settings.SCROLL_MODE, mode, settings.SCROLL_MODES)
+                key = settings.WAIT_SCROLL_MODE if waiting else settings.SCROLL_MODE
+                settings.write_choice(key, mode, settings.SCROLL_MODES)
         except OSError:
             self.option_warning()
             return
-        self.surface.set_scroll(mode)
+        self.surface.set_scroll(mode, waiting=waiting)
 
     def toggle_immersive(self) -> None:
         enabled = not self.toolbar.immersive
@@ -588,6 +714,11 @@ class OverlayController:
     def switch_view(self, name: str) -> None:
         self.surface.allow_focus()
         self.toolbar.consume_click()
+        if self.session.showing_ocr:
+            if name in (view_modes.REPLACE, view_modes.CARD):
+                self.session.ocr_card = name == view_modes.CARD
+                self.display()
+            return
         if self.policy.persist:
             try:
                 view_modes.save(name)

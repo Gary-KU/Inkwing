@@ -53,6 +53,13 @@ class GlossaryTranslationTests(TestCase):
         self.assertIsNone(self.index.prepare("North", "en"))
         self.assertIsNone(self.index.prepare("雾城", "zh-CN"))
 
+    def test_prompt_matches_only_literal_terms_and_deduplicates(self):
+        text = "Go to North Park; use LabTool V2.5 Pro 2401 and LabTool V2.5 Pro 2401. https://a.dev/City Lab"
+        self.assertEqual(self.index.matched_terms(text, "zh-CN"), (
+            ("North Park", "北园"), ("LabTool V2.5 Pro 2401", "LabTool V2.5 Pro 2401"),
+        ))
+        self.assertEqual(self.index.matched_terms("入驻雾城", "en"), (("雾城", "Mist City"),))
+
     def test_tag_reordering_duplicates_and_version(self):
         plan = self.index.prepare("Run LabTool V2.5 Pro 2401 at City Lab.", "zh-CN")
         self.assertEqual(plan.query, "Run [T1] at [T2].")

@@ -4,9 +4,9 @@
 
 ## 从源码运行 · Run from source
 
-Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.12)。
+Windows 11 x64，Python 3.12 x64（含 Tk）。下列示例均在仓库根目录使用 PowerShell。安装版已内置运行环境，普通用户可直接使用[正式版](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.13)。
 
-Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.12) already includes the runtime.
+Use PowerShell in the repository root on Windows 11 x64 with 64-bit Python 3.12 and Tk. The [release installer](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.13) already includes the runtime.
 
 1. `Setup.cmd` 通过网络安装或复用 OCR 依赖，在 `%LOCALAPPDATA%\Programs\Crow Translate` 准备环境并启动翻译程序。该路径为兼容早期版本保留。调试本地代码前，请先退出已经运行的版本以释放快捷键。
 2. 在源码树里启动时，可直接使用上一步生成的 Python 环境。也可使用包含 [requirements.txt](../requirements.txt) 依赖的独立 Python 3.12 环境。源码模式会在项目根目录或上述兼容目录的 `bin` 中查找 OCR 运行库。
@@ -98,7 +98,7 @@ Compile [offline.iss](../packaging/offline.iss) with `/DRelocatePack` first. Pas
 - **Silent move** — Close Translate and Code Reader. Use `/DIR` for the destination. Moving an existing installation also requires `/MOVEFROM` with the exact absolute path registered for the current user. Setup refuses a move with `/DIR` alone. For testing, isolate both AppIds, the startup entry and shortcuts.
 
 ```powershell
-.\release\Inkwing-Setup-1.3.12-x64.exe /VERYSILENT /NORESTART /DIR="D:\Apps\Inkwing" /MOVEFROM="C:\Apps\Inkwing"
+.\release\Inkwing-Setup-1.3.13-x64.exe /VERYSILENT /NORESTART /DIR="D:\Apps\Inkwing" /MOVEFROM="C:\Apps\Inkwing"
 ```
 
 **首次启动验证**　用没有墨翎偏好的测试账户安装，保留最后一步的启动勾选。逐步检查五种语言、三套外观、桌面伙伴（默认关闭）、每天检查更新（默认开启）和登录时启动（默认关闭）。返回上一步修改，直接关闭后重开，确认点击「开始使用」前不保存。保存后验证下次启动跳过向导。用已有偏好的账户验证升级保留原设置。
@@ -136,7 +136,7 @@ The staging step needs the same Python and PyInstaller environment as the worker
 Keep the application version, Windows version resource and main installer version in sync. Save the release notes as UTF-8 text and generate the fallback manifest from the final installer.
 
 ```powershell
-py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.12-x64.exe .\release\notes.md
+py -3.12 -B packaging/update_manifest.py .\release\Inkwing-Setup-1.3.13-x64.exe .\release\notes.md
 ```
 
 将主安装包、`SHA256SUMS.txt` 和 `Inkwing-update.json` 附加到同一正式版。仅在 GitHub API 限流、连接失败或超时时使用该清单。发布后测试从上一版本检查并下载，核对摘要，无需执行安装程序。

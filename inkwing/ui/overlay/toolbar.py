@@ -66,6 +66,7 @@ class ToolbarView:
         self.tip_label.pack()
         self.tip_target = None
         self.tip_since = 0.0
+        self._notice: tuple[str, str, float] | None = None
         self.immersive = settings.read_flag(settings.IMMERSIVE)
         self.bar_fade = Fade(bar)
         self.autohide = AutoHide()
@@ -88,8 +89,14 @@ class ToolbarView:
         canvas.bind("<ButtonPress-1>", self.bar_press)
         canvas.bind("<B1-Motion>", actions.move)
         canvas.bind("<ButtonRelease-1>", actions.release)
-        canvas.bind("<Button-3>", actions.open_options)
+        canvas.bind("<Button-3>", self.right_click)
         canvas.bind("<MouseWheel>", lambda e: actions.turn_page(-1 if e.delta > 0 else 1))
+
+    def right_click(self, event: tk.Event) -> str:
+        if self.session.phase == "run":
+            self.actions.stop()
+            return "break"
+        return self.actions.open_options(event)
 
     @property
     def tracking(self) -> bool:
@@ -102,6 +109,7 @@ class ToolbarView:
         if self._wink_timer is not None:
             self.root.after_cancel(self._wink_timer)
             self._wink_timer = None
+        self._notice = None
         self.tool_hint()
         self.expanded = False
         self.hover = ""
@@ -140,7 +148,7 @@ class ToolbarView:
         """Read the same DPI scale used for the window and its contents."""
         return dpi_scale(self.root)
 
-    def tool_layout(self, *, compact: bool | None = None) -> ToolbarLayout:
+    def tool_layout(self, *, compact: bool | None = None, message: bool = False) -> ToolbarLayout:
         """Return geometry for the toolbar, including any active page controls."""
         pages = self.page_controls()
         return layout(
@@ -149,12 +157,15 @@ class ToolbarView:
             scale=self.tool_scale,
             page_index=pages.index if pages else 0,
             page_count=pages.count if pages else 1,
+            ocr=self.session.showing_ocr,
+            message=message,
         )
 
     def page_controls(self) -> pr.InlinePages | None:
         """Show pagination only for a multi-page inline replacement."""
         if (
             self.session.compact
+            and not self.session.showing_ocr
             and self.session.view_mode == view_modes.REPLACE
             and self.session.answer
             and self.session.layers
@@ -246,8 +257,16 @@ class ToolbarView:
         self._picker_frame = None
         state = self.actions.toolbar_state()
         self.canvas.delete("all")
-        waiting = self.session.busy or (not self.session.answer and not state.retrying)
-        row = self.tool_layout()
+        waiting = not self.session.refining and (
+            self.session.busy or (
+                not self.session.answer and state.hint in ("", "读字中…", "翻译中…")
+            )
+        )
+        message = bool(not self.session.answer and not waiting and state.hint)
+        row = self.tool_layout(message=message)
+        mode = self.session.view_mode
+        if self.session.showing_ocr:
+            mode = view_modes.CARD if self.session.ocr_card else view_modes.REPLACE
         spinning = (
             row.compact
             and waiting
@@ -267,12 +286,13 @@ class ToolbarView:
             locked=self.session.locked,
             status=state.hint,
             available=state.code_ready,
-            mode=self.session.view_mode,
+            mode=mode,
             waiting=waiting,
             focus_dark=state.focus_dark,
             capture=state.capture,
             copied=state.notice == ui("已复制 ✓"),
             frame=self.canvas.frame,
+            refining=self.session.refining,
         )
         self.canvas.toolbar = ImageTk.PhotoImage(image)
         self.canvas.create_image(0, 0, image=self.canvas.toolbar, anchor="nw")
@@ -288,25 +308,36 @@ class ToolbarView:
             self.hover = target
             self.paint()
 
+    def notice(self, tool: str, text: str) -> None:
+        self._notice = tool, text, time.monotonic() + 3.0
+        self.tool_hint(tool)
+
     def tool_hint(self, tool: str = "", state: ToolbarState | None = None) -> None:
         """Delay the tooltip until the pointer rests over one rendered tool."""
         state = state or self.actions.toolbar_state()
         target = None
+        notice = self._notice
+        if notice and time.monotonic() >= notice[2]:
+            self._notice = notice = None
+        if notice:
+            tool = notice[0]
         if (
             tool
+            and self.window.winfo_ismapped()
             and self._displayed_tools is not None
             and self.session.compact
             and not state.dragging
             and not state.adjusting
             and not state.menu_open
         ):
-            label = self._displayed_tools.hint(
+            label = notice[1] if notice and self._displayed_tools.hint(tool) else self._displayed_tools.hint(
                 tool,
                 live=self.session.live,
                 paused=self.session.paused,
                 capture=state.capture,
                 copied=state.notice == ui("已复制 ✓"),
                 waiting=self.session.busy,
+                refining=self.session.refining,
             )
             if label:
                 target = (
@@ -319,7 +350,9 @@ class ToolbarView:
             self.tip.withdraw()
             self.tip_target = target
             self.tip_since = time.monotonic()
-        if not target or self.tip.winfo_ismapped() or time.monotonic() - self.tip_since < 0.38:
+        if not target or self.tip.winfo_ismapped() or (
+            notice is None and time.monotonic() - self.tip_since < 0.38
+        ):
             return
         tool, label, rect, is_dark = target
         row = self._displayed_tools

@@ -32,6 +32,13 @@ class ScrollPreferenceTests(TestCase):
                 self.assertEqual(settings.scroll_mode(), "dismiss")
         self.write.assert_not_called()
 
+    def test_waiting_has_its_own_setting_and_defaults_to_dismiss(self):
+        self.values["TranslationScrollMode"] = ("allow", winreg.REG_SZ)
+        self.assertEqual(settings.scroll_mode(waiting=True), settings.SCROLL_DISMISS)
+        self.values["TranslationWaitScrollMode"] = ("lock", winreg.REG_SZ)
+        self.assertEqual(settings.scroll_mode(waiting=True), settings.SCROLL_LOCK)
+        self.assertEqual(settings.scroll_mode(), settings.SCROLL_ALLOW)
+
     def test_legacy_explicit_flags_survive_upgrade(self):
         for flag, expected in ((0, "allow"), (1, "lock")):
             self.values["LockTranslationScroll"] = (flag, winreg.REG_DWORD)
@@ -58,7 +65,8 @@ class ScrollMenuTests(TestCase):
         self.enterContext(patch.object(settings, "_read", return_value=None))
         self.actions = Mock()
         self.surface = SimpleNamespace(
-            scroll_mode=settings.SCROLL_DISMISS, scroll_active=False, capture_enabled=False
+            scroll_mode=settings.SCROLL_DISMISS, wait_scroll_mode=settings.SCROLL_DISMISS,
+            scroll_active=False, capture_enabled=False
         )
         self.menus = OverlayMenus(
             Mock(), Mock(), TranslationSession(engine.AUTO, view_modes.REPLACE), Mock(),
@@ -69,25 +77,34 @@ class ScrollMenuTests(TestCase):
         display = next(row for row in self.menus.menu_rows() if row.get("label") == "显示与交互")
         return next(row for row in display["children"]() if row.get("label") == "框选后滚动")
 
-    def test_submenu_reflects_changes_and_routes_each_choice(self):
+    def test_submenu_reflects_independent_waiting_and_result_settings(self):
         entry = self.entry()
         self.assertEqual((entry["kind"], entry["icon"]), ("cascade", "scroll"))
-        for mode, label in zip(
-            settings.SCROLL_MODES, ("结束翻译并滚动", "锁定滚动", "允许滚动"), strict=True
+        self.menus.session.phase = "run"
+        for index, label, expected, mode in (
+            (0, "出结果前", "锁定滚动", settings.SCROLL_LOCK),
+            (1, "出结果后", "滚动并保留结果", settings.SCROLL_ALLOW),
         ):
-            self.surface.scroll_mode = mode
-            self.assertEqual(self.entry()["detail"], label)
-            rows = entry["children"]()
+            self.surface.wait_scroll_mode = settings.SCROLL_LOCK
+            self.surface.scroll_mode = settings.SCROLL_ALLOW
+            self.surface.scroll_active = True
+            self.menus.session.result_ready = bool(index)
+            self.assertEqual(self.entry()["detail"], expected)
+            stage = entry["children"]()[index]
+            self.assertEqual(stage["label"], label)
+            self.assertEqual(stage["detail"], expected)
+            rows = stage["children"]()
             self.assertEqual([row["kind"] for row in rows], ["radio"] * 3)
             selected = [row for row in rows if row["selected"]]
-            self.assertEqual([row["label"] for row in selected], [label])
+            self.assertEqual([row["label"] for row in selected], [expected])
             selected[0]["command"]()
-            self.actions.set_scroll_mode.assert_called_once_with(mode)
+            self.actions.set_scroll_mode.assert_called_once_with(mode, waiting=not index)
             self.actions.set_scroll_mode.reset_mock()
 
     def test_failed_lock_feedback_is_scoped_to_the_current_selection(self):
         self.surface.scroll_mode = settings.SCROLL_LOCK
         self.menus.session.phase = "run"
+        self.menus.session.result_ready = True
         self.assertEqual(self.entry()["detail"], "本次未锁定")
         self.surface.scroll_active = True
         self.assertEqual(self.entry()["detail"], "锁定滚动")
@@ -97,12 +114,13 @@ class ScrollMenuTests(TestCase):
 
     def test_all_five_languages_render_the_menu_and_each_action(self):
         entry = self.entry()
-        rows = [entry, *entry["children"]()]
+        stages = entry["children"]()
+        rows = [entry, *stages, *stages[0]["children"]()]
         for code in language.NAMES:
             with self.subTest(code=code), patch.object(language, "_current", code):
                 if code != "zh":
                     for row in rows:
                         self.assertIn(row["label"], language.catalog(code))
                 _, hits = menu_art.render(rows, theme.THEMES[0], scale=1.5)
-                self.assertEqual(len(hits), 4)
+                self.assertEqual(len(hits), 6)
                 self.assertTrue(all(hits))

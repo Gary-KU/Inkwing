@@ -160,6 +160,10 @@ class SmokeOverlay:
         app.open_translator()
         dialog = app.translator_settings
         assert dialog is not None
+        assert not app.toolbar.window.winfo_ismapped() and not app.card.visible()
+        app.toolbar.interaction()
+        app.display()
+        assert not app.toolbar.window.winfo_ismapped() and not app.toolbar.tip.winfo_ismapped()
         for index in (1, 2, 0):
             dialog.provider._select(index)
             dialog.win.update_idletasks()
@@ -186,6 +190,13 @@ class SmokeOverlay:
             self.stage = -1
             app.flow.choose(1)
         elif self.stage == -1 and txt == "早上好":
+            self.stage = -2
+            app.change_engine(tr.OCR_ONLY)
+        elif self.stage == -2 and txt == "Good morning":
+            self.verify_ocr()
+            self.stage = -3
+            app.change_engine(tr.AUTO)
+        elif self.stage == -3 and txt == "早上好":
             self.stage = 1
             app.root.after(200, lambda: self.sample.configure(text="Hello world"))
             if not app.session.live:
@@ -193,6 +204,30 @@ class SmokeOverlay:
         elif self.stage == 1 and txt == "你好世界":
             app.switch_view(REPLACE)
             app.root.after(180, self.verify_inline_close)
+
+    def verify_ocr(self) -> None:
+        """Keep the result compact even when the translation preference is Card."""
+        app = self.app
+        bar = app.toolbar.window
+        assert app.session.engine == tr.OCR_ONLY and app.session.view_mode == CARD
+        assert not app.surface.visible() and not app.card.visible()
+        assert app.session.compact and app.session.answer == "Good morning"
+        width, height = app.toolbar.tool_layout().size
+
+        def check_bar() -> None:
+            left, top, right, bottom = win32.window_rect(bar)
+            assert (right - left, bottom - top) == (width, height)
+            assert app.toolbar.tool_at(20) == REPLACE
+            assert app.toolbar.tool_at(width - 16) == "close"
+
+        check_bar()
+        app.switch_view(CARD)
+        check_bar()
+        assert app.card.visible() and app.card.text() == "Good morning"
+        app.switch_view(REPLACE)
+        check_bar()
+        assert not app.card.visible() and app.session.view_mode == CARD
+        print("compact OCR", width, height, flush=True)
 
     def verify_inline_close(self) -> None:
         """Test clear gaps and translated ink without moving the pointer or installing hooks."""
@@ -234,7 +269,7 @@ class SmokeOverlay:
         shown = app.card.visible()
         matches = app.card.text() == txt
         print("card", shown, matches, round(app.session.elapsed, 2), flush=True)
-        if shown and matches:
+        if (shown and matches) or (self.stage == -2 and not note and txt == "Good morning"):
             app.root.after(170, self.verify, txt, note)
 
 

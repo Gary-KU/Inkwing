@@ -55,10 +55,13 @@ class MenuDensityTests(TestCase):
         display = entry(rows, "显示与交互")["children"]()
         self.assertTrue(entry(display, "原位无感模式")["selected"])
         self.assertTrue(entry(display, "截图时保留翻译")["selected"])
-        self.assertEqual(len(entry(display, "框选后滚动")["children"]()), 3)
+        stages = entry(display, "框选后滚动")["children"]()
+        self.assertEqual([row["label"] for row in stages], ["出结果前", "出结果后"])
+        self.assertTrue(all(len(stage["children"]()) == 3 for stage in stages))
         self.assertFalse(entry(display, "固定位置")["selected"])
         prefs = entry(rows, "偏好设置")["children"]()
-        self.assertTrue(entry(prefs, self.t.name)["selected"])
+        appearance = entry(prefs, "外观")["children"]()
+        self.assertTrue(entry(appearance, self.t.name)["selected"])
         self.assertEqual(len(entry(prefs, "界面语言")["children"]()), 6)
         self.assertIn("command", entry(prefs, "完成提示音"))
         app.session.phase = "idle"
@@ -93,6 +96,52 @@ class MenuDensityTests(TestCase):
                             if rows is root and code == "zh":
                                 self.assertLessEqual(w, 212)
                                 self.assertLessEqual(h, 336)
+
+    def test_engine_capabilities_stay_beside_the_names_in_every_locale(self):
+        app = self.app
+        app.change_engine = Mock()
+        rows = app.menus.engine_rows()
+        radios = [row for row in rows if row.get("kind") == "radio"]
+        self.assertEqual(entry(radios, "仅本机翻译（中英）")["detail"], "基础 · 长文较弱")
+        self.assertEqual(entry(radios, "MyMemory")["detail"], "在线备用 · 长文较弱")
+        self.assertEqual(entry(radios, "Mozhi")["detail"], "Google 中转")
+        self.assertNotIn("Mozhi · Google", {row["label"] for row in radios})
+        self.assertEqual(entry(radios, "LibreTranslate")["detail"], "取决于模型")
+        ordered = (actions.tr.AUTO, actions.tr.GOOGLE, actions.tr.MOZHI, actions.tr.MEMORY,
+                   actions.tr.OFFLINE_PACK, actions.tr.OCR_ONLY, actions.tr.CUSTOM)
+        for row, engine in zip(radios, ordered, strict=True):
+            row["command"]()
+            app.change_engine.assert_called_with(engine)
+        for code in language.NAMES:
+            with patch.object(language, "_current", code):
+                _, _, fitted = menu_art._layout(radios, self.t, 1.5 * AA)
+                for row, drawn in zip(radios, fitted, strict=True):
+                    self.assertEqual(drawn.label, language.ui(row["label"]))
+                    self.assertEqual(drawn.detail, language.ui(row["detail"]))
+                    self.assertFalse(drawn.stacked)
+        with patch.object(actions.offline, "installed", return_value=False):
+            offline_row = entry(app.menus.engine_rows(), "仅本机翻译（中英）")
+            self.assertEqual(offline_row["detail"], "未安装")
+            self.assertTrue(offline_row["disabled"])
+
+    def test_automatic_refinement_entry_requires_a_configured_llm(self):
+        app = self.app
+        app.session.engine = actions.tr.AUTO
+        self.assertNotIn("科技长文先快后精", {item.get("label") for item in app.menus.automatic_rows()})
+        app.workers.service = actions.custom.service(actions.custom.OPENAI, "https://test.example", "mock")
+        app.set_custom_refinement = Mock()
+        rows = app.menus.automatic_rows()
+        row = entry(rows, "科技长文先快后精")
+        self.assertFalse(row["selected"])
+        row["command"]()
+        app.set_custom_refinement.assert_called_once_with(True)
+        for code in language.NAMES:
+            with patch.object(language, "_current", code), self.subTest(locale=code):
+                width, height, _ = menu_art._layout(rows, self.t, 2 * AA)
+                self.assertLessEqual(width, self.t.size.menu_max_width)
+                self.assertLessEqual(height, 384)
+        app.session.engine = actions.tr.GOOGLE
+        self.assertEqual(app.menus.automatic_rows(), [])
 
     def test_reader_abbreviates_only_the_displayed_model_id(self):
         window = Mock(model_name="model-" + "very-long-" * 500 + "-v2", settings=None)

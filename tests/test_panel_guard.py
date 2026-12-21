@@ -116,7 +116,7 @@ class LivePanelGuardTests(TestCase):
         _, callback, token = flow.root.after.call_args.args
         callback(token)
         flow.surface.grab_source.assert_called_once_with(self.session.region)
-        flow.workers.submit.assert_called_once_with(0, self.frame, None, 0, engine.AUTO)
+        flow.workers.submit.assert_called_once_with(0, self.frame, None, 0, engine.AUTO, live=True)
 
     def test_panel_moving_during_capture_discards_the_frame_before_ocr_or_cache_changes(self):
         flow = self.flow
@@ -139,7 +139,7 @@ class LivePanelGuardTests(TestCase):
         self.session.live = False
         self.flow.scan(0)
         self.guard.assert_not_called()
-        self.flow.workers.submit.assert_called_once_with(0, self.frame, None, 0, engine.AUTO)
+        self.flow.workers.submit.assert_called_once_with(0, self.frame, None, 0, engine.AUTO, live=False)
 
     def test_stale_paused_and_idle_scans_do_not_probe_or_rearm(self):
         self.flow.scan(-1)

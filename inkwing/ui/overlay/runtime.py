@@ -2,8 +2,10 @@
 
 import sys
 import tkinter as tk
+from tkinter import ttk
 
 from inkwing.config import view_modes
+from inkwing.paths import ICON
 from inkwing.config.language import ui
 from inkwing.platform import shortcut, win32
 from inkwing.platform.hotkeys import StartupSignal
@@ -65,6 +67,10 @@ def main() -> int:
             return 0
         root = tk.Tk()
         root.withdraw()
+        # Use a solid, themeable combobox field and the product icon on new dialogs.
+        ttk.Style(root).theme_use("clam")
+        if ICON.is_file():
+            root.iconbitmap(default=str(ICON))
         workers = WorkerPool(projection.render)
         workers.service = saved.load()
         app = OverlayController(

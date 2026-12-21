@@ -66,9 +66,15 @@ _COMPACT = (
     Tool("retry", 37, hint="重新翻译"),
     Tool("copy", 34, hint="复制译文"),
     Tool("capture", 34, hint="截图保留译文"),
+    Tool("refine", 34, hint="本机长文精译"),
     Tool("menu", 34, hint="更多选项"),
     Tool("close", 39, hint="结束本次翻译  Esc"),
 )
+_OCR_VIEWS = (
+    Tool(REPLACE, 79, "原文", "原文"),
+    Tool(CARD, 79, "卡片", CARD),
+)
+_VIEW_SPAN = sum(tool.width for tool in _COMPACT[:3])
 _PAGER = (
     Tool("prev", 48, hint="上一页  ←"),
     Tool("next", 48, hint="下一页  →"),
@@ -128,6 +134,7 @@ class ToolbarLayout:
         capture: bool = False,
         copied: bool = False,
         waiting: bool = False,
+        refining: bool = False,
     ) -> str:
         """Use the label attached to the displayed item and its current state."""
         for tool in self.tools:
@@ -138,10 +145,12 @@ class ToolbarLayout:
                     return "继续实时翻译" if paused else "暂停实时翻译"
                 if waiting:
                     return "正在翻译…"
+            if name == "refine" and refining:
+                return "停止本机精译"
             if name == "capture":
                 return tool.item.hint + (" · 已开启" if capture else " · 已关闭")
             if name == "copy" and copied:
-                return "已复制译文"
+                return "已复制 ✓" if tool.item.hint == "复制原文" else "已复制译文"
             return tool.item.hint
         return ""
 
@@ -176,12 +185,25 @@ def layout(
     scale: float = 1.0,
     page_index: int = 0,
     page_count: int = 1,
+    ocr: bool = False,
+    message: bool = False,
 ) -> ToolbarLayout:
     """Lay out a logical row, rounding cumulative edges only once at fractional DPI."""
     if not isfinite(scale) or scale <= 0:
         raise ValueError("scale must be a positive finite number")
     if compact:
-        tools = (*_PAGER, *_COMPACT) if page_count > 1 else _COMPACT
+        views, actions = _COMPACT[:3], _COMPACT[3:]
+        if ocr:
+            views = _OCR_VIEWS
+            actions = tuple(
+                Tool(tool.name, tool.width, hint="复制原文") if tool.name == "copy" else tool
+                for tool in actions
+            )
+        if message:
+            views = (Tool("", _VIEW_SPAN),)
+        tools = (*views, *actions)
+        if page_count > 1:
+            tools = (*_PAGER, *tools)
     else:
         tools = {"idle": _HOME, "pick": _PICK, "waiting": _PICK, "run": _RUN}[phase]
     height = px(40 if compact else 62, scale)

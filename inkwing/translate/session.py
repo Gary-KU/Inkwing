@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 
 from PIL import Image
 
+from inkwing.translate.engine import OCR_ONLY
+
 Rect = tuple[int, int, int, int]
 
 
@@ -30,12 +32,21 @@ class TranslationSession:
     busy: bool = False
     compact: bool = False
     peeking: bool = False
+    ocr_card: bool = False
+    refining: bool = False
+    refined: bool = False
+    source_moved: bool = False
+    result_ready: bool = False
     locked: bool = False
     pinned: tuple[int, int] | None = None
     started: float = 0
     elapsed: float = 0
     history: list[tuple[str, str]] = field(default_factory=list)
     hint: str = ""
+
+    @property
+    def showing_ocr(self) -> bool:
+        return self.engine == OCR_ONLY and not self.refined
 
     def remember(self) -> None:
         if not self.answer:

@@ -5,7 +5,6 @@ from collections.abc import Callable
 from inkwing.config import view_modes
 from inkwing.config.language import ui
 from inkwing.platform import win32
-from inkwing.translate import engine as tr
 from inkwing.translate.session import TranslationSession
 from inkwing.ui.overlay.card import ResultCardView
 from inkwing.ui.overlay.placement import dock, place, workarea
@@ -25,10 +24,22 @@ class PanelLayout:
         self.pending_note, self.paint, self.can_focus = pending_note, paint, can_focus
         self.session = session
         self.toolbar, self.card, self.surface = toolbar, card, surface
+        self.suspended = False
+
+    def suspend(self) -> bool:
+        """Hide the desktop overlays while a separate settings window is active."""
+        restore_home = self.session.phase == "idle" and self.toolbar.window.winfo_ismapped()
+        self.suspended = True
+        self.toolbar.reset_interaction()
+        self.toolbar.window.withdraw()
+        self.surface.hide_layer()
+        self.card.hide()
+        return bool(restore_home)
 
     def place_bar(self, x: int, y: int, size: tuple[int, int]) -> None:
-        self.toolbar.show(x, y, size)
-        self.surface.apply_capture(self.toolbar.window)
+        if not self.suspended:
+            self.toolbar.show(x, y, size)
+            self.surface.apply_capture(self.toolbar.window)
 
     def position(self, x: int, y: int) -> None:
         left, top, width, height = win32.virtual_screen()
@@ -58,6 +69,8 @@ class PanelLayout:
         return True
 
     def place_card(self, width: int, height: int, gap: int) -> None:
+        if self.suspended:
+            return
         region = self.session.region
         bar_w, bar_h = size = self.toolbar.tool_layout().size
         left, top = dock(
@@ -72,14 +85,27 @@ class PanelLayout:
 
     def display(self) -> None:
         """Prefer the requested projection and preserve full text when space is limited."""
+        if self.suspended or self.session.phase != "run" or self.session.region is None:
+            return
+        self.session.compact = True
+        if self.session.showing_ocr:
+            self.surface.hide_layer()
+            if self.session.ocr_card and self.session.answer:
+                self.card.draw_card(self.session.answer, ui("离线识别"))
+            else:
+                self.card.hide()
+                self.dock_bar()
+            self.paint()
+            return
+        if self.session.source_moved and self.session.view_mode != view_modes.CARD:
+            self.surface.hide_layer()
+            self.card.hide()
+            self.dock_bar()
+            self.paint()
+            return
         status = self.pending_note()
         was_visible = self.surface.visible() or self.session.peeking
-        self.session.compact = self.session.engine != tr.OCR_ONLY
-        if (
-            self.session.compact
-            and self.session.view_mode != view_modes.CARD
-            and (self.session.layers or status)
-        ):
+        if self.session.view_mode != view_modes.CARD and (self.session.layers or status):
             self.card.hide()
             if not self.session.show:
                 self.surface.hide_layer()
@@ -103,7 +129,7 @@ class PanelLayout:
                 ui("译文") if self.session.show else ui("原文"),
             )
         self.paint()
-        if self.session.view_mode != view_modes.CARD and self.session.engine != tr.OCR_ONLY and not status:
+        if self.session.view_mode != view_modes.CARD and not status:
             self.card.show_tip(ui("空间不足，已显示全文"))
 
     def pin(self) -> None:
@@ -115,12 +141,16 @@ class PanelLayout:
         self.card.show_tip(ui("位置已固定") if self.session.locked else ui("自动避让"))
 
     def compare(self) -> None:
-        if not self.session.answer and not (self.session.compact and self.pending_note()):
+        if self.session.showing_ocr or (
+            not self.session.answer and not (self.session.compact and self.pending_note())
+        ):
             return
         self.session.show = not self.session.show
         self.display()
 
     def peek(self, on: bool) -> str:
+        if self.session.showing_ocr:
+            return "break"
         if (
             on
             and not self.session.peeking

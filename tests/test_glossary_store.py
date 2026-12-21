@@ -9,6 +9,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from inkwing.translate import glossary as g
+from inkwing.translate.terms import TermIndex
 
 
 class GlossaryStoreTests(TestCase):
@@ -112,6 +113,58 @@ class GlossaryStoreTests(TestCase):
         self.assertEqual(g.load(), edited)
         self.assertEqual(list(self.settings.parent.iterdir()), [self.settings])
 
+    def test_csv_and_tsv_import_match_v1_and_leave_exchange_files_untouched(self):
+        csv_path = self.exchange.with_suffix(".csv")
+        body = 'target,notes,source\n"设备树, DTS",ignored,device tree\n,ignore me,Vulkan\n'
+        csv_path.write_text(body, encoding="utf-8-sig")
+        before = csv_path.read_bytes()
+        loaded = g.import_pack(self.default, csv_path)
+        pack = loaded.packs[-1]
+        self.assertEqual(pack.name, "share")
+        self.assertEqual(pack.terms, (
+            g.Term("device tree", "设备树, DTS", pack.key),
+            g.Term("Vulkan", None, pack.key),
+        ))
+        self.assertFalse(self.settings.exists())
+        g.save(loaded)
+        self.assertEqual(g.load(), loaded)
+        self.assertEqual(csv_path.read_bytes(), before)
+        tsv = csv_path.with_suffix(".tsv")
+        tsv.write_text("Vulkan\t\ndevice tree\t设备树, DTS\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Duplicate pack"):
+            g.import_pack(loaded, tsv)
+
+    def test_invalid_tables_cannot_replace_snapshot(self):
+        g.save(self.default)
+        original = self.settings.read_bytes()
+        tab = self.exchange.with_suffix(".csv")
+        for payload in (
+            "source,target\n", "source,target,source\nA,B,C\n", "one,two,three\n",
+            "A,one\na,two\n", '"a\nb",c\n', '"a,b\n', "A,B\nC\n", "A\t,B\n",
+        ):
+            tab.write_text(payload, encoding="utf-8")
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                g.import_pack(self.default, tab)
+        self.assertEqual(self.settings.read_bytes(), original)
+
+    def test_ten_thousand_terms_round_trip_with_a_bounded_match_index(self):
+        tab = self.exchange.with_suffix(".tsv")
+        tab.write_text("".join(f"Device{i:05d}\t设备{i}\n" for i in range(10_000)), encoding="utf-8")
+        state = g.import_pack(self.default, tab)
+        g.save(state)
+        self.assertEqual(g.load(), state)
+        index = TermIndex(state.packs[-1].terms)
+        self.assertEqual(index._lengths[(True, "d")], [11])
+        self.assertEqual(index.matched_terms("Check Device00042 and Device10001.", "zh-CN"),
+                         (("Device00042", "设备42"),))
+        with tab.open("a", encoding="utf-8") as append:
+            append.write("Device10000\t新设备\n")
+        with self.assertRaises(ValueError):
+            g.import_pack(self.default, tab)
+        with patch.object(g, "_MAX_TOTAL_TERMS", 9_999), self.assertRaises(ValueError):
+            g.save(state)
+        self.assertEqual(g.load(), state)
+
     def test_scope_and_personal_data_stay_private_when_exporting_one_pack(self):
         state = replace(self.default, personal=(g.Term("Private Name", "私有", "business"),))
         g.export_terms(state, self.exchange, "business")
@@ -185,7 +238,7 @@ class GlossaryStoreTests(TestCase):
         for data in (
             b"\xff", b"{", b'{"version":true,"name":"x","terms":[]}', b"[" * 2000,
             b'{"version":1,"version":1,"name":"x","terms":[{"source":"x","target":null}]}',
-            b" " * (1024 * 1024 + 1),
+            b" " * (g._PACK_BYTES + 1),
         ):
             self.exchange.write_bytes(data)
             with self.assertRaises(ValueError):
@@ -193,7 +246,7 @@ class GlossaryStoreTests(TestCase):
         for terms in (
             [], [{}], ["text"], [{"source": "a", "target": None, "command": "run"}],
             [{"source": "a", "target": None}, {"source": " a ", "target": "b"}],
-            [{"source": str(i), "target": None} for i in range(1001)],
+            [{"source": str(i), "target": None} for i in range(g._MAX_TERMS + 1)],
         ):
             self.write(*terms)
             with self.assertRaises(ValueError):

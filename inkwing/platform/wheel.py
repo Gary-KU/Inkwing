@@ -1,6 +1,7 @@
 """Route selection, wheel and inline input on one Win32 hook thread, without Tk."""
 
 import ctypes as ct
+from dataclasses import dataclass
 import threading
 import time
 from ctypes import wintypes as wt
@@ -46,12 +47,19 @@ class SelectionDismiss:
     def __init__(self, box: win32.Rect, source: int, events, *, dismiss_scroll: bool):
         self.box, self.source, self.events = box, source, events
         self.dismiss_scroll = dismiss_scroll
+        self.keep_scroll = False
         self._queued = False
+        self.scrolled = False
 
     def notify(self) -> None:
         if not self._queued:
             self._queued = True
             self.events.put(self)
+
+
+@dataclass(frozen=True, slots=True)
+class SelectionScrolled:
+    owner: SelectionDismiss
 
 
 class InlineClick:
@@ -141,7 +149,8 @@ class WheelLock:
 
     def watch_selection(
         self, box: win32.Rect | None = None, events=None, *,
-        dismiss_scroll: bool = False, lock_scroll: bool | None = None,
+        dismiss_scroll: bool = False, lock_scroll: bool | None = None, keep_scroll: bool = False,
+        preserve: bool = False,
     ) -> bool:
         """Register right-click and optionally unlocked scrolling. No box clears only these."""
         if box is None:
@@ -153,7 +162,14 @@ class WheelLock:
             return False
         if lock_scroll is not None:
             self._wheel = lock_scroll
-        self.selection = SelectionDismiss(box, self.source, events, dismiss_scroll=dismiss_scroll)
+        owner = self.selection
+        if (
+            not preserve or owner is None or owner.box != box
+            or owner.source != self.source or owner.events is not events
+        ):
+            owner = self.selection = SelectionDismiss(box, self.source, events, dismiss_scroll=dismiss_scroll)
+        owner.dismiss_scroll = dismiss_scroll
+        owner.keep_scroll = keep_scroll
         if self._sync():
             return True
         self.selection = None
@@ -221,9 +237,13 @@ class WheelLock:
                         if self._wheel:
                             if self._target(wt.POINT.from_address(data)):
                                 return 1
-                        elif selection and selection.dismiss_scroll:
+                        elif selection and (selection.dismiss_scroll or selection.keep_scroll):
                             if self._target(wt.POINT.from_address(data)):
-                                selection.notify()  # The source still receives the scroll.
+                                if selection.dismiss_scroll:
+                                    selection.notify()  # The source still receives the scroll.
+                                elif not selection.scrolled:
+                                    selection.scrolled = True
+                                    selection.events.put(SelectionScrolled(selection))
                     elif message == _RIGHT_DOWN and selection:
                         if self._target(wt.POINT.from_address(data), selection):
                             pressed = selection

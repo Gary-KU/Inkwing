@@ -105,7 +105,7 @@ class _Painter:
         self.icon_size = self.px(theme.size.icon)
         self.text_size = self.px(theme.type.body)
         self.padding = self.px(theme.space.xs)
-        first = self.rects[MODES[0]].left if row.compact else 0
+        first = self.rects[MODES[0]].left if row.compact and row.page_count > 1 else 0
         _panel(self.draw, (first, 0, *self.image.size), theme, self.scale)
 
     def px(self, size: float) -> int:
@@ -187,25 +187,35 @@ class _Painter:
         capture: bool,
         copied: bool,
         frame: int | None,
+        status: str,
+        refining: bool,
     ) -> None:
         palette = self.theme
         if self.row.page_count > 1:
             self.pager()
-        first, last = self.rects[MODES[0]], self.rects[MODES[-1]]
-        well = (
-            first.left + self.padding,
-            self.padding,
-            last.right - self.padding,
-            last.bottom - self.padding,
-        )
-        selected = MODES.index(mode) if mode in MODES else -1
-        segments = draw_segmented(self.draw, well, len(MODES), selected, palette, scale=self.scale)
+        views = tuple(tool.name for tool in self.row.tools if tool.name in MODES)
+        if views:
+            first, last = self.rects[views[0]], self.rects[views[-1]]
+            well = (
+                first.left + self.padding,
+                self.padding,
+                last.right - self.padding,
+                last.bottom - self.padding,
+            )
+            selected = views.index(mode) if mode in views else -1
+            segments = draw_segmented(self.draw, well, len(views), selected, palette, scale=self.scale)
+        else:
+            right = self.rects["retry"].left
+            _text(
+                self.draw, (right / 2, self.mid), status, self.px(palette.type.small),
+                palette.ink, limit=right - self.px(16),
+            )
         for entry in self.row.tools:
             name = entry.name
             if name in ("prev", "next"):
                 continue
             if name in MODES:
-                segment = Rect(*segments[MODES.index(name)])
+                segment = Rect(*segments[views.index(name)])
                 active = name == mode
                 color = palette.ink if active or name == self.hover else palette.mute
                 if not active and name == self.hover:
@@ -222,7 +232,9 @@ class _Painter:
                 )
                 continue
             x, y = self.rects[name].center
-            disabled = waiting and (name == "copy" or (name == "retry" and not live))
+            disabled = (name == "copy" and (waiting or not views)) or (
+                name == "retry" and waiting and not live
+            )
             enabled = name == "capture" and capture or name == "copy" and copied
             if not disabled:
                 self.hover_fill(name, square=True)
@@ -239,6 +251,10 @@ class _Painter:
                 name = "play" if paused else "pause"
             if name == "copy" and copied:
                 name = "copied"
+            if name == "refine":
+                name = "close" if refining else "spark"
+                if refining:
+                    color = palette.accent
             if name == "close" and self.hover == name:
                 color = palette.danger
             self.icon(name, x, color)
@@ -385,13 +401,14 @@ def render(
     capture: bool = False,
     copied: bool = False,
     frame: int | None = None,
+    refining: bool = False,
 ) -> Image.Image:
     """Paint a toolbar using just the rectangles from its current layout."""
     if row.compact and focus_dark is not None:
         theme = THEMES[int(focus_dark)]
     painter = _Painter(row, tokens(theme), hover)
     if row.compact:
-        painter.compact(mode, live, paused, waiting, capture, copied, frame)
+        painter.compact(mode, live, paused, waiting, capture, copied, frame, status, refining)
     else:
         painter.full(expanded, lang, live, paused, locked, status, available)
     return _finish(painter.image, row.size)

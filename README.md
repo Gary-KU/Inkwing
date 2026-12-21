@@ -22,7 +22,7 @@
 
 ## Get started
 
-Run the [Inkwing v1.3.12 installer][setup]. Choose **Browse** to select a writable local folder such as `D:\Apps\Inkwing`. For a new installation or a move, choose a new or empty folder. A folder containing only `Inkwing-Setup-*-x64.exe` installers also works. To update in place, keep the suggested installation folder. Select **Start Inkwing** on the last page. The installer includes Python and OCR for English and Simplified Chinese.
+Run the [Inkwing v1.3.13 installer][setup]. Choose **Browse** to select a writable local folder such as `D:\Apps\Inkwing`. For a new installation or a move, choose a new or empty folder. A folder containing only `Inkwing-Setup-*-x64.exe` installers also works. To update in place, keep the suggested installation folder. Select **Start Inkwing** on the last page. The installer includes Python and OCR for English and Simplified Chinese.
 
 The first launch walks you through five choices.
 
@@ -65,7 +65,7 @@ You should see “Keep this window open during the update.” Choose **Dual** to
 - **Upgrading** — In v1.3.1 or later, choose **Updates & feedback → Check for updates…**. On v1.3.0 or earlier, save your work, exit both apps and run the [installer][setup]. Inkwing keeps your preferences, credentials and `CrowOverlay.exe` filename. If you already have settings, Inkwing skips the welcome screen. The v1.3.0 language pack still works.
 - **Moving to a new folder** — Close Translate and Code Reader. Run the [installer][setup], choose **Browse**, select the new location and confirm the move. If the official v1.3.0 English ↔ Chinese pack is registered on your PC, setup verifies and moves it locally. No second download is needed.
 - **If setup cannot verify the pack** — A damaged or unrecognized pack blocks the move. Keep the current folder to update in place. To move later, repair the pack using the [official installer][pack] and try again.
-- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.12-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
+- **Verifying a download** — Both installers are unsigned. Run `Get-FileHash .\Inkwing-Setup-1.3.13-x64.exe` in PowerShell from the download folder and compare the result with the published [SHA-256 checksums][checksums]. Repeat for the offline pack if you downloaded it.
 - **Installation** — Installation and optional sign-in launch apply only to your Windows account. The installer creates Start menu shortcuts only. You can uninstall the app and the language pack separately in **Installed apps**.
 - **Language** — Choose **··· → Preferences → Language** in Translate or **Appearance → Language** in Code Reader. **System** uses English when your Windows display language is unsupported. Restart each app for changes to take effect. Translation direction, engine and OCR languages are independent of the interface language.
 - **Missing characters** — If Chinese text appears as boxes, add **Chinese (Simplified) Supplemental Fonts** in Windows Optional features and restart Inkwing.
@@ -94,15 +94,15 @@ Choose **Updates & feedback** from **···** in Translate or **Appearance** in 
 <details>
 <summary>Toolbar, scrolling, screenshots and sound</summary>
 
-Right-click the toolbar or choose **···**. While a translation is open, choose **Translate & read** to start a new selection or open Code Reader. **View & behavior** groups the three views, pinning, scrolling, screenshot visibility and the minimal overlay. Find themes, language, sound and [glossaries](#glossaries) in **Preferences**. **Updates & feedback** stays on the first page.
+Choose **···** to open the menu. Right-click the toolbar during a selection to finish the session. While a translation is open, choose **Translate & read** to start a new selection or open Code Reader. **View & behavior** groups the three views, pinning, scrolling, screenshot visibility and the minimal overlay. Find themes, language, sound and [glossaries](#glossaries) in **Preferences**. **Updates & feedback** stays on the first page.
 
 Use arrow keys to navigate, Enter to select, and Left or Esc to go back. If a menu spans several pages, scroll over it or press Page Up or Page Down.
 
-**Scrolling after selection** applies to the window under the center of the selection, even when the pointer moves outside the box. Upgrading preserves any explicit scroll setting from an earlier version.
+**View & behavior → Scrolling after selection** has separate settings for **Before a result** and **After a result**. Each applies to the source window. Earlier preferences apply to the result stage.
 
 - **Dismiss translation and scroll** is the default. The first wheel movement ends the translation and still scrolls the source window.
 - **Lock scrolling** blocks the wheel in the source window.
-- **Allow scrolling** keeps the translation open while you scroll.
+- **Scroll and keep result** lets the page move and clears any in-place overlay from the old coordinates. Open **Card** or copy the preserved result. Live mode resumes reading the selected region.
 
 These options cover standard Windows vertical and horizontal wheel messages. Scrollbars, keyboard navigation and some touchpad gestures can bypass them.
 
@@ -124,7 +124,7 @@ Choose **··· → Preferences → Glossaries** to control how Inkwing translat
 2. Choose **Keep original** to preserve a product name, or **Set translation…** to supply a preferred translation. If you selected translated text instead, choose **Add to dictionary…** and enter the original.
 3. Save the entry for all domains or a specific pack. Personal entries take priority over matching pack entries on the next translation. A scoped entry applies only while its pack is enabled.
 
-Use **Import pack…** for a [UTF-8 JSON glossary](packaging/glossaries/README.md). Exporting **My dictionary** includes all personal terms without their domain restrictions. Remove sensitive entries before sharing the file.
+Use **Import pack…** for a [UTF-8 JSON, CSV or TSV glossary](packaging/glossaries/README.md). Exporting **My dictionary** includes all personal terms without their domain restrictions. Remove sensitive entries before sharing the file.
 
 ## Code Reader
 
@@ -171,8 +171,18 @@ Use a public translation service, a model on your PC, or your own HTTPS server. 
 Availability varies by region and network. **Automatic** can send text to all three online services. Both legacy automatic settings now use this mode.
 
 - **Try offline first** becomes available after you install the language pack. Inkwing can still go online if local translation fails.
-- **Prefer online for long technical texts** is off by default. With **Automatic** and the offline pack installed, turn it on in **Preferences** to try online services first for long English passages identified as technical and translated into Chinese. This overrides **Try offline first** for those passages. If online translation fails, Inkwing tries the installed pack. Short texts and fixed engines keep their usual routes. Results and response times vary.
+- **Prefer online for long technical texts** is off by default. With **Automatic** and the offline pack installed, turn it on under **Automatic options** to try online services first for long English passages identified as technical and translated into Chinese. This overrides **Try offline first** for those passages. If online translation fails, Inkwing tries the installed pack. Short texts and fixed engines keep their usual routes. Results and response times vary.
 - **Race slow requests** is off by default. If the first service takes longer than about 550 ms, Inkwing may send the same text to both Google and Mozhi and use the first valid translation. MyMemory remains the last fallback.
+
+### Refine a long selection locally
+
+After selecting text, click the sparkle on the toolbar. The first use can download the 1.15 GB HY-MT model and runtime after you review the [Tencent license](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/265b2e615a7dc9b06c435dc878829ad99a512ba2/License.txt). Refinement runs on your PC, gives the model only the terms matched in this selection, and checks numerical values before replacing the current result. Review translations for nuance and omissions. For a workflow that stays on your PC from the initial selection, choose **Offline only** or **OCR only** before capturing.
+
+After setting up HY-MT, turn on **Prefer local HY-MT for long text** under **Translation engine → Automatic options** to show a quick result from the installed offline pack while HY-MT refines longer one-time selections in the background. This is off by default. Live translation keeps the usual automatic routing.
+
+### Refine technical text after quick translation
+
+Configure an Ollama or OpenAI-compatible model, switch to **Automatic**, then enable **Refine technical text after quick translation** in **Automatic options**. For a qualifying single selection, the offline pack provides the quick result while the configured service refines the same text. If the offline pack is absent, the OCR text is available while refinement runs. Failed refinement keeps any quick result. This route is off by default and has no fallback to built-in online services. If local HY-MT is also enabled, it takes precedence for long selections. A fast, non-reasoning model is recommended.
 
 ### Add your own translator
 
@@ -183,14 +193,15 @@ Open **Translation engine → Add translator…**. Choose a service and click **
 | Ollama | Start [Ollama for Windows](https://ollama.com/download/windows) and choose **List models**. To download [TranslateGemma](https://ollama.com/library/translategemma), select 4B, 12B or 27B, review the terms and confirm. Inkwing shows the download and verification progress reported by Ollama. |
 | OpenAI compatible | Enter a model ID and a `/v1` base URL or a full Chat Completions endpoint. A local server might use `http://127.0.0.1:8080/v1`. Inkwing sends an optional key in the Bearer header. |
 | LibreTranslate | Enter a `/translate` URL such as `http://127.0.0.1:5000/translate`. If needed, supply a key for the JSON request body. No model name required. |
+| Baidu and Youdao | Enter your application ID and secret from the provider console. The presets use the respective official HTTPS text APIs. |
 
-**Remember** is off by default. Enable it and apply your settings to store one translator profile in Windows Credential Manager for your account, separately from Code Reader keys. Changing the endpoint clears the key field. To delete the saved profile, turn off **Remember** and apply. [Detailed setup guide in Chinese](docs/translators.md)
+**Remember** is off by default. Enable it and apply your settings to store a profile for that provider in Windows Credential Manager for your account, separately from Code Reader keys. Changing the endpoint clears the key field. To delete the saved profile, turn off **Remember** and apply. [Detailed setup guide in Chinese](docs/translators.md)
 
 ## Data and limitations
 
 - **Screen capture** — Tesseract recognizes text locally. Inkwing sends text to the selected providers, never screenshots. Live mode can send new requests when the selection changes. Cancelling a request can’t retract text already sent or guarantee that billing stops.
 - **Local processing** — Choose **Offline only** or **OCR only** before selecting sensitive text. Code Reader has its own provider settings. Custom translators require HTTPS except on loopback addresses. Inkwing blocks redirects. Ollama uses `127.0.0.1:11434`. Check whether your local service forwards requests elsewhere.
-- **Glossary privacy** — Inkwing stores your personal terms, imported packs and pack choices in `%LOCALAPPDATA%\Inkwing\glossary.json` as plain text. Matching happens on your PC. A fully matched phrase can stay local. For partial matches, the translator receives the surrounding text with numbered placeholders. Inkwing restores the terms locally and never uploads your whole dictionary. Unmatched text can still contain sensitive details.
+- **Glossary privacy** — Inkwing stores your personal terms, imported packs and pack choices in `%LOCALAPPDATA%\Inkwing\glossary.json` as plain text. Matching happens on your PC. A fully matched phrase can stay local. For partial matches, LLMs receive the original text with instructions containing only the matched terms. Conventional engines still receive numbered placeholders that Inkwing restores locally. Inkwing never uploads your whole dictionary. Unmatched text can still contain sensitive details.
 - **Session history** — Translate keeps up to 20 recent translations in memory. Code Reader caches up to 12 explanations. Quitting each app clears its session. When switching between translation and code, the most recent selection takes priority.
 - **Accuracy** — Inkwing checks the sentence context when OCR reads the English pronoun “I” as a vertical bar. Inline and Dual views try to keep names, versions, fractions, percentages and measurements together. Very narrow selections may still split long terms. Small type and mixed scripts can cause recognition errors. Check code, numbers and units against the original. Complex backgrounds can leave visible edges. Inkwing reports rate limits, exhausted quotas and timeouts separately. Live mode retries after the service recovers.
 
@@ -236,9 +247,9 @@ Inkwing’s own code is open source under the [MIT License](LICENSE). You can us
 
 The [companion media](packaging/companions/NOTICE.txt) are distributed separately from the MIT license. Third-party components and models retain their own licenses. See the [build and attribution notes](docs/build.md) and the notices bundled with the app and offline pack.
 
-[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.12/Inkwing-Setup-1.3.12-x64.exe
+[setup]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.13/Inkwing-Setup-1.3.13-x64.exe
 [pack]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe
 [demo]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4
 [bilingual]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4
-[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.12/SHA256SUMS.txt
-[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.12
+[checksums]: https://github.com/Gary-KU/Inkwing/releases/download/v1.3.13/SHA256SUMS.txt
+[release]: https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.13

@@ -5,8 +5,7 @@ from typing import Protocol
 
 from inkwing.config import settings, view_modes
 from inkwing.config.language import ui
-from inkwing.translate import engine as tr
-from inkwing.translate import offline
+from inkwing.translate import custom, engine as tr, offline, refine_pack
 from inkwing.translate.session import TranslationSession
 from inkwing.translate.workers import OPTIONS, WorkerPool
 from inkwing.ui.core.menu import Menu
@@ -19,10 +18,21 @@ from inkwing.ui.overlay.policy import OverlayPolicy
 from inkwing.ui.overlay.surface import OverlaySurface
 from inkwing.ui.overlay.toolbar import ToolbarView
 
+# Describe suitability, not a score tied to one text or network.
+_ENGINE_CAPABILITIES = {
+    tr.AUTO: "多线路切换",
+    tr.OFFLINE_PACK: "基础 · 长文较弱",
+    tr.GOOGLE: "通用翻译",
+    tr.MOZHI: "Google 中转",
+    tr.MEMORY: "在线备用 · 长文较弱",
+    tr.CUSTOM: "取决于模型",
+    tr.OCR_ONLY: "只提取文字",
+}
+
 _SCROLL_LABELS = {
     settings.SCROLL_DISMISS: "结束翻译并滚动",
     settings.SCROLL_LOCK: "锁定滚动",
-    settings.SCROLL_ALLOW: "允许滚动",
+    settings.SCROLL_ALLOW: "滚动并保留结果",
 }
 
 
@@ -32,9 +42,12 @@ class MenuActions(Protocol):
     @property
     def code_ready(self) -> bool: ...
     def change_engine(self, name: str) -> None: ...
+    def refine_current(self) -> None: ...
     def open_translator(self) -> None: ...
     def open_glossary(self, *, source: str = "", target: str = "", keep: bool = False) -> None: ...
     def set_tech_online(self, enabled: bool) -> None: ...
+    def set_auto_refine(self, enabled: bool) -> None: ...
+    def set_custom_refinement(self, enabled: bool) -> None: ...
     def switch_view(self, name: str) -> None: ...
     def choose(self, index: int) -> None: ...
     def choose_theme(self, name: str) -> None: ...
@@ -43,7 +56,7 @@ class MenuActions(Protocol):
     def open_code(self) -> None: ...
     def pin(self) -> None: ...
     def toggle_immersive(self) -> None: ...
-    def set_scroll_mode(self, mode: str) -> None: ...
+    def set_scroll_mode(self, mode: str, *, waiting: bool = False) -> None: ...
     def toggle_capture(self) -> None: ...
     def stop(self) -> None: ...
 
@@ -94,82 +107,122 @@ class OverlayMenus:
 
     def engine_rows(self) -> list[dict]:
         available = offline.installed()
-        labels = {
-            tr.CUSTOM: "自定义翻译器",
-            tr.OFFLINE_PACK: "仅本机翻译（中英）" if available else "仅本机翻译（未安装）",
-            tr.AUTO: "自动切换",
-            "MyMemory": "MyMemory（第三方在线）",
-            "仅识别文字": "仅识别文字（离线）",
-        }
         profile = self.workers.service
-        details = {tr.AUTO: "Google / Mozhi / MyMemory"}
-        if profile:
-            details[tr.CUSTOM] = profile.kind
+        labels = {
+            tr.CUSTOM: profile.kind if profile else tr.CUSTOM,
+            tr.OFFLINE_PACK: "仅本机翻译（中英）",
+            tr.OCR_ONLY: "仅识别文字（离线）",
+        }
         rows = [
             dict(
                 kind="radio",
-                label=labels.get(n, n),
-                detail=details.get(n, ""),
+                label=labels.get(n, tr.display_name(n)),
+                detail=(
+                    "自备密钥" if n == tr.CUSTOM and profile and profile.kind in custom.SIGNED_ENDPOINTS
+                    else "未安装" if n == tr.OFFLINE_PACK and not available
+                    else _ENGINE_CAPABILITIES[n]
+                ),
                 disabled=n == tr.OFFLINE_PACK and not available,
                 selected=n == self.session.engine,
                 command=lambda n=n: self.actions.change_engine(n),
             )
-            for n in tr.ENGINES
+            for n in (tr.AUTO, tr.GOOGLE, tr.MOZHI, tr.MEMORY,
+                      tr.OFFLINE_PACK, tr.OCR_ONLY, tr.CUSTOM)
             if n != tr.CUSTOM or profile or self.session.engine == tr.CUSTOM
         ]
-        rows.extend(
-            [
-                dict(kind="separator"),
-                dict(
-                    label="接入翻译器…",
-                    detail="本地模型 / API",
-                    icon="engine",
-                    command=lambda: self.actions.open_translator(),
-                ),
-            ]
-        )
+        rows.insert(4, dict(kind="separator"))
+        rows.insert(6, dict(
+            label="混元长文精译", icon="spark",
+            detail="本次本机精译" if refine_pack.installed() else "下载模型",
+            command=self.actions.refine_current,
+        ))
+        rows.insert(8, dict(kind="separator"))
+        rows.append(dict(
+            label="接入翻译器…", detail="本地模型 / API", icon="engine",
+            command=self.actions.open_translator,
+        ))
         if self.session.engine == tr.AUTO:
-            enabled = tr.early_fallback_enabled()
-
-            def toggle() -> None:
-                try:
-                    settings.write_flag(settings.EARLY_MOZHI, not enabled)
-                except OSError:
-                    self.card.show_tip(ui("无法保存并行加速设置"))
-
             rows.append(dict(kind="separator"))
-            if available:
-                local_first = settings.read_flag(settings.OFFLINE_FIRST)
+            rows.append(dict(
+                label="自动切换选项", icon="settings", kind="cascade",
+                detail="混元优先" if settings.read_flag(settings.AUTO_REFINE) else "",
+                children=self.automatic_rows,
+            ))
+        return rows
 
-                def prefer_local() -> None:
-                    try:
-                        settings.write_flag(settings.OFFLINE_FIRST, not local_first)
-                    except OSError:
-                        self.card.show_tip(ui("无法保存本机优先设置"))
-                        return
-                    self.actions.change_engine(tr.AUTO)
+    def automatic_rows(self) -> list[dict]:
+        if self.session.engine != tr.AUTO:
+            return []
+        available = offline.installed()
+        enabled = tr.early_fallback_enabled()
+        auto_refine = settings.read_flag(settings.AUTO_REFINE)
+        rows = [dict(
+            kind="check", label="长文优先本机混元",
+            detail="仅单次长文" if refine_pack.installed() else "下载后启用",
+            selected=auto_refine, command=lambda: self.actions.set_auto_refine(not auto_refine),
+        )]
 
-                rows.append(
-                    dict(
-                        kind="check",
-                        label="本机优先",
-                        detail="失败后联网",
-                        selected=local_first,
-                        command=prefer_local,
-                    )
-                )
+        profile = self.workers.service
+        custom_enabled = bool(profile and profile.kind in custom.LLM_KINDS)
+        if custom_enabled:
+            opted_in = settings.read_flag(settings.TECH_CUSTOM_FIRST)
+            rows.append(dict(
+                kind="check", label="科技长文先快后精",
+                detail="使用已设模型" if available else "建议安装离线快译包",
+                selected=opted_in, command=lambda: self.actions.set_custom_refinement(not opted_in),
+            ))
+
+        def toggle() -> None:
+            try:
+                settings.write_flag(settings.EARLY_MOZHI, not enabled)
+            except OSError:
+                self.card.show_tip(ui("无法保存并行加速设置"))
+
+        if available:
+            local_first = settings.read_flag(settings.OFFLINE_FIRST)
+
+            def prefer_local() -> None:
+                try:
+                    settings.write_flag(settings.OFFLINE_FIRST, not local_first)
+                except OSError:
+                    self.card.show_tip(ui("无法保存本机优先设置"))
+                    return
+                self.actions.change_engine(tr.AUTO)
+
             rows.append(
                 dict(
                     kind="check",
-                    label="慢时并行发送",
-                    detail="Google + Mozhi",
-                    selected=enabled,
-                    command=toggle,
+                    label="本机优先",
+                    detail="失败后联网",
+                    selected=local_first,
+                    command=prefer_local,
                 )
             )
+            tech_online = settings.read_flag(settings.TECH_ONLINE)
+            rows.append(dict(
+                label="技术长文优先在线", kind="check",
+                detail="仅快译" if auto_refine else "失败转本机",
+                selected=tech_online, command=lambda: self.actions.set_tech_online(not tech_online),
+            ))
+        rows.append(
+            dict(
+                kind="check",
+                label="慢时并行发送",
+                detail="Google + Mozhi",
+                selected=enabled,
+                command=toggle,
+            )
+        )
         return rows
 
     def view_rows(self) -> list[dict]:
+        if self.session.showing_ocr:
+            return [
+                dict(kind="radio", label="原文", selected=not self.session.ocr_card,
+                     command=lambda: self.actions.switch_view(view_modes.REPLACE)),
+                dict(kind="radio", label=view_modes.CARD, selected=self.session.ocr_card,
+                     command=lambda: self.actions.switch_view(view_modes.CARD)),
+            ]
         return [
             dict(
                 kind="radio",
@@ -210,12 +263,25 @@ class OverlayMenus:
 
     def scroll_rows(self) -> list[dict]:
         return [
-            dict(
-                kind="radio",
-                label=_SCROLL_LABELS[mode],
-                selected=mode == self.surface.scroll_mode,
-                command=lambda mode=mode: self.actions.set_scroll_mode(mode),
-            )
+            dict(kind="cascade", label=label, detail=self.scroll_detail(waiting=waiting),
+                 children=lambda waiting=waiting: self.scroll_choices(waiting=waiting))
+            for label, waiting in (("出结果前", True), ("出结果后", False))
+        ]
+
+    def scroll_detail(self, *, waiting: bool) -> str:
+        mode = self.surface.wait_scroll_mode if waiting else self.surface.scroll_mode
+        if (
+            self.session.phase == "run" and waiting != self.session.result_ready
+            and mode == settings.SCROLL_LOCK and not self.surface.scroll_active and self.policy.wheel
+        ):
+            return "本次未锁定"
+        return _SCROLL_LABELS[mode]
+
+    def scroll_choices(self, *, waiting: bool) -> list[dict]:
+        current = self.surface.wait_scroll_mode if waiting else self.surface.scroll_mode
+        return [
+            dict(kind="radio", label=_SCROLL_LABELS[mode], selected=mode == current,
+                 command=lambda mode=mode: self.actions.set_scroll_mode(mode, waiting=waiting))
             for mode in settings.SCROLL_MODES
         ]
 
@@ -230,6 +296,11 @@ class OverlayMenus:
             rows.append(dict(label="代码解读", icon="code", command=self.actions.open_code))
         return rows
 
+    def display_mode(self) -> str:
+        if self.session.showing_ocr:
+            return view_modes.CARD if self.session.ocr_card else "原文"
+        return self.session.view_mode
+
     def display_rows(self) -> list[dict]:
         """Keep view choices and the behavior of a visible result together."""
         rows = [*self.view_rows(), dict(kind="separator")]
@@ -238,10 +309,6 @@ class OverlayMenus:
                 label="固定位置", icon="pin", kind="check",
                 selected=self.session.locked, command=self.actions.pin,
             ))
-        lock_failed = (
-            self.surface.scroll_mode == settings.SCROLL_LOCK
-            and self.session.phase == "run" and not self.surface.scroll_active and self.policy.wheel
-        )
         rows.extend([
             dict(
                 label="原位无感模式", icon="eye", kind="check", detail="自动收起浮条",
@@ -249,7 +316,7 @@ class OverlayMenus:
             ),
             dict(
                 label="框选后滚动", icon="scroll", kind="cascade", children=self.scroll_rows,
-                detail="本次未锁定" if lock_failed else _SCROLL_LABELS[self.surface.scroll_mode],
+                detail=self.scroll_detail(waiting=not self.session.result_ready),
             ),
             dict(
                 label="截图时保留翻译", icon="capture", kind="check",
@@ -259,30 +326,34 @@ class OverlayMenus:
         return rows
 
     def preference_rows(self) -> list[dict]:
-        rows = [
-            *self.style_rows(),
-            dict(kind="separator"),
+        return [
+            dict(label="外观", icon="appearance", kind="cascade",
+                 detail=self.actions.appearance, children=self.style_rows),
             language_row(self.toolbar.window),
             sound_row(self.toolbar.window),
             dict(kind="separator"),
             dict(label="术语扩展", icon="paste", command=self.actions.open_glossary),
         ]
-        if self.session.engine == tr.AUTO and offline.installed():
-            enabled = settings.read_flag(settings.TECH_ONLINE)
-            rows.append(dict(
-                label="技术长文优先在线", kind="check", detail="仅自动切换",
-                selected=enabled, command=lambda: self.actions.set_tech_online(not enabled),
-            ))
-        return rows
+
+    def result_commands(self) -> list[dict]:
+        return [*self.start_rows(), dict(kind="separator"),
+                dict(label="本机长文精译", icon="spark", command=self.actions.refine_current)]
+
+    def engine_summary(self) -> str:
+        profile = self.workers.service
+        if self.session.engine == tr.CUSTOM and profile:
+            return profile.kind
+        return tr.display_name(self.session.engine)
 
     def menu_rows(self) -> list[dict]:
         """Prioritize launching a capture when idle and acting on the result when active."""
         active = self.session.phase == "run"
         if active:
             rows = [
-                dict(label="复制译文", icon="copy", disabled=not self.session.answer,
+                dict(label="复制原文" if self.session.showing_ocr else "复制译文",
+                     icon="copy", disabled=not self.session.answer,
                      command=lambda: self.card.copy_text(self.session.answer)),
-                dict(label="翻译与解读", icon="single", kind="cascade", children=self.start_rows),
+                dict(label="翻译与解读", icon="single", kind="cascade", children=self.result_commands),
             ]
         else:
             rows = self.start_rows()
@@ -290,11 +361,11 @@ class OverlayMenus:
             dict(label="最近翻译", icon="history", command=self.card.recent),
             dict(kind="separator"),
             dict(label="翻译引擎", icon="engine", kind="cascade",
-                 detail=self.session.engine, children=self.engine_rows),
+                 detail=self.engine_summary(), children=self.engine_rows),
             dict(label="翻译方向", icon="swap", kind="cascade",
                  detail=OPTIONS[self.session.direction][0], children=self.language_rows),
             dict(label="显示与交互", icon="display", kind="cascade",
-                 detail=self.session.view_mode, children=self.display_rows),
+                 detail=self.display_mode(), children=self.display_rows),
             dict(kind="separator"),
             dict(label="偏好设置", icon="settings", kind="cascade",
                  detail=self.actions.appearance, children=self.preference_rows),

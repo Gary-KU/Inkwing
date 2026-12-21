@@ -181,12 +181,15 @@ class InsetForm:
         else:
             self.win.tk.call(arrow, "configure", "-data", data.getvalue())
         name = "Model.TCombobox"
+        field = "Inkwing.Model.field"
+        if field not in style.element_names():
+            style.element_create(field, "from", "clam", "Combobox.field")
         style.layout(
             name,
             [
                 (arrow, {"side": "right", "sticky": ""}),
                 (
-                    "Combobox.field",
+                    field,
                     {
                         "sticky": "nswe",
                         "children": [
@@ -206,6 +209,9 @@ class InsetForm:
             name,
             padding=(self.px(style_tokens.space.xs), self.px(2)),
             foreground=style_tokens.ink,
+            fieldbackground=style_tokens.paper,
+            background=style_tokens.paper,
+            bordercolor=style_tokens.paper,
             insertcolor=style_tokens.accent,
             selectbackground=style_tokens.primary,
             selectforeground=style_tokens.on_primary,

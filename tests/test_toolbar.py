@@ -17,7 +17,7 @@ from inkwing.config.view_modes import MODES, REPLACE
 class ToolbarTests(unittest.TestCase):
     def test_compact_tools_and_hints(self):
         row = layout("run", compact=True)
-        self.assertEqual(row.size, (336, 40))
+        self.assertEqual(row.size, (370, 40))
         self.assertEqual(tuple(x.name for x in row.tools[:3]), MODES)
         start = 0
         for tool in row.tools:
@@ -31,6 +31,20 @@ class ToolbarTests(unittest.TestCase):
         self.assertIn("继续", row.hint("retry", live=True, paused=True))
         self.assertIn("已复制", row.hint("copy", copied=True))
         self.assertIn("正在翻译", row.hint("retry", waiting=True))
+
+    def test_ocr_and_error_use_the_same_small_bar(self):
+        for scale in (1.0, 1.25, 1.5, 2.0):
+            translated = layout("run", compact=True, scale=scale)
+            row = layout("run", compact=True, scale=scale, ocr=True)
+            error = layout("run", compact=True, scale=scale, ocr=True, message=True)
+            self.assertEqual(row.size, translated.size)
+            self.assertEqual(error.size, row.size)
+            self.assertEqual(tuple(tool.name for tool in row.tools[:2]), (REPLACE, MODES[-1]))
+            self.assertEqual(row.hint("copy"), "复制原文")
+            self.assertEqual(row.rect("copy"), translated.rect("copy"))
+            self.assertEqual(error.hit(20), "")
+            self.assertEqual(row.rect("close"), error.rect("close"))
+            self.assertEqual(render(error, THEMES[1], status="识别失败").size, row.size)
 
     def test_current_frame_drives_half_open_hit_boxes(self):
         self.enterContext(patch.object(toolbar, "tk"))
@@ -69,6 +83,18 @@ class ToolbarTests(unittest.TestCase):
         pick = layout("pick")
         self.assertEqual(pick.hit(pick.width // 2), "")
         self.assertEqual(pick.hit(pick.width - 5), "close")
+
+    def test_right_click_dismisses_active_translation_and_opens_home_menu(self):
+        view = toolbar.ToolbarView.__new__(toolbar.ToolbarView)
+        view.session = TranslationSession(AUTO, REPLACE, phase="run")
+        view.actions = Mock()
+        mouse = Mock()
+        self.assertEqual(view.right_click(mouse), "break")
+        view.actions.stop.assert_called_once_with()
+        view.actions.open_options.assert_not_called()
+        view.session.phase = "idle"
+        view.right_click(mouse)
+        view.actions.open_options.assert_called_once_with(mouse)
 
     def test_pager_gap_and_tooltip_follow_the_layout(self):
         for scale in (1.0, 1.25, 2.0):

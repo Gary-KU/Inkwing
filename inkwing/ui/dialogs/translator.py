@@ -10,7 +10,7 @@ from tkinter import messagebox, ttk
 
 from inkwing.config.language import ui
 from inkwing.platform import win32
-from inkwing.translate import custom, deployment, saved
+from inkwing.translate import custom, deployment, presets, saved
 from inkwing.translate import engine as tr
 from inkwing.translate.transport import Unavailable
 from inkwing.ui.core.controls import Segmented
@@ -18,10 +18,12 @@ from inkwing.ui.core.forms import ProviderForm
 from inkwing.ui.core.theme import dpi_scale, tokens
 
 SAMPLE = "The file is ready."
+_PROVIDER_TABS = {("OpenAI API" if k == custom.OPENAI else k): k for k in custom.KINDS}
 _DEFAULT_URL = {
     custom.OLLAMA: custom.OLLAMA_URL,
     custom.OPENAI: "http://127.0.0.1:8080/v1",
     custom.LIBRE: "http://127.0.0.1:5000/translate",
+    **custom.SIGNED_ENDPOINTS,
 }
 
 
@@ -84,6 +86,9 @@ class TranslatorSettings(ProviderForm):
         self.url = tk.StringVar(win)
         self.model = tk.StringVar(win)
         self.key = tk.StringVar(win)
+        self.app_id = tk.StringVar(win)
+        self.style = tk.StringVar(win)
+        self.style_labels = {key: ui(preset.label) for key, preset in presets.PRESETS.items()}
         self.remember = tk.BooleanVar(
             win, value=bool(self.initial and self.initial == self.remembered)
         )
@@ -102,9 +107,9 @@ class TranslatorSettings(ProviderForm):
         self.heading = self.header(win, "engine", ui("接入翻译器…").removesuffix("…"))
         self.provider = Segmented(
             win,
-            custom.KINDS,
-            self.name,
-            self.choose,
+            tuple(_PROVIDER_TABS),
+            next(label for label, name in _PROVIDER_TABS.items() if name == self.name),
+            lambda label: self.choose(_PROVIDER_TABS[label]),
             t,
             width=t.size.form_width,
             height=t.size.button_height,
@@ -128,6 +133,7 @@ class TranslatorSettings(ProviderForm):
             justify="right",
         )
         self.combo.pack(side="left", fill="x", expand=True)
+        self.app_id_row = self.entry(ui("应用 ID"), self.app_id)
         self.key_row = self.entry(ui("API 密钥"), self.key, masked=True)
         self.deploy_row, area = self.row(ui("部署"))
         self.install = self.button(
@@ -152,6 +158,15 @@ class TranslatorSettings(ProviderForm):
         footer.pack(fill="x", pady=(self.px(t.space.lg), 0))
         self.test = self.button(footer, ui("试译示例"), lambda: self.start("test"), accent=True)
         self.test.pack(side="left")
+        self.preset_picker = tk.Frame(footer, bg=t.bg)
+        self.label(self.preset_picker, ui("翻译风格"), t.type.small, t.mute).pack(
+            side="left", padx=(0, self.px(t.space.xs)),
+        )
+        self.style_choice = ttk.Combobox(
+            self.preset_picker, textvariable=self.style, values=tuple(self.style_labels.values()),
+            state="readonly", font=self.text_font(t.type.small), width=10, style="Model.TCombobox",
+        )
+        self.style_choice.pack(side="left")
         self.apply = self.button(
             footer,
             ui("使用并重译") if selected else ui("使用翻译器"),
@@ -166,6 +181,7 @@ class TranslatorSettings(ProviderForm):
         self.url.trace_add("write", self.address_changed)
         self.model.trace_add("write", self.edited)
         self.key.trace_add("write", self.edited)
+        self.app_id.trace_add("write", self.edited)
         self.choose(self.name)
         win32.titlebar(win, t.dark, t.bg, transient=True)
         win.deiconify()
@@ -200,22 +216,36 @@ class TranslatorSettings(ProviderForm):
         self.name = name
         local = name == custom.OLLAMA
         existing = self.initial if self.initial and self.initial.kind == name else None
+        remembered = saved.load(name) if self.persist else None
+        if not isinstance(remembered, custom.Service) or remembered.kind != name:
+            remembered = None
+        if remembered is None and self.remembered and self.remembered.kind == name:
+            remembered = self.remembered
+        existing = existing or remembered
         self.url.set(existing.url if existing else _DEFAULT_URL[name])
         self.model.set(existing.model if existing else custom.GEMMA_MODELS[0] if local else "")
+        self.app_id.set(existing.app_id if existing else "")
         self.key.set(existing.key if existing else "")
+        self.style.set(self.style_labels.get(existing.preset if existing else "", self.style_labels["general"]))
         self.mask_key()
-        self.remember.set(bool(existing and existing == self.remembered))
+        self.remember.set(bool(existing and existing == remembered))
         self.memory_hint()
         self.refresh.pack_forget()
         self.combo.configure(values=self.options() if local else ())
         if local:
             self.refresh.pack(side="right")
             rows = [self.model_row, self.deploy_row]
+        elif name in custom.SIGNED_ENDPOINTS:
+            rows = [self.app_id_row, self.key_row]
         else:
             rows = [self.url_row]
             if name == custom.OPENAI:
                 rows.append(self.model_row)
             rows.append(self.key_row)
+        if name in custom.LLM_KINDS:
+            self.preset_picker.pack(side="left", after=self.test, padx=self.px(self.theme.space.sm))
+        else:
+            self.preset_picker.pack_forget()
         self.show_rows([*rows, self.persist_row])
         self.loading = False
         self.edited()
@@ -242,23 +272,31 @@ class TranslatorSettings(ProviderForm):
                 state="normal" if size and not present else "disabled",
             )
             self.hint.configure(
-                text=ui(
-                    "选区文字只发给本机 Ollama。\n建议从 TranslateGemma 4B 开始，下载模型需要联网。"
-                )
+                text=ui("选区文字只发给本机 Ollama。下载模型需要联网。")
+                + "\n" + ui("建议选用非思考、低延迟模型。")
+            )
+        elif self.name in custom.SIGNED_ENDPOINTS:
+            self.hint.configure(text=ui(
+                "填写服务商控制台的应用 ID 和密钥。选区文字只发往官方接口，费用以服务商为准。"
+            ))
+        elif self.name == custom.OPENAI:
+            self.hint.configure(
+                text=ui("填写模型与接口地址。密钥可选，文字只发往指定接口。")
+                + "\n" + ui("建议选用非思考、低延迟模型。")
             )
         else:
-            address = (
-                ui("填写模型名与 /v1 基地址")
-                if self.name == custom.OPENAI
-                else ui("填写 /translate 服务地址")
-            )
-            self.hint.configure(
-                text=ui("{0}，密钥可选。\n选区文字只发往指定接口，费用以服务商为准。", address)
-            )
+            self.hint.configure(text=ui(
+                "{0}，密钥可选。\n选区文字只发往指定接口，费用以服务商为准。",
+                ui("填写 /translate 服务地址"),
+            ))
         self.message.configure(text=ui("试译只发送示例英文「{0}」", SAMPLE), fg=self.theme.mute)
 
     def profile(self):
-        return custom.service(self.name, self.url.get(), self.model.get(), self.key.get())
+        selected = next((key for key, label in self.style_labels.items() if label == self.style.get()), "")
+        return custom.service(
+            self.name, self.url.get(), self.model.get(), self.key.get(), self.app_id.get(),
+            selected if self.name in custom.LLM_KINDS else "",
+        )
 
     def start(self, action):
         if self.closed or self.cancel is not None:
@@ -357,9 +395,7 @@ class TranslatorSettings(ProviderForm):
         previous = self.current_engine()
         tr.save_engine(tr.CUSTOM)
         try:
-            # Always forget when disabled. A failed load does not prove that
-            # Credential Manager has no older destination to restore next time.
-            saved.remember(profile if self.remember.get() else None)
+            saved.select(profile, self.remember.get())
         except (OSError, ValueError):
             if previous != tr.CUSTOM:
                 try:
@@ -396,6 +432,7 @@ class TranslatorSettings(ProviderForm):
         self.closed = True
         self.abort()
         self.key.set("")
+        self.app_id.set("")
         self.initial = self.remembered = None
         self.on_close()
         self.win.destroy()

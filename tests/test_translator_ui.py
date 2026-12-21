@@ -8,9 +8,11 @@ from tkinter import ttk
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from inkwing.config import language
 from inkwing.translate import custom
+from inkwing.ui.core.drawing import AA
 from inkwing.ui.dialogs import translator
-from inkwing.ui.core.theme import THEMES
+from inkwing.ui.core.theme import THEMES, font, px
 
 
 class TranslatorUITests(TestCase):
@@ -63,6 +65,41 @@ class TranslatorUITests(TestCase):
         self.closed.assert_called_once_with()
         self.vault.remember.assert_not_called()
         self.save.assert_not_called()
+
+    def test_model_field_has_a_themeable_dark_background_in_native_ttk(self):
+        style = ttk.Style(self.root)
+        if "vista" not in style.theme_names():
+            self.skipTest("Windows native ttk theme required")
+        style.theme_use("vista")
+        ui = self.dialog()
+        self.assertIn("Inkwing.Model.field", style.element_names())
+        self.assertEqual(style.lookup("Model.TCombobox", "fieldbackground"),
+                         ui.theme.paper)
+
+    def test_provider_tabs_fit_the_five_locales(self):
+        ui = self.dialog()
+        unit = ui.provider.scale * AA
+        face = font(px(10, unit), True)
+        for language_tag in language.NAMES:
+            with patch.object(language, "_current", language_tag):
+                for field, (left, _, right, _) in zip(ui.provider.values, ui.provider.boxes, strict=True):
+                    with self.subTest(locale=language_tag, provider=field):
+                        self.assertLessEqual(face.getlength(language.ui(field)), right - left - 8 * unit)
+
+    def test_official_provider_requires_only_app_id_and_secret(self):
+        ui = self.dialog()
+        for provider in (custom.BAIDU, custom.YOUDAO):
+            ui.provider._select(custom.KINDS.index(provider))
+            self.assertFalse(ui.url_row.winfo_manager())
+            self.assertFalse(ui.model_row.winfo_manager())
+            self.assertTrue(ui.app_id_row.winfo_manager())
+            ui.app_id.set("app-01")
+            ui.key.set("provider-secret")
+            self.assertEqual(ui.profile().url, custom.SIGNED_ENDPOINTS[provider])
+        ui.accept()
+        applied = self.apply.call_args.args[0]
+        self.assertEqual((applied.kind, applied.app_id), (custom.YOUDAO, "app-01"))
+        self.vault.select.assert_called_once_with(applied, False)
 
     def test_ollama_download_requires_confirmation_and_is_not_saved(self):
         ui = self.dialog()

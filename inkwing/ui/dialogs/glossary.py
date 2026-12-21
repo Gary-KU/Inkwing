@@ -347,13 +347,15 @@ class GlossaryDialog(InsetForm):
                 self.library()
 
     def import_file(self) -> None:
-        filename = filedialog.askopenfilename(parent=self.win, filetypes=[(ui("词库文件"), "*.json")])
+        filename = filedialog.askopenfilename(
+            parent=self.win, filetypes=[(ui("词库文件"), ("*.json", "*.csv", "*.tsv"))],
+        )
         if not filename:
             return
         try:
             state = glossary.import_pack(self.state, Path(filename))
         except (OSError, ValueError):
-            self._warn(ui("无法导入。请检查 JSON 格式、文件大小或重复词库。"))
+            self._warn(ui("无法导入。请检查 JSON、CSV 或 TSV 格式、文件大小和词条是否重复。"))
             return
         pack = state.packs[-1]
         if self._ask(ui("导入并启用「{0}」中的 {1} 个词条？", pack.name, len(pack.terms))):

@@ -58,8 +58,12 @@ def read_key(url: str) -> str:
     return _read(_target(url)) if url else ""
 
 
-def read_translation() -> str:
-    return _read(_TRANSLATION)
+def _translation_slot(kind: str) -> str:
+    return _TRANSLATION if not kind else _TRANSLATION + "/" + sha256(kind.encode("utf8")).hexdigest()
+
+
+def read_translation(kind: str = "") -> str:
+    return _read(_translation_slot(kind))
 
 
 def _read(target: str) -> str:
@@ -94,10 +98,10 @@ def save_key(url: str, key: str) -> None:
     _save(_target(url), key)
 
 
-def save_translation(value: str) -> None:
+def save_translation(value: str, kind: str = "") -> None:
     if not value or len(value.encode("utf-16-le")) > _MAX_BLOB:
         raise ValueError(ui("翻译配置过长，无法保存到 Windows 凭据管理器。"))
-    _save(_TRANSLATION, value)
+    _save(_translation_slot(kind), value)
 
 
 def _save(target: str, value: str) -> None:
@@ -119,8 +123,8 @@ def delete_key(url: str) -> None:
         _delete(_target(url))
 
 
-def delete_translation() -> None:
-    _delete(_TRANSLATION)
+def delete_translation(kind: str = "") -> None:
+    _delete(_translation_slot(kind))
 
 
 def _delete(target: str) -> None:

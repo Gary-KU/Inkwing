@@ -12,7 +12,7 @@ from PIL import ImageTk
 
 from inkwing.config.language import ui
 from inkwing.platform import win32
-from inkwing.translate import engine as tr
+from inkwing.translate.engine import display_name
 from inkwing.translate.session import TranslationSession
 from inkwing.translate.workers import OPTIONS
 from inkwing.ui.core.theme import ThemeTokens, dpi_scale, font, px, tk_font
@@ -187,7 +187,7 @@ class ResultCardView:
         text = body.get("sel.first", "sel.last").strip()
         if not text:
             return None
-        source = not self.session.show or not self.session.answer or self.session.engine == tr.OCR_ONLY
+        source = not self.session.show or not self.session.answer or self.session.showing_ocr
         return self.actions.term_menu(event, text, source=source)
 
     def _drag(self, event: tk.Event) -> str | None:
@@ -269,7 +269,7 @@ class ResultCardView:
 
     def set_engine(self, name: str) -> None:
         """Show the selected engine without changing the session."""
-        self._buttons[3].configure(text=ui("引擎 · ") + ui(name))
+        self._buttons[3].configure(text=ui("引擎 · ") + ui(display_name(name)))
 
     def button_anchor(self, index: int) -> tuple[int, int]:
         """Return the screen coordinate immediately below a footer menu button."""
@@ -373,7 +373,7 @@ class ResultCardView:
 
     def _source_preview(self, width: int, scale: float) -> str:
         session = self.session
-        if not session.show or not session.answer or session.engine == tr.OCR_ONLY:
+        if not session.show or not session.answer or session.showing_ocr:
             return ""
         source = "  ".join(session.original.splitlines()).strip()[:140]
         face = font(px(self._palette.type.small, scale))
@@ -389,6 +389,12 @@ class ResultCardView:
         return source[:lower].rstrip() + "…"
 
     def _layout_controls(self, scale: float) -> None:
+        original, mode, history, _ = self._buttons
+        if self.session.showing_ocr:
+            original.pack_forget()
+        elif not original.winfo_manager():
+            first = mode if mode.winfo_manager() else history
+            original.pack(side="left", before=first, padx=px(2, scale))
         if self.session.compact:
             self._buttons[1].pack_forget()
             for name in ("close", "copy"):
@@ -401,7 +407,7 @@ class ResultCardView:
     def _heading(self, heading: str) -> str:
         if heading != ui("译文"):
             return heading
-        if self.session.engine == tr.OCR_ONLY:
+        if self.session.showing_ocr:
             return ui("离线识别")
         if self.session.direction:
             return ui(OPTIONS[self.session.direction][0])

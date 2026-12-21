@@ -103,7 +103,7 @@ class LocalTranslationTests(TestCase):
             patch.object(settings, "write_flag") as write,
         ):
             toggle = next(
-                row for row in actions.menus.engine_rows() if row.get("label") == "本机优先"
+                row for row in actions.menus.automatic_rows() if row.get("label") == "本机优先"
             )
             self.assertTrue(toggle["selected"])
             toggle["command"]()

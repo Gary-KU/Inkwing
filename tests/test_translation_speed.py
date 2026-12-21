@@ -203,7 +203,7 @@ class RoutingTests(TestCase):
         )
         actions.session.engine = tr.AUTO
         check = next(
-            r for r in actions.menus.engine_rows() if r.get("label") == "慢时并行发送"
+            r for r in actions.menus.automatic_rows() if r.get("label") == "慢时并行发送"
         )
         self.assertFalse(check["selected"])
         with patch.object(settings, "write_flag") as save:

@@ -47,6 +47,15 @@ _ROUTES = {
 }
 
 
+def display_name(name: str) -> str:
+    """Keep the persisted Mozhi identifier while showing its provider name once."""
+    return "Mozhi" if name == MOZHI else name
+
+
+def target_language(text: str) -> str:
+    return "en" if len(re.findall("[一-鿿]", text)) > len(re.findall("[A-Za-z]", text)) else "zh-CN"
+
+
 def load_engine() -> str:
     choice = settings.read_choice(settings.TRANSLATION_ENGINE, (*ENGINES, "增强自动"))
     return AUTO if choice == "增强自动" else choice
@@ -283,18 +292,14 @@ class Translator:
         terms: TermIndex | None = None,
         technical: bool | None = None,
         allow_tech_online: bool = True,
+        stream: bool = False,
     ) -> tuple[str, str]:
         """Try only the selected providers, checking cancellation before each segment."""
         if engine == OCR_ONLY:
             return text, OCR_ONLY
         if engine not in ENGINES:
             raise ValueError("未知引擎")
-        if not target:
-            target = (
-                "en"
-                if len(re.findall("[一-鿿]", text)) > len(re.findall("[A-Za-z]", text))
-                else "zh-CN"
-            )
+        target = target or target_language(text)
         if not active():
             raise InterruptedError
         if engine == CUSTOM and service is None:
@@ -316,16 +321,23 @@ class Translator:
             # Even identical text must not reuse a previous endpoint's reply.
             assert service is not None
 
+            uses_prompt = service.kind in custom.LLM_KINDS
+            glossary = terms.matched_terms(text, target) if uses_prompt and terms is not None else ()
+
             def send(
                 name: str, current: Callable[[], bool], _progress: Callable[[], None]
             ) -> Reply:
-                value = custom.translate(service, query, source, target, current)
+                value = custom.translate(
+                    service, text if uses_prompt else query, source, target, current,
+                    **({"glossary": glossary} if glossary else {}),
+                    **({"stream": True} if uses_prompt and stream else {}),
+                )
                 return value, (name, service.url)
 
             value, _ = self._custom_transport.first_success(
                 (service.kind,), send, active, overlap=False, budget=65.0
             )
-            return restore(value), service.kind
+            return (value if uses_prompt else restore(value)), service.kind
         automatic = engine == AUTO
         if prepared is None and (automatic or engine == OFFLINE_PACK):
             local = translate_labels(text, source, target)

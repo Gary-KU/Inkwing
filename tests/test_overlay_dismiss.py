@@ -129,17 +129,38 @@ class DismissTests(unittest.TestCase):
         self.assertEqual(app.session.phase, "idle")
         self.assertFalse(app.session.busy)
 
+    def test_scrolling_can_keep_the_answer_and_hide_stale_inline_pixels(self):
+        app = self.app
+        app.session.result_ready = True
+        app.session.answer = "译文"
+        app.set_scroll_mode(settings.SCROLL_ALLOW)
+        owner = self.lock.selection = wheel.SelectionDismiss(BOX, 42, app.keys, dismiss_scroll=False)
+        app.keys.put(wheel.SelectionScrolled(owner))
+        with patch.object(app.panels, "dock_bar") as compact:
+            app.dispatch_keys()
+            compact.assert_called_once()
+        self.assertTrue(app.session.source_moved)
+        self.assertEqual(app.session.answer, "译文")
+        self.assertEqual(app.session.phase, "run")
+        app.card.draw_card.assert_not_called()
+
     def test_mode_change_updates_the_live_hook_without_cancelling_inline_double_clicks(self):
         app = self.app
         self.lock.watch_selection.assert_called_once_with(
-            BOX, app.keys, dismiss_scroll=True, lock_scroll=False
+            BOX, app.keys, dismiss_scroll=True, lock_scroll=False, keep_scroll=False, preserve=False
         )
+        app.set_scroll_mode(settings.SCROLL_LOCK)
+        self.assertEqual(self.lock.watch_selection.call_count, 1)
+        app.session.result_ready = True
+        app.surface.refresh_scroll()
         for mode in settings.SCROLL_MODES:
             app.set_scroll_mode(mode)
             self.lock.watch_selection.assert_called_with(
                 BOX, app.keys,
                 dismiss_scroll=mode == settings.SCROLL_DISMISS,
                 lock_scroll=mode == settings.SCROLL_LOCK,
+                keep_scroll=mode == settings.SCROLL_ALLOW,
+                preserve=False,
             )
         self.lock.watch.assert_not_called()
         self.lock.close.assert_not_called()

@@ -1,5 +1,14 @@
 # 更新日志
 
+## v1.3.13 · 科技长文先快后精
+
+[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.13) · [对比 v1.3.12](https://github.com/Gary-KU/Inkwing/compare/v1.3.12...v1.3.13)
+
+- **先快后精**　「自动切换」下可为单次科技长文开启后台精译。已安装的 OPUS-MT 离线包先给出快译，混元或选定的 Ollama / OpenAI 兼容模型在后台精译。默认关闭，实时翻译不进入这条路线。取消选区会丢弃迟到的译文，精译失败时保留快译。
+- **本机长文精译**　混元 HY-MT 是独立下载选项。按需启动已校验的 CPU 运行时，同一进程可复用，空闲三分钟后回收。内置精译和自定义 LLM 只接收当前文本匹配到的术语提示。
+- **自定义翻译器**　新增百度翻译、有道翻译和四种 LLM 翻译风格。后台精译支持 OpenAI SSE 与 Ollama NDJSON。凭据仍保存在 Windows 凭据管理器。
+- **词库与交互**　新增 UTF-8 CSV/TSV 词库导入，兼容原来的 JSON。分别设置翻译进行中和出结果后的滚动行为，设置窗口打开时收起翻译浮条与悬停提示。
+
 ## v1.3.12 · 术语扩展与技术长文翻译
 
 [下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.12) · [对比 v1.3.11](https://github.com/Gary-KU/Inkwing/compare/v1.3.11...v1.3.12)

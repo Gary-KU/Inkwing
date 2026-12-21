@@ -1,5 +1,7 @@
 """Immutable local glossaries. Packs are UTF-8 data, never code or network references."""
 
+import csv
+import io
 import json
 import os
 from dataclasses import dataclass, replace
@@ -14,9 +16,12 @@ _BUILTINS = {
     "names": "品牌与地名", "business": "商务英语", "software": "软件开发",
     "electronics": "电子工程", "embedded": "嵌入式开发", "ai": "人工智能", "research": "学术科研",
 }
-_PACK_BYTES = 1024 * 1024
-_MAX_TERMS = 1000
+_PACK_BYTES = 8 * 1024 * 1024
+_STATE_BYTES = 40 * 1024 * 1024
+_MAX_TERMS = 10_000
+_MAX_TOTAL_TERMS = 30_000
 _MAX_IMPORTED = 32
+_DELIMITERS = {".csv": ",", ".tsv": "\t"}
 _FOLD = str.maketrans(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ\u2010\u2011\u00a0",
     "abcdefghijklmnopqrstuvwxyz-- ",
@@ -94,29 +99,60 @@ def _path() -> Path:
     return base / "Inkwing" / "glossary.json"
 
 
-def _local(path: Path) -> None:
+def _local(path: Path, suffixes: tuple[str, ...] = (".json",)) -> None:
     if (
-        not isinstance(path, Path) or path.suffix.lower() != ".json"
+        not isinstance(path, Path) or path.suffix.lower() not in suffixes
         or path.drive.startswith("\\\\") or ":" in path.name or path.is_reserved()
     ):
-        raise ValueError("Expected a local JSON file")
+        raise ValueError("Expected a supported local glossary file")
 
 
-def _read(path: Path, limit: int = _PACK_BYTES) -> dict:
-    _local(path)
+def _read_utf8(path: Path, limit: int) -> str:
     if not path.is_file():
         raise OSError("Missing glossary file")
     with path.open("rb") as stream:
         data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Glossary too large")
+    return data.decode("utf-8-sig")
+
+
+def _read(path: Path, limit: int = _PACK_BYTES) -> dict:
+    _local(path)
     try:
-        obj = json.loads(data.decode("utf-8-sig"), object_pairs_hook=_unique)
+        obj = json.loads(_read_utf8(path, limit), object_pairs_hook=_unique)
     except RecursionError:
         raise ValueError("Excessive JSON nesting") from None
     if not isinstance(obj, dict) or type(obj.get("version")) is not int or obj["version"] != 1:
         raise ValueError("Unknown glossary format")
     return obj
+
+
+def _read_delimited(path: Path) -> dict:
+    """Convert UTF-8 rows to the same validated v1 payload used by JSON packs."""
+    rows = csv.reader(io.StringIO(_read_utf8(path, _PACK_BYTES), newline=""),
+                      delimiter=_DELIMITERS[path.suffix.lower()], strict=True)
+    terms = []
+    try:
+        first = next((row for row in rows if row), [])
+        names = [name.strip().casefold() for name in first]
+        if "source" in names and "target" in names:
+            if names.count("source") != 1 or names.count("target") != 1:
+                raise ValueError("Duplicate glossary columns")
+            width, source_col, target_col = len(first), names.index("source"), names.index("target")
+        else:
+            width, source_col, target_col = 2, 0, 1
+            rows = chain((first,), rows)
+        for row in rows:
+            if not row:
+                continue
+            if len(row) != width or len(terms) >= _MAX_TERMS:
+                raise ValueError("Invalid glossary rows")
+            source, target = row[source_col], row[target_col]
+            terms.append({"source": source, "target": target if target.strip(" ") else None})
+    except csv.Error as exc:
+        raise ValueError("Invalid glossary table") from exc
+    return {"version": 1, "name": path.stem[:48], "terms": terms}
 
 
 def _write(path: Path, obj: dict, limit: int) -> None:
@@ -193,14 +229,14 @@ def _check(state: State) -> State:
         for p in state.packs
     ):
         raise ValueError("Invalid terms")
-    if len(imported) > _MAX_IMPORTED or sum(len(p.terms) for p in imported) + len(state.personal) > 5000:
+    if len(imported) > _MAX_IMPORTED or sum(len(p.terms) for p in imported) + len(state.personal) > _MAX_TOTAL_TERMS:
         raise ValueError("Too many glossary entries")
     return state
 
 
 def _snapshot(path: Path, packs: tuple[Pack, ...]) -> State:
     """Parse without fallback so a failed read cannot authorize replacing a user file."""
-    obj = _read(path, 8 * _PACK_BYTES)
+    obj = _read(path, _STATE_BYTES)
     if obj.keys() != {"version", "enabled", "imported", "personal"}:
         raise ValueError("Invalid settings")
     enabled, imported = obj["enabled"], obj["imported"]
@@ -249,13 +285,14 @@ def save(state: State) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     _write(path, {
         "version": 1, "enabled": sorted(state.enabled), "imported": imported, "personal": personal
-    }, 8 * _PACK_BYTES)
+    }, _STATE_BYTES)
 
 
 def import_pack(state: State, path: Path) -> State:
     """Preview a pack with a content-derived identity. Saving requires a separate action."""
     _check(state)
-    pack = _pack(_read(path))
+    _local(path, (".json", *_DELIMITERS))
+    pack = _pack(_read(path) if path.suffix.lower() == ".json" else _read_delimited(path))
     if any(_digest(p.terms) == pack.key for p in state.packs):
         raise ValueError("Duplicate pack")
     return _check(replace(state, packs=state.packs + (pack,), enabled=state.enabled | {pack.key}))

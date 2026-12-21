@@ -21,6 +21,7 @@ TRANSLATION_ENGINE = "TranslationEngine"
 INCLUDE_CAPTURE = "IncludeTranslationInCapture"
 LOCK_SCROLL = "LockTranslationScroll"
 SCROLL_MODE = "TranslationScrollMode"
+WAIT_SCROLL_MODE = "TranslationWaitScrollMode"
 SCROLL_DISMISS = "dismiss"
 SCROLL_LOCK = "lock"
 SCROLL_ALLOW = "allow"
@@ -34,6 +35,8 @@ AVAILABLE_UPDATE = "AvailableUpdate"
 EARLY_MOZHI = "EarlyMozhi"
 OFFLINE_FIRST = "OfflineTranslationFirst"
 TECH_ONLINE = "TechnicalTextOnlineFirst"
+TECH_CUSTOM_FIRST = "TechCustomFirst"
+AUTO_REFINE = "AutoLocalLongRefinement"
 CODE_PROFILE = "CodeProfile"
 INLINE_CAPTURE = "InlineCapture"
 REASONING_PREFIX = "Reasoning."
@@ -63,7 +66,7 @@ def read_flag(name: str) -> bool:
         return item is None or item[1] != winreg.REG_DWORD or item[0] != 0
     if name == INCLUDE_CAPTURE:
         return item is not None and item[0] == 1
-    if name in (CODE_HOTKEY, READY_SOUND, EARLY_MOZHI, OFFLINE_FIRST, TECH_ONLINE):
+    if name in (CODE_HOTKEY, READY_SOUND, EARLY_MOZHI, OFFLINE_FIRST, TECH_ONLINE, TECH_CUSTOM_FIRST, AUTO_REFINE):
         return item is not None and item[1] == winreg.REG_DWORD and item[0] == 1
     raise ValueError(name)
 
@@ -79,6 +82,8 @@ def write_flag(name: str, enabled: bool) -> None:
         EARLY_MOZHI,
         OFFLINE_FIRST,
         TECH_ONLINE,
+        TECH_CUSTOM_FIRST,
+        AUTO_REFINE,
     ):
         raise ValueError(name)
     _write(name, winreg.REG_DWORD, int(bool(enabled)))
@@ -105,8 +110,10 @@ def write_choice(name: str, value: str, choices: tuple[str, ...]) -> None:
     write_text(name, value)
 
 
-def scroll_mode() -> str:
-    """Honor explicit legacy choices without migrating keys or inheriting the old default."""
+def scroll_mode(*, waiting: bool = False) -> str:
+    """Read the waiting rule separately and keep existing choices for visible results."""
+    if waiting:
+        return read_choice(WAIT_SCROLL_MODE, SCROLL_MODES)
     current = _read(SCROLL_MODE)
     if current and current[1] == winreg.REG_SZ:
         mode = current[0]

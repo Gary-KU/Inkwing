@@ -108,6 +108,16 @@ class SavedTranslationTests(TestCase):
         self.api.CredWriteW.assert_called_once()
         self.api.CredDeleteW.assert_not_called()
 
+    def test_llm_presets_use_the_same_credential_slot_and_legacy_records_still_load(self):
+        configured = custom.service(custom.OPENAI, "https://example.test", "模型", "SECRET", preset="software")
+        saved.remember(self.first)
+        previous = self.records[_TARGET]
+        saved.remember(configured)
+        self.assertEqual(saved.load(), configured)
+        self.assertEqual(list(self.records), [_TARGET])
+        self.records[_TARGET] = previous
+        self.assertEqual(saved.load(), self.first)
+
     def test_read_failures_are_silent_and_storage_errors_never_echo_credentials(self):
         self.api.CredReadW.side_effect = OSError("SECRET")
         self.assertIsNone(saved.load())
@@ -118,6 +128,19 @@ class SavedTranslationTests(TestCase):
                 saved.remember(profile)
             self.assertNotIn("SECRET", str(error.exception))
             self.assertNotIn("example.test", str(error.exception))
+
+    def test_signed_profiles_are_remembered_separately_from_active_selection(self):
+        baidu = custom.service(custom.BAIDU, "", "", "baidu-secret", "1234")
+        youdao = custom.service(custom.YOUDAO, "", "", "youdao-secret", "a-profile")
+        saved.select(baidu, keep=True)
+        saved.select(youdao, keep=True)
+        self.assertEqual(saved.load(), youdao)
+        self.assertEqual(saved.load(custom.BAIDU), baidu)
+        self.assertEqual(saved.load(custom.YOUDAO), youdao)
+        saved.select(baidu, keep=False)
+        self.assertIsNone(saved.load())
+        self.assertIsNone(saved.load(custom.BAIDU))
+        self.assertEqual(saved.load(custom.YOUDAO), youdao)
 
     def test_failed_replacement_keeps_prior_record(self):
         saved.remember(self.second)

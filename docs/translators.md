@@ -1,6 +1,6 @@
 # 选一个适合你的翻译器
 
-[中文使用说明](../README.zh-CN.md) · [English](../README.md) · [下载 v1.3.0](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.0) · [软件架构与实测](architecture.md)
+[中文使用说明](../README.zh-CN.md) · [English](../README.md) · [下载 v1.3.13](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.13) · [软件架构与实测](architecture.md)
 
 想用英文界面时，到浮条「···」→「Language / 界面语言」选 English，退出翻译并重新启动。此设置不会改变翻译方向。
 
@@ -24,7 +24,7 @@
 3. 「慢时并行发送」默认关闭。打开后，如果首选服务约 550 毫秒仍无结果，另一家也可能收到同一段文字。采用先返回的有效译文。
 4. 只有两条主线路均失败或处于冷却期，且本批仍有时间时才试 MyMemory。**不会一开始就把同一段文字发给三家。** 限流、额度用尽或无响应都可能使本次请求在尝试所有服务前结束。
 
-## 两种本地部署方式
+## 本地部署方式
 
 ### A · 安装轻量中英包
 
@@ -51,17 +51,35 @@
 
 墨翎通过 `127.0.0.1:11434` [读取模型列表](https://docs.ollama.com/api/tags)，再向 [聊天接口](https://docs.ollama.com/api/chat)提交文字。会过滤带云端标记和远端元数据的模型。自建别名、代理或模型服务仍需由部署者确认，回环地址本身无法保证服务不会转发。需要明确阻止联网回退时可用上面的 A 方案。
 
+### C · 可选本机长文精译
+
+框选后点击小浮条上的 **✦**。阅读 [HY-MT 1.5 许可](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/265b2e615a7dc9b06c435dc878829ad99a512ba2/License.txt) 并同意后，墨翎从发布方下载 1.8B 模型和运行环境，合计约 1.15 GB。模型许可排除欧盟、英国和韩国。精译进程按需启动，只监听随机的本机回环端口，每次启动生成独立凭据。成功请求后可复用进程，空闲 180 秒、主动取消正在运行的精译或退出程序时回收。模型收到当前文本命中的术语提示，数字校验通过后才可替换译文。该校验核对数值，轮次、对象和数值的对应关系仍需对照原文。
+
+如果希望初次框选也在本机处理，请先选「仅本机翻译」或「仅识别文字」。每次点 **✦** 只精译当前选区。
+
+内置校验包是 CPU 版，固定使用 `-ngl 0`。需要 GPU 时，可在 Ollama 中部署模型，或自行启动支持 CUDA 或 Vulkan 的 llama.cpp 服务并绑定回环地址，在「接入翻译器」选择 OpenAI 兼容。独立运行时通过自己的部署更新，墨翎仍使用校验过的内置包运行本机混元。
+
+## 科技长文先快后精
+
+接入 Ollama 或 OpenAI 兼容服务后，切回「自动切换」，在「自动切换选项」打开「科技长文先快后精」。这个开关默认关闭。命中的单次科技选区由本机 OPUS-MT 尽快出结果，同时把原文和命中的术语发给配置的模型。精译失败保留快译。没有离线包时只能先显示识别文字。实时翻译不会自动触发此流程。
+
+本机混元和自定义精译同时开启时，符合条件的长文先用混元。两个精译路线都不会把选区转发给 Google、Mozhi 或 MyMemory。取消选区会停止等待并丢弃迟到的响应。远端服务器可能已收到请求并开始处理。
+
+「翻译风格」提供通用、科研、软件文档、芯片嵌入式四项。选择风格只会改变提示语，词库仍由你在「术语扩展」选用。建议选用非思考、低延迟模型。
+
 ## 接入已有服务
 
 | 类型 | 界面怎么填 | 接口约定 |
 | --- | --- | --- |
-| OpenAI 兼容 | 地址例如 `http://127.0.0.1:8080/v1`，也能填完整的 `/chat/completions` 路径。模型填服务器实际提供的 ID | 使用 [Chat Completions](https://platform.openai.com/docs/api-reference/chat/create)，非流式，读取 `choices[0].message.content`。可选密钥通过 Bearer 请求头发送 |
+| OpenAI 兼容 | 地址例如 `http://127.0.0.1:8080/v1`，也能填完整的 `/chat/completions` 路径。模型填服务器实际提供的 ID | 使用 [Chat Completions](https://platform.openai.com/docs/api-reference/chat/create)，常规调用读取 `choices[0].message.content`，后台精译支持 SSE，Ollama 支持 NDJSON。可选密钥通过 Bearer 请求头发送 |
 | LibreTranslate | 地址例如 `http://127.0.0.1:5000/translate`，无需模型名 | 按 [LibreTranslate 协议](https://docs.libretranslate.com/api/operations/translate/)发送 JSON，读取 `translatedText`。可选密钥放在请求体的 `api_key` 字段 |
+
+百度翻译和有道翻译的预设使用应用 ID 和密钥，分别连接[百度通用文本翻译](https://api.fanyi.baidu.com/product/11)和[有道智云文本翻译](https://ai.youdao.com/DOCSIRMA/html/trans/api/wbfy/index.html)的官方 HTTPS 接口。
 
 本机示例端口只是占位地址，需要先启动相应服务。已有 [腾讯 Hy-MT2-7B GGUF](https://huggingface.co/tencent/Hy-MT2-7B-GGUF) 等权重的用户，可用自己部署的 Chat Completions 兼容服务器接入。应用识别名称中的 Hy-MT 和 TranslateGemma，使用对应的翻译提示。应用目前主要面向中文和英文，专用模型遇到自动方向时会根据目标语言推断另一种源语言。
 
 - 远端地址必须使用 HTTPS，明文 HTTP 仅接受 `127.0.0.1`、`localhost`、`[::1]`。请填写最终地址，不带用户名、密码、查询参数或片段。请求不跟随重定向，不读取环境代理和 `.netrc`。
-- 「记住配置」默认关闭。开启并应用后，只保存一套翻译配置到当前用户的 Windows 凭据管理器，和代码解读密钥分开。修改接口地址会清空输入框内的密钥。关闭开关并应用会清除已记住的翻译配置。若下次启动仍选中自定义模式，请重新配置或手动改选其他引擎。
+- 「记住配置」默认关闭。开启并应用后，按服务商保存翻译配置到当前用户的 Windows 凭据管理器，和代码解读密钥分开。修改接口地址会清空输入框内的密钥。关闭开关并应用会清除当前服务商的保存配置。若下次启动仍选中自定义模式，请重新配置或手动改选其他引擎。
 - 自定义服务未配置、超时或报错时会显示提示，**不会把文字转交给内置在线引擎**。已发送的请求无法撤回，服务可能继续处理或计费。实时翻译会随画面变化再次请求，长文也可能分段提交。
 
 ## 怎样比较哪个模型适合你

@@ -57,18 +57,21 @@ class GlossaryEntryTests(TestCase):
     def test_tech_online_changes_only_future_automatic_requests(self):
         app = self.app
         app.policy = controller.OverlayPolicy(persist=True)
-        row = self.preferences()["技术长文优先在线"]
-        self.assertEqual(row["detail"], "仅自动切换")
+        def choices():
+            return {row["label"]: row for row in app.menus.automatic_rows()}
+
+        row = choices()["技术长文优先在线"]
+        self.assertEqual(row["detail"], "失败转本机")
         self.assertFalse(row["selected"])
         with patch.object(settings, "write_flag") as write:
             row["command"]()
             write.assert_called_once_with(settings.TECH_ONLINE, True)
         self.assertFalse(app.workers.method_calls)
         self.available.return_value = False
-        self.assertNotIn("技术长文优先在线", self.preferences())
+        self.assertNotIn("技术长文优先在线", choices())
         self.available.return_value = True
         for app.session.engine in (tr.OFFLINE_PACK, tr.OCR_ONLY, tr.GOOGLE, tr.CUSTOM):
-            self.assertNotIn("技术长文优先在线", self.preferences())
+            self.assertNotIn("技术长文优先在线", choices())
 
     def test_shift_drag_resets_the_selection_without_moving_the_card(self):
         event = self.event

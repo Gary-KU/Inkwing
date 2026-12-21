@@ -40,17 +40,17 @@ class SelectionTests(unittest.TestCase):
         changed = Image.new("L", (80, 16), 255)
         app.surface.grab_source = Mock(return_value=changed)
         app.flow.scan(0)
-        app.workers.submit.assert_called_once_with(0, changed, None, 0, tr.OCR_ONLY)
+        app.workers.submit.assert_called_once_with(0, changed, None, 0, tr.OCR_ONLY, live=True)
         app.flow.activate_engine(tr.CUSTOM)
         app.workers.cancel.assert_called_once()
-        app.workers.submit.assert_called_with(1, changed, None, 0, tr.CUSTOM)
+        app.workers.submit.assert_called_with(1, changed, None, 0, tr.CUSTOM, live=True)
         self.assertFalse(app.session.original)
         self.assertIsNone(app.session.cached)
 
     def test_switch_reuses_valid_cache_but_never_a_superseded_ticket(self):
         app = self.app
         app.flow.activate_engine(tr.CUSTOM)
-        app.workers.submit.assert_called_once_with(1, *app.session.cached, 0, tr.CUSTOM)
+        app.workers.submit.assert_called_once_with(1, *app.session.cached, 0, tr.CUSTOM, live=True)
         app.captures.current.return_value = 13
         app.stop = Mock()
         app.flow.activate_engine(tr.GOOGLE)
@@ -81,7 +81,7 @@ class SelectionTests(unittest.TestCase):
 class SettingsTests(unittest.TestCase):
     def setUp(self):
         self.write = self.enterContext(patch.object(tr, "save_engine"))
-        self.remember = self.enterContext(patch.object(saved, "remember"))
+        self.remember = self.enterContext(patch.object(saved, "select"))
         dialog = self.dialog = TranslatorSettings.__new__(TranslatorSettings)
         dialog.persist = True
         dialog.current_engine = Mock(return_value=tr.OFFLINE_PACK)
@@ -117,7 +117,7 @@ class SettingsTests(unittest.TestCase):
     def test_temporary_profile_always_forgets_former_credential(self):
         self.dialog.remember.get.return_value = False
         self.dialog.accept()
-        self.remember.assert_called_once_with(None)
+        self.remember.assert_called_once_with(PROFILE, False)
         self.dialog.on_apply.assert_called_once_with(PROFILE)
 
     def test_nonpersistent_ui_writes_neither_engine_nor_credentials(self):

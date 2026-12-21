@@ -6,11 +6,11 @@ VSVersionInfo(
         StringFileInfo([StringTable('040904B0', [
             StringStruct('CompanyName', 'Gary-KU'),
             StringStruct('FileDescription', 'Inkwing · 墨翎'),
-            StringStruct('FileVersion', '1.3.12.0'),
+            StringStruct('FileVersion', '1.3.13.0'),
             StringStruct('InternalName', 'CrowOverlay'),
             StringStruct('OriginalFilename', 'CrowOverlay.exe'),
             StringStruct('ProductName', 'Inkwing'),
-            StringStruct('ProductVersion', '1.3.12')
+            StringStruct('ProductVersion', '1.3.13')
         ])]),
         VarFileInfo([VarStruct('Translation', [1033, 1200])])
     ]

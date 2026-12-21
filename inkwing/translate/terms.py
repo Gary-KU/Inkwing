@@ -132,8 +132,20 @@ class TermIndex:
             else:
                 pos += 1
 
-    def prepare(self, text: str, target: str) -> Plan | None:
-        if not self._lookup or target not in ("zh-CN", "en") or _TAG.search(text):
+    def matched_terms(self, text: str, target: str) -> tuple[tuple[str, str], ...]:
+        """Return only literal mappings matched in this request, in source order."""
+        if target not in ("zh-CN", "en") or not self._lookup:
+            return ()
+        return tuple(dict.fromkeys(
+            (line[start:end], value)
+            for line in text.split("\n")
+            for start, end, value in self._find(line, target == "zh-CN")
+        ))
+
+    def prepare(
+        self, text: str, target: str, *, literals: re.Pattern[str] | None = None
+    ) -> Plan | None:
+        if (not self._lookup and literals is None) or target not in ("zh-CN", "en") or _TAG.search(text):
             return None
         chinese = target == "zh-CN"
         values: list[str] = []
@@ -141,15 +153,25 @@ class TermIndex:
         rows = []
         for line in text.split("\n"):
             matches = list(self._find(line, chinese))
+            # A matched venue and its calendar metadata can stay entirely on this PC.
+            parts = schedule_parts(line) if chinese and matches else None
+            if parts and len(matches) == 1 and matches[0][:2] == (len(line) - len(parts[1]), len(line)):
+                matches = [(0, len(line), parts[0] + matches[0][2])]
+            elif literals is not None:
+                numbers = []
+                i = 0
+                for hit in literals.finditer(line):
+                    start, end = hit.span()
+                    while i < len(matches) and matches[i][1] <= start:
+                        i += 1
+                    if i == len(matches) or matches[i][0] >= end:
+                        numbers.append((start, end, hit[0]))
+                matches = sorted((*matches, *numbers))
             if not matches:
                 rows.append(line)
                 if any(c.isalpha() for c in line):
                     complete = False
                 continue
-            # A matched venue and its calendar metadata can stay entirely on this PC.
-            parts = schedule_parts(line) if chinese else None
-            if parts and len(matches) == 1 and matches[0][:2] == (len(line) - len(parts[1]), len(line)):
-                matches = [(0, len(line), parts[0] + matches[0][2])]
             chunks = []
             cursor = 0
             for start, end, value in matches:
