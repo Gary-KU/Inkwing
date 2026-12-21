@@ -1,5 +1,12 @@
 # 更新日志
 
+## v1.4.0 · 科技长文翻译正式版
+
+[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.4.0) · [对比 v1.3.13](https://github.com/Gary-KU/Inkwing/compare/v1.3.13...v1.4.0)
+
+- 将先快后精、混元本机精译、自定义翻译器与 CSV/TSV 词库导入统一列入 1.4 正式版。
+- Windows 安装包、应用版本和 GitHub 更新清单统一为 v1.4.0，可按原安装目录升级。
+
 ## v1.3.13 · 科技长文先快后精
 
 [下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.13) · [对比 v1.3.12](https://github.com/Gary-KU/Inkwing/compare/v1.3.12...v1.3.13)

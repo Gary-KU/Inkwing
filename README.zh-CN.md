@@ -10,7 +10,7 @@
 
 Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
-[**下载 v1.3.13**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.13/Inkwing-Setup-1.3.13-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.13/SHA256SUMS.txt)　·　[发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.3.13)
+[**下载 v1.4.0**](https://github.com/Gary-KU/Inkwing/releases/download/v1.4.0/Inkwing-Setup-1.4.0-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.4.0/SHA256SUMS.txt)　·　[发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.4.0)
 
 [**48 秒中英双语版**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4)　·　[25 秒纯英文版](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4)
 

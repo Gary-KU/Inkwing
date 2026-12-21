@@ -1,6 +1,6 @@
 ; Compile offline.iss /DRelocatePack first, then pass /DRestoreExe=... (docs/build.md).
 #define AppTitle "Inkwing · 墨翎"
-#define AppVersion "1.3.13"
+#define AppVersion "1.4.0"
 #define AppExe "CrowOverlay.exe"
 
 #ifdef ChineseFile
