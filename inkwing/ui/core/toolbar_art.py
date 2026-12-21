@@ -189,6 +189,7 @@ class _Painter:
         frame: int | None,
         status: str,
         refining: bool,
+        source: str,
     ) -> None:
         palette = self.theme
         if self.row.page_count > 1:
@@ -204,6 +205,12 @@ class _Painter:
             )
             selected = views.index(mode) if mode in views else -1
             segments = draw_segmented(self.draw, well, len(views), selected, palette, scale=self.scale)
+            if source:
+                _text(
+                    self.draw, ((first.left + last.right) / 2, (last.bottom + self.image.height) / 2),
+                    source, self.px(palette.type.caption - 2), palette.mute,
+                    limit=last.right - first.left - self.px(12),
+                )
         else:
             right = self.rects["retry"].left
             _text(
@@ -402,13 +409,14 @@ def render(
     copied: bool = False,
     frame: int | None = None,
     refining: bool = False,
+    source: str = "",
 ) -> Image.Image:
     """Paint a toolbar using just the rectangles from its current layout."""
     if row.compact and focus_dark is not None:
         theme = THEMES[int(focus_dark)]
     painter = _Painter(row, tokens(theme), hover)
     if row.compact:
-        painter.compact(mode, live, paused, waiting, capture, copied, frame, status, refining)
+        painter.compact(mode, live, paused, waiting, capture, copied, frame, status, refining, source)
     else:
         painter.full(expanded, lang, live, paused, locked, status, available)
     return _finish(painter.image, row.size)

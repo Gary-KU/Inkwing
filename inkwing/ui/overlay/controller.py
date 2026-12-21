@@ -357,6 +357,7 @@ class OverlayController:
         self.session.busy = False
         self.session.phase = "idle"
         self.session.answer = ""
+        self.session.providers = ()
         self.card.hide()
         self.surface.hide_layer()
         self.toolbar.window.withdraw()

@@ -146,7 +146,9 @@ class ToolbarView:
         """Read the same DPI scale used for the window and its contents."""
         return dpi_scale(self.root)
 
-    def tool_layout(self, *, compact: bool | None = None, message: bool = False) -> ToolbarLayout:
+    def tool_layout(
+        self, *, compact: bool | None = None, message: bool = False, source_line: bool = False,
+    ) -> ToolbarLayout:
         """Return geometry for the toolbar, including any active page controls."""
         pages = self.page_controls()
         return layout(
@@ -157,6 +159,7 @@ class ToolbarView:
             page_count=pages.count if pages else 1,
             ocr=self.session.showing_ocr,
             message=message,
+            source_line=source_line,
         )
 
     def page_controls(self) -> pr.InlinePages | None:
@@ -261,7 +264,14 @@ class ToolbarView:
             )
         )
         message = bool(not self.session.answer and not waiting and state.hint)
-        row = self.tool_layout(message=message)
+        source = ""
+        sources = self.session.automatic_sources
+        if sources and self.session.compact and not self.card_window.winfo_ismapped():
+            name = ui(sources[0])
+            if len(sources) > 1:
+                name += f" +{len(sources) - 1}"
+            source = ui("来源 {0}", name)
+        row = self.tool_layout(message=message, source_line=bool(source))
         mode = self.session.view_mode
         if self.session.showing_ocr:
             mode = view_modes.CARD if self.session.ocr_card else view_modes.REPLACE
@@ -291,6 +301,7 @@ class ToolbarView:
             copied=state.notice == ui("已复制 ✓"),
             frame=self.canvas.frame,
             refining=self.session.refining,
+            source=source,
         )
         self.canvas.toolbar = ImageTk.PhotoImage(image)
         self.canvas.create_image(0, 0, image=self.canvas.toolbar, anchor="nw")

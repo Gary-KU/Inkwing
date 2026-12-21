@@ -124,6 +124,19 @@ class MenuDensityTests(TestCase):
             self.assertEqual(offline_row["detail"], "未安装")
             self.assertTrue(offline_row["disabled"])
 
+    def test_engine_menu_names_the_sources_of_the_current_automatic_result(self):
+        app = self.app
+        app.session.engine = actions.tr.AUTO
+        app.session.providers = (actions.tr.MOZHI, actions.tr.MEMORY)
+        entry_point = entry(app.menus.menu_rows(), "翻译引擎")
+        self.assertEqual(entry_point["detail"], "Mozhi +1")
+        automatic = entry(entry_point["children"](), "自动切换")
+        self.assertTrue(automatic["selected"])
+        self.assertEqual(automatic["detail"], "Mozhi · MyMemory")
+        app.stop()
+        self.assertEqual(app.session.providers, ())
+        self.assertEqual(entry(app.menus.menu_rows(), "翻译引擎")["detail"], "自动切换")
+
     def test_automatic_refinement_entry_requires_a_configured_llm(self):
         app = self.app
         app.session.engine = actions.tr.AUTO

@@ -1,6 +1,6 @@
 # 选一个适合你的翻译器
 
-[中文使用说明](../README.zh-CN.md) · [English](../README.md) · [下载 v1.4.0](https://github.com/Gary-KU/Inkwing/releases/tag/v1.4.0) · [软件架构与实测](architecture.md)
+[中文使用说明](../README.zh-CN.md) · [English](../README.md) · [下载 v1.4.1](https://github.com/Gary-KU/Inkwing/releases/tag/v1.4.1) · [软件架构与实测](architecture.md)
 
 想用英文界面时，到浮条「···」→「Language / 界面语言」选 English，退出翻译并重新启动。此设置不会改变翻译方向。
 

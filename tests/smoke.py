@@ -99,6 +99,9 @@ class SmokeOverlay:
         assert win32.window_rect(card)[1] == win32.window_rect(bar)[3] + app.card_gap
         app.switch_view(REPLACE)
         assert session.compact and surface.visible() and not app.card.visible()
+        if session.engine == tr.AUTO and "--offline" in sys.argv:
+            assert session.automatic_sources == (tr.GOOGLE,)
+            assert app.toolbar.tool_at(30, app.toolbar.tool_layout().height * 4 // 5) == ""
         app.peek(True)
         assert session.peeking and surface.opacity == 0
         app.peek(False)

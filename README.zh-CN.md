@@ -10,7 +10,7 @@
 
 Windows 11 x64　·　五种界面语言　·　可选本机翻译
 
-[**下载 v1.4.0**](https://github.com/Gary-KU/Inkwing/releases/download/v1.4.0/Inkwing-Setup-1.4.0-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.4.0/SHA256SUMS.txt)　·　[发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.4.0)
+[**下载 v1.4.1**](https://github.com/Gary-KU/Inkwing/releases/download/v1.4.1/Inkwing-Setup-1.4.1-x64.exe)　·　[中英离线包](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Offline-1.3.0-x64.exe)　·　[校验值](https://github.com/Gary-KU/Inkwing/releases/download/v1.4.1/SHA256SUMS.txt)　·　[发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.4.1)
 
 [**48 秒中英双语版**](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-1.3.0-48s.mp4)　·　[25 秒纯英文版](https://github.com/Gary-KU/Inkwing/releases/download/v1.3.0/Inkwing-Kinetic-25s.mp4)
 
@@ -146,6 +146,8 @@ Windows 11 x64　·　五种界面语言　·　可选本机翻译
 - **本机优先**　安装离线包后可开启。优先在本机处理中英文，失败时仍可能联网。
 - **技术长文优先在线**　默认关闭。选择「自动切换」并安装离线包后，可在「自动切换选项」开启。英译中时，识别为技术长文的内容会优先交给在线服务，即使开启了「本机优先」。在线翻译失败时再尝试已安装的离线包。短文本和固定引擎的处理方式不变。准确度与耗时因文本和服务而异。
 - **慢时并行发送**　默认关闭。开启后，第一条主线路约 550 毫秒没有结果时，Google 与 Mozhi 可能同时收到相同文字，采用先返回的有效译文。MyMemory 仍排在最后。
+
+自动切换出译文后，小浮条或卡片底部会显示实际来源。长文分段用了多个引擎时，打开「··· → 翻译引擎」可看完整来源。
 
 ### 本机长文精译
 

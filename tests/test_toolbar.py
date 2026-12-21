@@ -115,6 +115,27 @@ class ToolbarTests(unittest.TestCase):
             x, y = row.tip_position("copy", tip.size, bar, (0, 0, bar[2], bar[3] + 2))
             self.assertLessEqual(y + tip.height, bar[1])
 
+    def test_source_caption_preserves_the_small_toolbar_and_excludes_caption_from_hit_map(self):
+        for scale in (1, 1.25, 1.5, 2):
+            for page_count in (1, 2):
+                plain = layout("run", compact=True, scale=scale, page_count=page_count)
+                row = layout("run", compact=True, scale=scale, page_count=page_count, source_line=True)
+                self.assertEqual(row.size, plain.size)
+                self.assertEqual(row.rect("menu"), plain.rect("menu"))
+                first = row.rect(REPLACE)
+                self.assertEqual(row.hit(first.left + 10, first.bottom - 1), REPLACE)
+                self.assertEqual(row.hit(first.left + 10, first.bottom), "")
+                for theme in THEMES:
+                    google = render(row, theme, mode=REPLACE, source="Via Google")
+                    fallback = render(row, theme, mode=REPLACE, source="Via MyMemory +1")
+                    diff = ImageChops.difference(google, fallback).convert("L").point(
+                        lambda value: 255 if value >= 8 else 0
+                    ).getbbox()
+                    self.assertIsNotNone(diff)
+                    self.assertGreaterEqual(diff[0], first.left)
+                    self.assertGreaterEqual(diff[1], first.bottom)
+                    self.assertLessEqual(diff[2], row.rect(MODES[-1]).right)
+
     def test_hover_and_mode_artwork(self):
         row = layout("run", compact=True)
         for theme in THEMES:

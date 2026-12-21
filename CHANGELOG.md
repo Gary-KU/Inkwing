@@ -1,5 +1,12 @@
 # 更新日志
 
+## v1.4.1 · 右键调框与翻译来源
+
+[下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.4.1) · [对比 v1.4.0](https://github.com/Gary-KU/Inkwing/compare/v1.4.0...v1.4.1)
+
+- **右键调框**　右键点翻译选区、译文或浮条，拖边框移动，拖控制点缩放，松手按新范围重译。按 Esc 结束翻译，双击原位译文也可收起。
+- **翻译来源**　使用自动切换时，译文浮条或卡片底部显示实际提供当前译文的引擎。多个引擎参与时，可在「翻译引擎」菜单看完整名单。来源使用现有浮条空间。
+
 ## v1.4.0 · 科技长文翻译正式版
 
 [下载与发布说明](https://github.com/Gary-KU/Inkwing/releases/tag/v1.4.0) · [对比 v1.3.13](https://github.com/Gary-KU/Inkwing/compare/v1.3.13...v1.4.0)

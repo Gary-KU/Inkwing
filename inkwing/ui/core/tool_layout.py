@@ -1,6 +1,6 @@
 """Immutable toolbar declarations, shared by rendering, hit testing and tips."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import isfinite
 from typing import NamedTuple
@@ -187,6 +187,7 @@ def layout(
     page_count: int = 1,
     ocr: bool = False,
     message: bool = False,
+    source_line: bool = False,
 ) -> ToolbarLayout:
     """Lay out a logical row, rounding cumulative edges only once at fractional DPI."""
     if not isfinite(scale) or scale <= 0:
@@ -207,7 +208,7 @@ def layout(
     else:
         tools = {"idle": _HOME, "pick": _PICK, "waiting": _PICK, "run": _RUN}[phase]
     height = px(40 if compact else 62, scale)
-    return arrange(
+    row = arrange(
         tools,
         height=height,
         scale=scale,
@@ -216,6 +217,15 @@ def layout(
         page_index=page_index,
         page_count=page_count,
     )
+    if compact and source_line and not ocr and not message:
+        # Captions do not intercept clicks intended for the display toggles.
+        view_bottom = px(27, scale)
+        row = replace(row, tools=tuple(
+            replace(tool, rect=tool.rect._replace(bottom=view_bottom))
+            if tool.name in (REPLACE, DUAL, CARD) else tool
+            for tool in row.tools
+        ))
+    return row
 
 
 def arrange(

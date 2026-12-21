@@ -653,4 +653,5 @@ MESSAGES = {
     '科研': 'Research',
     '软件文档': 'Software',
     '芯片嵌入式': 'Embedded',
+    '来源 {0}': 'Via {0}',
 }

@@ -108,6 +108,7 @@ class OverlayMenus:
     def engine_rows(self) -> list[dict]:
         available = offline.installed()
         profile = self.workers.service
+        sources = self.session.automatic_sources
         labels = {
             tr.CUSTOM: profile.kind if profile else tr.CUSTOM,
             tr.OFFLINE_PACK: "仅本机翻译（中英）",
@@ -118,10 +119,12 @@ class OverlayMenus:
                 kind="radio",
                 label=labels.get(n, tr.display_name(n)),
                 detail=(
-                    "自备密钥" if n == tr.CUSTOM and profile and profile.kind in custom.SIGNED_ENDPOINTS
+                    " · ".join(map(ui, sources)) if n == tr.AUTO and sources
+                    else "自备密钥" if n == tr.CUSTOM and profile and profile.kind in custom.SIGNED_ENDPOINTS
                     else "未安装" if n == tr.OFFLINE_PACK and not available
                     else _ENGINE_CAPABILITIES[n]
                 ),
+                detail_literal=n == tr.AUTO and bool(sources),
                 disabled=n == tr.OFFLINE_PACK and not available,
                 selected=n == self.session.engine,
                 command=lambda n=n: self.actions.change_engine(n),
@@ -343,7 +346,11 @@ class OverlayMenus:
         profile = self.workers.service
         if self.session.engine == tr.CUSTOM and profile:
             return profile.kind
-        return tr.display_name(self.session.engine)
+        sources = self.session.automatic_sources
+        if not sources:
+            return tr.display_name(self.session.engine)
+        name = ui(sources[0])
+        return f"{name} +{len(sources) - 1}" if len(sources) > 1 else name
 
     def menu_rows(self) -> list[dict]:
         """Prioritize launching a capture when idle and acting on the result when active."""
@@ -361,7 +368,8 @@ class OverlayMenus:
             dict(label="最近翻译", icon="history", command=self.card.recent),
             dict(kind="separator"),
             dict(label="翻译引擎", icon="engine", kind="cascade",
-                 detail=self.engine_summary(), children=self.engine_rows),
+                 detail=self.engine_summary(), detail_literal=bool(self.session.automatic_sources),
+                 children=self.engine_rows),
             dict(label="翻译方向", icon="swap", kind="cascade",
                  detail=OPTIONS[self.session.direction][0], children=self.language_rows),
             dict(label="显示与交互", icon="display", kind="cascade",

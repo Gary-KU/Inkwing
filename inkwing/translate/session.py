@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from PIL import Image
 
-from inkwing.translate.engine import OCR_ONLY
+from inkwing.translate.engine import AUTO, OCR_ONLY, display_name
 
 Rect = tuple[int, int, int, int]
 
@@ -43,10 +43,18 @@ class TranslationSession:
     elapsed: float = 0
     history: list[tuple[str, str]] = field(default_factory=list)
     hint: str = ""
+    providers: tuple[str, ...] = ()
 
     @property
     def showing_ocr(self) -> bool:
         return self.engine == OCR_ONLY and not self.refined
+
+    @property
+    def automatic_sources(self) -> tuple[str, ...]:
+        """Identify the current automatic result, independently of the configured engine."""
+        if self.phase != "run" or self.engine != AUTO or not self.answer:
+            return ()
+        return tuple(display_name(provider) for provider in self.providers)
 
     def remember(self) -> None:
         if not self.answer:

@@ -135,6 +135,23 @@ class LiveStatusTests(unittest.TestCase):
         self.actions.on_result.assert_called_with("阅读", "")
         flow.toolbar.bird.assert_called_once_with(True)
 
+    def test_automatic_source_follows_the_result_and_keeps_quick_source_after_failed_refinement(self):
+        flow = self.flow
+        self.assertEqual(flow.session.automatic_sources, ())
+        self.poll(WorkerResult(0, (1, 2, 3), "阅读", "", providers=(tr.MOZHI, tr.MEMORY)))
+        self.assertEqual(flow.session.automatic_sources, ("Mozhi", "MyMemory"))
+        flow.card.set_engine.assert_called_once_with(tr.MOZHI, tr.MEMORY)
+        flow.card.set_engine.reset_mock()
+        self.poll(self.preview)
+        self.assertEqual(flow.session.automatic_sources, ("Mozhi", "MyMemory"))
+        flow.card.set_engine.assert_not_called()
+        self.poll(WorkerResult(0, None, "", "numeric validation", refined=True))
+        self.assertEqual(flow.session.automatic_sources, ("Mozhi", "MyMemory"))
+        self.poll(WorkerResult(0, (1, 2, 3), "本机译文", "", providers=("本机翻译",)))
+        self.assertEqual(flow.session.automatic_sources, ("本机翻译",))
+        self.poll(WorkerResult.service_error(0, "连接超时"))
+        self.assertEqual(flow.session.automatic_sources, ())
+
     def test_view_change_during_retry_cannot_leave_spinner_active(self):
         flow = self.flow
         failure = WorkerResult.service_error(0, "连接超时")

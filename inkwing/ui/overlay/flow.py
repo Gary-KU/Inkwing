@@ -69,6 +69,7 @@ class TranslationFlow:
     def activate_engine(self, name: str) -> None:
         """Change the selected destination and supersede any previous request."""
         self.session.engine = name
+        self.session.providers = ()
         self.session.ocr_card = False
         self.session.refined = False
         self.card.set_engine(name)
@@ -96,6 +97,7 @@ class TranslationFlow:
         self.invalidate()
         self.session.busy = True
         self.session.answer = ""
+        self.session.providers = ()
         self.session.refined = False
         self.session.show = True
         self.session.started = time.perf_counter()
@@ -141,6 +143,7 @@ class TranslationFlow:
             self.session.last = self.session.cached = None
             self.session.layers = None
             self.session.answer = self.session.original = ""
+            self.session.providers = ()
             self.session.refined = False
             self.actions.wait_view()
             self.actions.paint("读字中…")
@@ -213,6 +216,7 @@ class TranslationFlow:
                 self.surface.hide_layer()
                 self.session.layers = None
                 self.session.answer = ""
+                self.session.providers = ()
                 self.surface.refresh_scroll()
                 self.actions.paint("读字中…")
             self.session.last = thumbnail
@@ -271,7 +275,8 @@ class TranslationFlow:
                 if self.session.original != result.original:
                     self.retry_at = 0.0
                 self.session.original, self.session.cached = result.original, result.cached
-                self.card.set_engine(self.session.engine)
+                if not self.session.answer:
+                    self.card.set_engine(self.session.engine)
                 # Retain OCR metadata, but don't flash a preview in front of a result
                 # already waiting in the queue or a retry of the same failed request.
                 if (
@@ -323,11 +328,12 @@ class TranslationFlow:
             self.retry_at = time.monotonic() + result.retry_after if result.retry_after else 0.0
             self.session.busy = False
             self.session.answer = text
+            self.session.providers = result.providers if layers is not None and text else ()
             self.session.elapsed = time.perf_counter() - self.session.started
             if layers is not None:
                 self.session.layers = layers
                 if result.providers and (was_refining or self.session.engine in (tr.AUTO, tr.CUSTOM)):
-                    self.card.set_engine(result.providers[-1])
+                    self.card.set_engine(*result.providers)
                 if replaces_quick and self.session.history[:1] == [(self.session.original, previous_answer)]:
                     self.session.history.pop(0)
                 self.session.remember()

@@ -268,9 +268,12 @@ class ResultCardView:
         if self._pinned != self.session.locked:
             self._paint_icon("pin")
 
-    def set_engine(self, name: str) -> None:
-        """Show the selected engine without changing the session."""
-        self._buttons[3].configure(text=ui("引擎 · ") + ui(display_name(name)))
+    def set_engine(self, name: str, *other_sources: str) -> None:
+        """Keep the footer compact; the engine menu can show all result sources."""
+        caption = ui(display_name(name))
+        if other_sources:
+            caption += f" +{len(other_sources)}"
+        self._buttons[3].configure(text=ui("引擎 · ") + caption)
 
     def button_anchor(self, index: int) -> tuple[int, int]:
         """Return the screen coordinate immediately below a footer menu button."""
