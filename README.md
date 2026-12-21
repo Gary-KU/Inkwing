@@ -89,12 +89,14 @@ Choose **Updates & feedback** from **···** in Translate or **Appearance** in 
 | **Dual** | Bilingual | Checking names, numbers and wording against the original. Drag an edge or handle to adjust the selection. |
 | **Card** | Card | Scrolling through a long passage. Double-click to copy the text. Hold <kbd>Space</kbd> while the card or toolbar has focus to see the original. |
 
-**To finish**, right-click inside the selection or press <kbd>Esc</kbd>. If the translator settings or a menu is open, Esc closes the settings or goes back one menu level first. Switching to another app window ends the translation, even in live mode, with the toolbar pinned or with the camera on.
+**To adjust the selection**, right-click the selection, result or toolbar. Drag the frame to move it or drag a handle to resize it. Release to translate the adjusted area. A right-click during the initial drag clears the draft box for another try.
+
+**To finish**, press <kbd>Esc</kbd>. If the translator settings or a menu is open, Esc closes the settings or goes back one menu level first. Switching to another app window ends the translation, even in live mode, with the toolbar pinned or with the camera on.
 
 <details>
 <summary>Toolbar, scrolling, screenshots and sound</summary>
 
-Choose **···** to open the menu. Right-click the toolbar during a selection to finish the session. While a translation is open, choose **Translate & read** to start a new selection or open Code Reader. **View & behavior** groups the three views, pinning, scrolling, screenshot visibility and the minimal overlay. Find themes, language, sound and [glossaries](#glossaries) in **Preferences**. **Updates & feedback** stays on the first page.
+Choose **···** to open the menu. While a translation is open, choose **Translate & read** to start a new selection or open Code Reader. **View & behavior** groups the three views, pinning, scrolling, screenshot visibility and the minimal overlay. Find themes, language, sound and [glossaries](#glossaries) in **Preferences**. **Updates & feedback** stays on the first page.
 
 Use arrow keys to navigate, Enter to select, and Left or Esc to go back. If a menu spans several pages, scroll over it or press Page Up or Page Down.
 

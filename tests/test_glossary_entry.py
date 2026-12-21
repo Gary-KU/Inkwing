@@ -82,7 +82,7 @@ class GlossaryEntryTests(TestCase):
         self.assertIsNone(self.card._drag(event))
         self.assertFalse(self.app.drag.active)
 
-    def test_plain_right_click_and_empty_space_still_bubble_to_dismiss(self):
+    def test_plain_right_click_and_empty_space_still_bubble_to_adjust(self):
         body = self.card._body
         body.tag_names.return_value = ()
         self.assertIsNone(self.card._selected_menu(self.event))

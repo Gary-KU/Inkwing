@@ -32,6 +32,7 @@ class CardActions(Protocol):
     def term_menu(self, event: tk.Event, text: str, *, source: bool) -> str: ...
     def engine_popup(self) -> None: ...
     def stop(self) -> None: ...
+    def adjust_selection(self, event: tk.Event | None = None) -> str: ...
     def pin(self) -> None: ...
     def peek(self, on: bool) -> str | None: ...
     def paint(self) -> None: ...
@@ -165,14 +166,14 @@ class ResultCardView:
         for widget in (self._preview, self._panel):
             widget.bind("<Configure>", self._clip_panel)
         self._body.bind("<Double-Button-1>", lambda _: self.copy_text())
-        self._body.bind("<Button-3>", self._selected_menu)
-        self.window.bind("<Button-3>", lambda _: self.actions.stop())
+        self._body.bind("<ButtonRelease-3>", self._selected_menu)
+        self.window.bind("<ButtonRelease-3>", self.actions.adjust_selection)
         self.window.bind("<KeyPress-space>", lambda _: self.actions.peek(True))
         self.window.bind("<KeyRelease-space>", lambda _: self.actions.peek(False))
         self.window.bind("<FocusOut>", lambda _: self.actions.peek(False))
 
     def _selected_menu(self, event: tk.Event) -> str | None:
-        """Only intercept clicks on a selected glyph. Other right-clicks still dismiss."""
+        """Open the glossary menu on selected glyphs. Let other clicks reach the card."""
         body = self._body
         index = body.index(f"@{event.x},{event.y}")
         if "sel" not in body.tag_names(index):

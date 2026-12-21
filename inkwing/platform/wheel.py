@@ -58,6 +58,11 @@ class SelectionDismiss:
 
 
 @dataclass(frozen=True, slots=True)
+class SelectionAdjust:
+    owner: SelectionDismiss
+
+
+@dataclass(frozen=True, slots=True)
 class SelectionScrolled:
     owner: SelectionDismiss
 
@@ -252,7 +257,7 @@ class WheelLock:
                         # Consume our release even after drag-out or a mode change.
                         owner, pressed = pressed, None
                         if owner is selection and self._target(wt.POINT.from_address(data), owner):
-                            owner.notify()
+                            owner.events.put(SelectionAdjust(owner))
                         return 1
                     elif message in (_LEFT_DOWN, _LEFT_UP):
                         gesture = self.gesture

@@ -84,13 +84,14 @@ class ToolbarTests(unittest.TestCase):
         self.assertEqual(pick.hit(pick.width // 2), "")
         self.assertEqual(pick.hit(pick.width - 5), "close")
 
-    def test_right_click_dismisses_active_translation_and_opens_home_menu(self):
+    def test_right_click_adjusts_active_translation_and_opens_home_menu(self):
         view = toolbar.ToolbarView.__new__(toolbar.ToolbarView)
         view.session = TranslationSession(AUTO, REPLACE, phase="run")
         view.actions = Mock()
         mouse = Mock()
+        view.actions.adjust_selection.return_value = "break"
         self.assertEqual(view.right_click(mouse), "break")
-        view.actions.stop.assert_called_once_with()
+        view.actions.adjust_selection.assert_called_once_with(mouse)
         view.actions.open_options.assert_not_called()
         view.session.phase = "idle"
         view.right_click(mouse)

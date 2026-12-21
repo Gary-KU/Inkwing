@@ -43,7 +43,7 @@ class SelectionPicker:
         self.canvas.bind("<ButtonPress-1>", self.down)
         self.canvas.bind("<B1-Motion>", self.drag)
         self.canvas.bind("<ButtonRelease-1>", self.up)
-        self.window.bind("<Button-3>", lambda _: actions.stop())
+        self.window.bind("<Button-3>", self.reset_drag)
 
     def apply_theme(self, palette: ThemeTokens) -> None:
         self.tokens = palette
@@ -133,6 +133,15 @@ class SelectionPicker:
             width=px(3, dpi_scale(self.root)),
         )
 
+    def reset_drag(self, event: tk.Event | None = None) -> str:
+        if self.session.phase == "pick" and self.anchor is not None:
+            self.anchor = None
+            if self.has_grab():
+                self.canvas.grab_release()
+            self.canvas.delete("all")
+            self._show_hint()
+        return "break"
+
     def up(self, event: tk.Event) -> None:
         if self.session.phase != "pick" or not self.anchor:
             return
@@ -143,10 +152,6 @@ class SelectionPicker:
         x, y = event.x_root, event.y_root
         if abs(start_x - x) < 24 or abs(start_y - y) < 12:
             # A tap or a very short drag shouldn't let the next click hit the desktop.
-            self.anchor = None
-            if self.canvas.grab_current() == self.canvas:
-                self.canvas.grab_release()
-            self.canvas.delete("all")
-            self._show_hint()
+            self.reset_drag()
             return
         self.actions.start((min(start_x, x), min(start_y, y), max(start_x, x), max(start_y, y)))

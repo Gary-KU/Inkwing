@@ -44,7 +44,7 @@ class ToolbarActions(Protocol):
     def release(self, event: tk.Event | None) -> str | None: ...
     def click(self, event: tk.Event) -> None: ...
     def open_options(self, event: tk.Event) -> str: ...
-    def stop(self) -> None: ...
+    def adjust_selection(self, event: tk.Event | None = None) -> str: ...
     def peek(self, on: bool) -> str | None: ...
     def turn_page(self, delta: int) -> str | None: ...
     def animate_layer(self) -> None: ...
@@ -77,7 +77,7 @@ class ToolbarView:
         self.mouse_was_down = self.expanded = False
         self.hover = ""
         bar.bind("<Map>", self.toolbar_mapped, add="+")
-        bar.bind("<Button-3>", lambda _: actions.stop())
+        bar.bind("<ButtonRelease-3>", self.right_click)
         bar.bind("<Left>", lambda _: actions.turn_page(-1))
         bar.bind("<Right>", lambda _: actions.turn_page(1))
         bar.bind("<KeyPress-space>", lambda _: actions.peek(True))
@@ -89,13 +89,11 @@ class ToolbarView:
         canvas.bind("<ButtonPress-1>", self.bar_press)
         canvas.bind("<B1-Motion>", actions.move)
         canvas.bind("<ButtonRelease-1>", actions.release)
-        canvas.bind("<Button-3>", self.right_click)
         canvas.bind("<MouseWheel>", lambda e: actions.turn_page(-1 if e.delta > 0 else 1))
 
     def right_click(self, event: tk.Event) -> str:
         if self.session.phase == "run":
-            self.actions.stop()
-            return "break"
+            return self.actions.adjust_selection(event)
         return self.actions.open_options(event)
 
     @property

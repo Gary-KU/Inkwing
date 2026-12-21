@@ -156,6 +156,20 @@ class OverlayController:
         self.stop(keep_capture=True)
         self.start(box)
 
+    def adjust_selection(self, event: tk.Event | None = None) -> str:
+        """Keep the capture ticket while changing the active selection's bounds."""
+        if (
+            self.session.phase == "run" and self.session.region and not self.surface.resizing
+            and self.current_translation() and self.settings_dialog is None
+            and not self.card.history_visible()
+        ):
+            self.consume_click()
+            self.menus.close()
+            self.pause_for_resize()
+            self.card.hide()
+            self.surface.edit_bounds(self.session.region)
+        return "break"
+
     def pause_for_resize(self) -> None:
         self.flow.invalidate()
         self.toolbar.window.withdraw()
@@ -273,9 +287,14 @@ class OverlayController:
                 if self.session.phase == "run" and self.surface.owns_dismiss(item):
                     self.stop(keep_settings=True)
                 continue
+            if isinstance(item, wheel.SelectionAdjust):
+                if self.surface.owns_dismiss(item.owner):
+                    self.adjust_selection()
+                continue
             if isinstance(item, wheel.SelectionScrolled):
                 if (
                     self.session.phase == "run" and self.surface.owns_dismiss(item.owner)
+                    and not self.surface.resizing
                     and self.surface.effective_scroll_mode == settings.SCROLL_ALLOW
                 ):
                     self.flow.source_scrolled()

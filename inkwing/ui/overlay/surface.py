@@ -22,7 +22,7 @@ from inkwing.ui.overlay.policy import OverlayPolicy
 class SurfaceActions(Protocol):
     def pause_for_resize(self) -> None: ...
     def restart(self, box: win32.Rect) -> None: ...
-    def stop(self) -> None: ...
+    def adjust_selection(self, event: tk.Event | None = None) -> str: ...
     def finish_inline(self) -> str: ...
     def consume_click(self) -> None: ...
     def reset_bar(self) -> None: ...
@@ -56,6 +56,7 @@ class OverlaySurface:
         )
         self.outline.pack(fill="both", expand=True)
         self._adjusting = None
+        self._editing_bounds = False
         self.focus_dark = None
         self.allow_shade = True
         self.scroll_lock = scroll_lock
@@ -69,7 +70,7 @@ class OverlaySurface:
         self.outline.bind("<B1-Motion>", self.rim_drag)
         self.outline.bind("<ButtonRelease-1>", self.rim_up)
         for window in (self.window, self.rim):
-            window.bind("<Button-3>", lambda _: actions.stop())
+            window.bind("<ButtonRelease-3>", actions.adjust_selection)
 
     @property
     def tool_scale(self) -> float:
@@ -88,13 +89,22 @@ class OverlaySurface:
 
     @property
     def resizing(self) -> bool:
-        return self._adjusting is not None
+        return self._editing_bounds or self._adjusting is not None
+
+    def edit_bounds(self, box: win32.Rect) -> None:
+        """Expose the existing handles over the source while the projection is hidden."""
+        dark = self.tokens.dark if self.focus_dark is None else self.focus_dark
+        self.hide_layer()
+        self._editing_bounds = True
+        self.focus_dark = dark
+        self.draw_rim(box, dark)
 
     def release_selection(self) -> None:
         self._focus = None
         self._applied_scroll = None
         self.scroll_lock.close()
         self._adjusting = None
+        self._editing_bounds = False
         if self.outline.grab_current() == self.outline:
             self.outline.grab_release()
 
@@ -360,20 +370,23 @@ class OverlaySurface:
             self.scroll_lock.panel(0, None)
             self.window.withdraw()
         self.session.region = box
-        self.shade(area, box)
+        if not self._editing_bounds:
+            self.shade(area, box)
         self.draw_rim(box, dark)
 
     def rim_up(self, event: tk.Event) -> None:
         if not self._adjusting:
             return
         self.rim_drag(event)
+        editing = self._editing_bounds
         self._adjusting = None
+        self._editing_bounds = False
         self.actions.consume_click()
         if self.outline.grab_current() == self.outline:
             self.outline.grab_release()
-        if not self.window.winfo_ismapped():
-            box = self.session.region
-            self.actions.restart(box)
+        if editing or not self.window.winfo_ismapped():
+            self.actions.restart(self.session.region)
+
     def draw_layer(
         self, bar_size: tuple[int, int], status: str = ""
     ) -> tuple[int, int] | None:

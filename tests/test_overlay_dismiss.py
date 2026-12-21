@@ -6,6 +6,8 @@ from unittest.mock import Mock, patch
 
 from inkwing.config import settings, view_modes
 from inkwing.platform import hotkeys, orb_host, shortcut, wheel
+from inkwing.ui.overlay import surface
+from inkwing.ui.overlay.selection import SelectionPicker
 from tests.overlay_fixture import build_overlay
 
 BOX = (-40, 130, 260, 190)
@@ -128,6 +130,60 @@ class DismissTests(unittest.TestCase):
         app.dispatch_keys()
         self.assertEqual(app.session.phase, "idle")
         self.assertFalse(app.session.busy)
+
+    def test_right_click_adjusts_in_place_and_retranslates_the_new_bounds(self):
+        app = self.app
+        app.session.busy = True
+        app.session.live = True
+        owner = self.lock.selection = wheel.SelectionDismiss(BOX, 42, app.keys, dismiss_scroll=True)
+        stale = wheel.SelectionDismiss(BOX, 42, app.keys, dismiss_scroll=True)
+        app.keys.put(wheel.SelectionAdjust(stale))
+        app.dispatch_keys()
+        self.assertFalse(app.surface.resizing)
+        app.workers.cancel.assert_not_called()
+
+        with (
+            patch.object(app.surface, "draw_rim") as draw,
+            patch.object(app.surface, "rim_edge", return_value="se"),
+            patch.object(surface, "workarea", return_value=(-200, 0, 520, 380)),
+            patch.object(app, "wait_view"),
+        ):
+            app.keys.put(wheel.SelectionAdjust(owner))
+            app.dispatch_keys()
+            self.assertTrue(app.surface.resizing)
+            self.assertEqual(app.session.phase, "run")
+            self.assertEqual(app.session.capture_ticket, 8)
+            self.assertEqual(app.session.region, BOX)
+            self.assertEqual(draw.call_args.args[0], BOX)
+            app.workers.cancel.assert_called_once()
+            app.captures.release.assert_not_called()
+            app.surface.rim_down(Mock(x_root=260, y_root=190))
+            app.surface.rim_up(Mock(x_root=300, y_root=205))
+
+        self.assertFalse(app.surface.resizing)
+        self.assertTrue(app.session.live)
+        self.assertEqual(app.session.phase, "run")
+        self.assertEqual(app.session.region, (-40, 130, 300, 205))
+        self.assertEqual(app.session.capture_ticket, 8)
+        app.captures.release.assert_not_called()
+        app.root.after.assert_any_call(32, app.flow.scan, app.session.epoch)
+
+    def test_right_click_resets_an_initial_drag_without_ending_the_picker(self):
+        picker = SelectionPicker.__new__(SelectionPicker)
+        picker.session = self.app.session
+        picker.session.phase = "pick"
+        picker.actions = Mock()
+        picker.canvas = Mock()
+        picker.canvas.grab_current.return_value = picker.canvas
+        picker._show_hint = Mock()
+        picker.anchor = (120, 80)
+        self.assertEqual(picker.reset_drag(), "break")
+        self.assertIsNone(picker.anchor)
+        picker.canvas.grab_release.assert_called_once()
+        picker.canvas.delete.assert_called_once_with("all")
+        picker._show_hint.assert_called_once()
+        picker.actions.stop.assert_not_called()
+        self.assertEqual(picker.session.phase, "pick")
 
     def test_scrolling_can_keep_the_answer_and_hide_stale_inline_pixels(self):
         app = self.app

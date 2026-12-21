@@ -74,6 +74,10 @@ class SmokeOverlay:
         send("<ButtonRelease-1>", 221, 221)
         assert app.session.phase == "pick"
         assert picker.anchor is None and not picker.canvas.grab_current()
+        send("<ButtonPress-1>", 200, 200)
+        send("<B1-Motion>", 530, 270)
+        send("<Button-3>", 530, 270)
+        assert app.session.phase == "pick" and picker.anchor is None and not picker.has_grab()
         send("<ButtonPress-1>", 180, 180)
         assert picker.anchor == (180, 180) and picker.has_grab()
         send("<B1-Motion>", 600, 290)
@@ -180,6 +184,33 @@ class SmokeOverlay:
             flush=True,
         )
 
+    def adjust_and_retranslate(self) -> None:
+        """Right-click the toolbar, change the source bounds, and keep the same ticket."""
+        app = self.app
+        session, surface = app.session, app.surface
+        original, ticket = session.region, session.capture_ticket
+        assert original is not None
+        app.toolbar.canvas.event_generate("<ButtonRelease-3>", x=12, y=12)
+        assert surface.resizing and surface.rim.winfo_ismapped()
+        assert not app.card.visible() and not app.toolbar.window.winfo_ismapped()
+        app.root.after(70, self.drag_adjustment, original, ticket)
+
+    def drag_adjustment(self, original: win32.Rect, ticket: int | None) -> None:
+        app = self.app
+        session, surface = app.session, app.surface
+        left, top, right, bottom = original
+        assert surface.outline.winfo_viewable()
+        grip_x, grip_y = right - left + 7, bottom - top + 7
+        surface.outline.event_generate(
+            "<ButtonPress-1>", x=grip_x, y=grip_y, rootx=right + 1, rooty=bottom + 1,
+        )
+        assert surface.outline.grab_current() is surface.outline
+        surface.outline.event_generate(
+            "<ButtonRelease-1>", x=grip_x - 12, y=grip_y - 8, rootx=right - 11, rooty=bottom - 7,
+        )
+        assert session.phase == "run" and session.region == (left, top, right - 12, bottom - 8)
+        assert session.capture_ticket == ticket and not surface.resizing
+
     def verify(self, txt: str, note: str) -> None:
         """Require both a retranslation and a subsequent OCR change before dismissal."""
         app = self.app
@@ -187,6 +218,9 @@ class SmokeOverlay:
         if self.stage == 0 and txt == "早上好":
             self.verify_layers()
             self.verify_card()
+            self.stage = -4
+            app.root.after_idle(self.adjust_and_retranslate)
+        elif self.stage == -4 and txt == "早上好":
             self.stage = -1
             app.flow.choose(1)
         elif self.stage == -1 and txt == "早上好":

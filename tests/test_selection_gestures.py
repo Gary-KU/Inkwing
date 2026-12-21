@@ -54,11 +54,11 @@ class SelectionGestureTests(TestCase):
         self.assertEqual(self.send(0x204, -120, 15), 1)
         self.assertTrue(self.events.empty())
         self.assertEqual(self.send(0x205, -120, 15), 1)
-        self.assertIs(self.events.get_nowait(), token)
+        self.assertEqual(self.events.get_nowait(), wheel.SelectionAdjust(token))
         self.assertEqual(self.send(0x205), 0)
         self.assertTrue(self.events.empty())
 
-    def test_drag_out_or_window_change_consumes_release_without_dismissing(self):
+    def test_drag_out_or_window_change_consumes_release_without_adjusting(self):
         self.watch()
         self.assertEqual(self.send(0x204, 79, 49), 1)
         self.assertEqual(self.send(0x205, 80, 49), 1)
@@ -86,6 +86,7 @@ class SelectionGestureTests(TestCase):
             self.assertEqual(self.send(message), 0)
             self.assertEqual(self.send(0x204), 1)
             self.assertEqual(self.send(0x205), 1)
+            self.assertEqual(self.events.get_nowait(), wheel.SelectionAdjust(token))
             self.assertTrue(self.events.empty())
 
     def test_mode_change_drops_old_right_click_and_does_not_replace_the_hook(self):
@@ -109,7 +110,7 @@ class SelectionGestureTests(TestCase):
         self.assertEqual(self.send(0x20A), 1)
         self.assertEqual(self.send(0x204), 1)
         self.assertEqual(self.send(0x205), 1)
-        self.assertIs(self.events.get_nowait(), selection)
+        self.assertEqual(self.events.get_nowait(), wheel.SelectionAdjust(selection))
         selection = self.watch()
         self.target.return_value = 88
         self.assertEqual(self.send(0x20A), 0)
@@ -128,14 +129,14 @@ class SelectionGestureTests(TestCase):
         self.assertIs(self.lock.selection, selection)
         self.assertEqual(self.send(0x204), 1)
         self.assertEqual(self.send(0x205), 1)
-        self.assertIs(self.events.get_nowait(), selection)
+        self.assertEqual(self.events.get_nowait(), wheel.SelectionAdjust(selection))
         self.lock.watch_selection()
         self.assertIsNone(self.lock.selection)
         self.assertFalse(self.lock.active)
         self.hook.assert_called_once()
         self.unhook.assert_called_once_with(11)
 
-    def test_dual_panel_above_selection_can_be_dismissed_without_intercepting_menus(self):
+    def test_right_click_on_a_dual_panel_adjusts_without_intercepting_menus(self):
         token = self.watch()
         self.lock.panel(77, (-120, -45, 80, 5))
         self.target.return_value = 88
@@ -144,7 +145,7 @@ class SelectionGestureTests(TestCase):
         self.assertEqual(self.send(0x204, y=-20), 1)
         self.target.return_value = 42
         self.assertEqual(self.send(0x205, y=-20), 1)
-        self.assertIs(self.events.get_nowait(), token)
+        self.assertEqual(self.events.get_nowait(), wheel.SelectionAdjust(token))
         self.lock.panel(0, None)
         self.assertEqual(self.send(0x204, y=-20), 0)
 
